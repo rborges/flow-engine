@@ -86,6 +86,13 @@ final class AstFlowRepository implements FlowRepository
         sort($files);
 
         $cached = $this->perFileCache?->load() ?? [];
+        // Python edges are resolved against other project files (imports, base classes), so a
+        // cached Python entry is only valid while every Python source is unchanged.
+        $pythonScope = hash('sha256', implode('|', array_filter(
+            $sourceFingerprints,
+            static fn(string $path): bool => str_ends_with(strtolower($path), '.py'),
+            ARRAY_FILTER_USE_KEY
+        )));
         $newMap  = [];
         $nodesByFile = [];
         $edgesByFile = [];
@@ -105,6 +112,9 @@ final class AstFlowRepository implements FlowRepository
             }
 
             $fp = $file . '|' . $sourceFingerprints[$file] . '|parser:' . $parserSignature;
+            if (str_ends_with(strtolower($file), '.py')) {
+                $fp .= '|py:' . $pythonScope;
+            }
 
             if (isset($cached[$file]) && $cached[$file]['fp'] === $fp) {
                 $entry = $cached[$file];
