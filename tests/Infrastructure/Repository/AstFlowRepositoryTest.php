@@ -156,6 +156,14 @@ final class AstFlowRepositoryTest extends TestCase
             file_put_contents($library, "class Library:\n    def save(self):\n        pass\n");
 
             self::assertContains('python:src.library.Library::save', $edgesOfCaller());
+
+            // Same content, new place: the import no longer resolves from caller.py.
+            mkdir($root . '/other');
+            rename($library, $root . '/other/library.py');
+            $library = $root . '/other/library.py';
+
+            self::assertNotContains('python:src.library.Library::save', $edgesOfCaller());
+            self::assertNotContains('python:other.library.Library::save', $edgesOfCaller());
         } finally {
             putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);
             $this->removeDirectory($root);

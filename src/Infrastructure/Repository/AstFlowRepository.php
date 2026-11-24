@@ -87,11 +87,17 @@ final class AstFlowRepository implements FlowRepository
 
         $cached = $this->perFileCache?->load() ?? [];
         // Python edges are resolved against other project files (imports, base classes), so a
-        // cached Python entry is only valid while every Python source is unchanged.
-        $pythonScope = hash('sha256', implode('|', array_filter(
+        // cached Python entry is only valid while every Python source is unchanged. Paths count
+        // too: moving a file changes what an import resolves to.
+        $pythonSources = array_filter(
             $sourceFingerprints,
             static fn(string $path): bool => str_ends_with(strtolower($path), '.py'),
             ARRAY_FILTER_USE_KEY
+        );
+        $pythonScope = hash('sha256', implode('|', array_map(
+            static fn(string $path, string $fingerprint): string => $path . '=' . $fingerprint,
+            array_keys($pythonSources),
+            $pythonSources
         )));
         $newMap  = [];
         $nodesByFile = [];

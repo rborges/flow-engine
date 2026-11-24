@@ -105,7 +105,7 @@ Seen while asking `flow_impact`/`flow_risk` about a bug fix in a Python robot re
 called as `Repo().method()`, imports relative to a subfolder that is on `sys.path`).
 
 - **Fixed: called Python code reported with no caller.** `flow_impact` showed `fanIn: 0` for a method
-  called as `LIBRARY().documento(...)`, for helpers called through `self.`, and for every function
+  called as `Library().document(...)`, for helpers called through `self.`, and for every function
   imported from another module; a function whose signature held a call (`def f(p=Params())`) or
   spanned lines was not a node at all, so `flow_find` could not find it. `PythonParser` now resolves
   imports to the project file (searching from the importing file up to the root, relative imports
@@ -118,8 +118,10 @@ called as `Repo().method()`, imports relative to a subfolder that is on `sys.pat
   `couplingLevel` and adds `levelNote` when they disagree. Still open: decide whether one scale should
   feed the other, and whether `metrics.riskLevel` keeps that name in the next major version.
 - **Still unresolved in Python.** Receivers whose type is not written in the file (untyped parameters,
-  values returned by a call, `getattr`), decorators that replace the function, and plain functions
-  passed as callbacks. A node with no caller in a Python project still needs a text search before
+  values returned by a call, `getattr`), decorators that replace the function, plain functions
+  passed as callbacks and `import a.b` used as `a.b.f()`. Text inside docstrings is still scanned
+  for calls. An import is matched to the nearest project file with that name, so a project module
+  named like a library (`utils/logging.py`) shadows it for its neighbours. A node with no caller in a Python project still needs a text search before
   anyone calls it dead code.
 - **Test suite on Windows.** 13 tests fail when the suite runs on Windows (`StalenessChecker`,
   `FlowCache`, `DockerTopologyAnalyzer`, `WatchDirectoryCollector`, `InfraMapBuilder`, `McpServer`,

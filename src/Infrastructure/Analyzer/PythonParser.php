@@ -135,7 +135,7 @@ final class PythonParser implements FileParser
 
             // `self.repo = Repo()` types the attribute for later `self.repo.save()` calls.
             if ($currentClass !== null
-                && preg_match('/\bself\.([A-Za-z_]\w*)\s*(?::[^=]+)?=\s*([A-Za-z_][\w.]*)\s*\(/', $trim, $am)
+                && preg_match('/\bself\.([A-Za-z_]\w*)\s*(?::\s*[\w.\[\], |]+)?=\s*([A-Za-z_][\w.]*)\s*\(/', $trim, $am)
             ) {
                 $classes[$currentClass]['attrs'][$am[1]] ??= $am[2];
             }
@@ -303,6 +303,7 @@ final class PythonParser implements FileParser
         $functionScopeIndent = null;
         $pendingPropertyAccessor = null;
         $localTypes = [];
+        $bracketDepth = 0;
         $skipUntil = -1;
 
         foreach ($lines as $idx => $line) {
@@ -385,6 +386,7 @@ final class PythonParser implements FileParser
                 $currentDefIndent = $indent;
                 $functionScopeIndent ??= $indent;
                 $localTypes = $index['paramTypes'][$idx] ?? [];
+                $bracketDepth = 0;
 
                 if ($indent === 0) {
                     $currentNodeId = $index['functions'][$fn] ?? null;
@@ -414,7 +416,12 @@ final class PythonParser implements FileParser
                 continue;
             }
 
-            foreach ($this->callsInLine($this->stripComment($trim), $currentClass, $context, $localTypes) as $call) {
+            $code = $this->stripComment($trim);
+            // Inside an open bracket, `name=value` is a keyword argument, not an assignment.
+            $isStatementStart = $bracketDepth === 0;
+            $bracketDepth = max(0, $bracketDepth + $this->bracketDelta($code));
+
+            foreach ($this->callsInLine($code, $currentClass, $context, $localTypes, $isStatementStart) as $call) {
                 $edges[] = new Edge($currentNodeId, $call['to'], $call['label'], $call['type']);
             }
         }
@@ -427,8 +434,13 @@ final class PythonParser implements FileParser
      * @param array<string, string> $localTypes variable => class name, for the current function
      * @return array<int, array{to: string, label: string, type: string}>
      */
-    private function callsInLine(string $code, ?string $currentClass, array $context, array &$localTypes): array
-    {
+    private function callsInLine(
+        string $code,
+        ?string $currentClass,
+        array $context,
+        array &$localTypes,
+        bool $isStatementStart = true
+    ): array {
         $calls = [];
         $index = $context['index'];
         $ownClass = $currentClass !== null && isset($index['classes'][$currentClass])
@@ -436,7 +448,7 @@ final class PythonParser implements FileParser
             : null;
 
         // `repo = Repo()` types the local; any other assignment to it drops the type.
-        if (preg_match('/^([A-Za-z_]\w*)\s*(?::[^=]+)?=(?!=)\s*(.*)$/', $code, $m)) {
+        if ($isStatementStart && preg_match('/^([A-Za-z_]\w*)\s*(?::\s*[\w.\[\], |]+)?=(?!=)\s*(.*)$/', $code, $m)) {
             unset($localTypes[$m[1]]);
             if (preg_match('/^([A-Za-z_][\w.]*)\s*\(/', $m[2], $ctor) && $this->resolveClass($ctor[1], $context) !== null) {
                 $localTypes[$m[1]] = $ctor[1];
@@ -725,7 +737,8 @@ final class PythonParser implements FileParser
                     $base . DIRECTORY_SEPARATOR . $relative . DIRECTORY_SEPARATOR . '__init__.py',
                 ];
             foreach ($candidates as $candidate) {
-                if (is_file($candidate)) {
+                // `celery.py` doing `from celery import Celery` means the package, not itself.
+                if ($candidate !== $this->normalizePath($fromFile) && is_file($candidate)) {
                     $found = $candidate;
                     break 2;
                 }
@@ -857,6 +870,37 @@ final class PythonParser implements FileParser
         $parts[] = $current;
 
         return $parts;
+    }
+
+    /** Net change in open brackets on a comment-free line, ignoring string contents. */
+    private function bracketDelta(string $code): int
+    {
+        $delta = 0;
+        $quote = null;
+        $length = strlen($code);
+
+        for ($p = 0; $p < $length; $p++) {
+            $char = $code[$p];
+
+            if ($quote !== null) {
+                if ($char === '\\') {
+                    $p++;
+                } elseif ($char === $quote) {
+                    $quote = null;
+                }
+                continue;
+            }
+
+            if ($char === '"' || $char === "'") {
+                $quote = $char;
+            } elseif ($char === '(' || $char === '[' || $char === '{') {
+                $delta++;
+            } elseif ($char === ')' || $char === ']' || $char === '}') {
+                $delta--;
+            }
+        }
+
+        return $delta;
     }
 
     private function stripComment(string $code): string
@@ -997,8 +1041,9 @@ final class PythonParser implements FileParser
 
                 if (str_contains($imports, '(') && !str_contains($imports, ')')) {
                     while (++$i < $count) {
-                        $imports .= ' ' . $this->stripComment((string) $lines[$i]);
-                        if (str_contains((string) $lines[$i], ')')) {
+                        $continuation = $this->stripComment((string) $lines[$i]);
+                        $imports .= ' ' . $continuation;
+                        if (str_contains($continuation, ')')) {
                             break;
                         }
                     }

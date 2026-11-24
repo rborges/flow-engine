@@ -240,6 +240,130 @@ PY);
         )));
     }
 
+    public function test_keyword_arguments_on_continuation_lines_do_not_type_locals(): void
+    {
+        $this->write('app/kwargs.py', <<<'PY'
+from classes.base import Store
+from classes.library import Library
+
+def sync(repo):
+    job = dict(
+        repo=Store(),
+    )
+    repo.put(job)
+
+def keep(lib: Library):
+    dict(
+        lib=None,
+    )
+    lib.document(None)
+PY);
+
+        $pairs = $this->pairs($this->parse('app/kwargs.py'));
+
+        self::assertNotContains(['python:app.kwargs::sync', 'python:app.classes.base.Store::put'], $pairs);
+        self::assertContains(['python:app.kwargs::keep', 'python:app.classes.library.Library::document'], $pairs);
+    }
+
+    public function test_parenthesized_import_survives_a_parenthesis_in_a_comment(): void
+    {
+        $this->write('app/classes/commented.py', <<<'PY'
+from classes.helpers import (
+    Params,  # (legacy)
+    prepare,
+)
+
+def run():
+    prepare('x')
+PY);
+
+        self::assertContains(
+            ['python:app.classes.commented::run', 'python:app.classes.helpers::prepare'],
+            $this->pairs($this->parse('app/classes/commented.py'))
+        );
+    }
+
+    public function test_external_imports_keep_their_dependency_edge(): void
+    {
+        $this->write('app/external.py', <<<'PY'
+from requests import get
+
+def fetch():
+    return get('http://example.test')
+PY);
+
+        self::assertContains(['python:app.external::fetch', 'requests::get'], $this->pairs($this->parse('app/external.py')));
+    }
+
+    public function test_self_importing_module_and_circular_inheritance_terminate(): void
+    {
+        // A project file named after the package it imports resolves to itself.
+        $this->write('app/celery.py', <<<'PY'
+from celery import Celery
+
+def make():
+    return Celery('app')
+PY);
+        $this->write('app/loop_a.py', <<<'PY'
+from loop_b import B
+
+class A(B):
+    def run(self):
+        self.missing()
+        super().missing()
+PY);
+        $this->write('app/loop_b.py', <<<'PY'
+from loop_a import A
+
+class B(A):
+    pass
+PY);
+
+        self::assertSame(
+            [['python:app.celery::make', 'celery::Celery']],
+            $this->pairs($this->parse('app/celery.py'))
+        );
+        self::assertSame([], $this->pairs($this->parse('app/loop_a.py')));
+    }
+
+    public function test_super_cls_static_reexport_and_submodule_calls(): void
+    {
+        $this->write('app/pkg/__init__.py', "from .impl import Repo\n");
+        $this->write('app/pkg/impl.py', <<<'PY'
+class Parent:
+    def save(self):
+        pass
+
+class Repo(Parent):
+    @classmethod
+    def build(cls):
+        return cls.make()
+
+    @classmethod
+    def make(cls):
+        pass
+
+    def save(self):
+        super().save()
+PY);
+        $this->write('app/uses.py', <<<'PY'
+from pkg import Repo
+from pkg import impl
+
+def run():
+    Repo.build()
+    impl.Repo().save()
+PY);
+
+        $impl = $this->pairs($this->parse('app/pkg/impl.py'));
+        $uses = $this->pairs($this->parse('app/uses.py'));
+
+        self::assertContains(['python:app.pkg.impl.Repo::build', 'python:app.pkg.impl.Repo::make'], $impl);
+        self::assertContains(['python:app.pkg.impl.Repo::save', 'python:app.pkg.impl.Parent::save'], $impl);
+        self::assertContains(['python:app.uses::run', 'python:app.pkg.impl.Repo::build'], $uses);
+        self::assertContains(['python:app.uses::run', 'python:app.pkg.impl.Repo::save'], $uses);
+    }
+
     /**
      * @return array{nodes: array, edges: array}
      */
