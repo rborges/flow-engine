@@ -363,7 +363,7 @@ Example:
 HELP,
 
             'bugs' => <<<'HELP'
-flow bugs <project_path> [--min-score=N] [--type=TYPE] [--format=text|json]
+flow bugs <project_path> [--min-score=N] [--type=TYPE] [--format=json|text]
 
 Static bug detection.
 
@@ -375,7 +375,7 @@ Options:
   --type=<TYPE>     Filter by bug type. missing_return_type and
                     python_missing_return_type are listed (as INFO) only
                     when requested here
-  --format=<fmt>    Output format: text (default) or json
+  --format=<fmt>    Output format: json (default) or text
 
 Example:
   php bin/engine.php bugs .
