@@ -196,7 +196,7 @@ PY);
 
         self::assertSame(Node::TYPE_FILE, $file->type());
         self::assertSame('script', $file->metadata()['entrypoint_type']);
-        self::assertSame(['top_level_loop', 'top_level_call'], $file->metadata()['evidence']);
+        self::assertSame(['top_level_loop'], $file->metadata()['evidence']);
         self::assertSame(3, $file->metadata()['complexity']);
         self::assertContains(['python:file:poller.py', 'python:utils.net::ping'], $this->pairs($poller));
         self::assertContains(['python:file:poller.py', 'python:lib.repo.Repo::fetch'], $this->pairs($poller));
@@ -245,6 +245,96 @@ PY);
         self::assertNotContains(['python:lib.shapes::user', 'python:lib.shapes::helper'], $pairs);
         self::assertNotContains(['python:lib.shapes::other', 'python:lib.shapes::helper'], $pairs);
         self::assertNull($nodes['python:lib.shapes::collect']->metadata()['complexity'] ?? null);
+    }
+
+    public function test_brackets_inside_nested_fstring_quotes_do_not_leak(): void
+    {
+        $this->write('lib/fmt.py', <<<'PY'
+def helper():
+    return 1
+
+
+def a(x):
+    return f"{x.split('(')[0]}" + f"{'{'}"
+
+
+def b():
+    return helper()
+PY);
+        $pairs = $this->pairs($this->parse('lib/fmt.py'));
+
+        self::assertContains(['python:lib.fmt::b', 'python:lib.fmt::helper'], $pairs);
+        self::assertNotContains(['python:lib.fmt::a', 'python:lib.fmt::b'], $pairs);
+        self::assertNotContains(['python:lib.fmt::a', 'python:lib.fmt::helper'], $pairs);
+    }
+
+    public function test_string_prefixes_comprehension_lambda_and_walrus_names_are_not_references(): void
+    {
+        $this->write('lib/names.py', <<<'PY'
+def f():
+    return 1
+
+
+def x():
+    return 2
+
+
+def y():
+    return 3
+
+
+def user(items):
+    a = f"text" + rb"raw"
+    b = [x for x in items]
+    c = sorted(items, key=lambda y: y)
+    if (z := len(items)) and f:
+        return z
+PY);
+        $pairs = $this->pairs($this->parse('lib/names.py'));
+
+        self::assertNotContains(['python:lib.names::user', 'python:lib.names::x'], $pairs);
+        self::assertNotContains(['python:lib.names::user', 'python:lib.names::y'], $pairs);
+        // `f` in `and f:` is a real reference; `f"text"` alone is not.
+        self::assertSame(1, count(array_filter(
+            $pairs,
+            static fn(array $pair): bool => $pair === ['python:lib.names::user', 'python:lib.names::f']
+        )));
+    }
+
+    public function test_only_a_call_to_an_own_function_outside_an_assignment_is_script_evidence(): void
+    {
+        $this->write('lib/setup.py', <<<'PY'
+import os
+from lib.repo import cleanup
+
+
+def build():
+    return {}
+
+
+REGISTRY = {}
+REGISTRY["a"] = build()
+os.environ["X"] = build()
+REGISTRY["n"] += build()
+cleanup()
+VALUE = 1 + \
+    build()
+PY);
+        $this->write('lib/run.py', <<<'PY'
+import sys
+
+
+def main():
+    return 0
+
+
+sys.exit(main())
+PY);
+        $setup = $this->nodes($this->parse('lib/setup.py'))['python:file:lib/setup.py'];
+        $run = $this->nodes($this->parse('lib/run.py'))['python:file:lib/run.py'];
+
+        self::assertNull($setup->metadata()['entrypoint_type'] ?? null);
+        self::assertSame(['top_level_call'], $run->metadata()['evidence']);
     }
 
     public function test_import_time_setup_in_a_library_is_not_an_entrypoint(): void

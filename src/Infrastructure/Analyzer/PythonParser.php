@@ -159,6 +159,7 @@ final class PythonParser implements FileParser
         $paramTypes = [];
         $paramNames = [];
         $isScript = false;
+        $topLevelCalls = [];
 
         $currentClass = null;
         $currentClassParents = '';
@@ -247,6 +248,14 @@ final class PythonParser implements FileParser
             if ($indent === 0 && preg_match('/^while\b/', $trim)) {
                 $isScript = true;
             }
+            $maskedTrim = trim($masked['code'][$idx]);
+            if ($indent === 0
+                && !preg_match('/^(?:(?:async\s+)?def|class|@|import|from)\b/', $maskedTrim)
+                && !$this->isAssignment($maskedTrim)
+                && preg_match_all('/(?<![\w.])([A-Za-z_]\w*)\s*\(/', $maskedTrim, $calledAtTop)
+            ) {
+                $topLevelCalls = array_merge($topLevelCalls, $calledAtTop[1]);
+            }
 
             if (preg_match('/^(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/', $trim, $m)) {
                 $fn = $m[1];
@@ -334,6 +343,9 @@ final class PythonParser implements FileParser
             }
         }
 
+        // Same evidence as the file node: a module-level call to a function of this file.
+        $isScript = $isScript || array_intersect($topLevelCalls, array_keys($functions)) !== [];
+
         return [
             'nodes' => $nodes,
             'functions' => $functions,
@@ -386,7 +398,6 @@ final class PythonParser implements FileParser
         $moduleNames = [];
         $bracketDepth = 0;
         $skipStatement = false;
-        $inMainGuard = false;
         $skipUntil = -1;
 
         foreach ($masked['code'] as $idx => $code) {
@@ -533,9 +544,7 @@ final class PythonParser implements FileParser
                 $complexity[$nodeId] = ($complexity[$nodeId] ?? 1) + $points;
             }
 
-            if (!$isContinuation) {
-                $names += $this->boundNames($trim);
-            }
+            $names += $this->boundNames($trim, !$isContinuation);
             $calls = $this->callsInLine(
                 $trim,
                 $isModuleLevel ? null : $currentClass,
@@ -558,20 +567,16 @@ final class PythonParser implements FileParser
                 continue;
             }
 
-            if ($indent === 0) {
-                $inMainGuard = $this->isMainGuard(ltrim((string) ($lines[$idx] ?? '')));
-                if ($inMainGuard) {
-                    $evidence['main_guard'] = true;
-                } elseif (preg_match('/^while\b/', $trim)) {
-                    $evidence['top_level_loop'] = true;
-                }
+            if ($indent !== 0) {
+                continue;
             }
             // Libraries build tables in `for` loops and register handlers at import; a script
             // calls its own functions (`main()`, `asyncio.run(main())`) outside an assignment.
-            if (!$inMainGuard
-                && !preg_match('/^[\w.,\s\[\]]+(?::[^=]*)?(?<![=!<>])=(?!=)/', $trim)
-                && $this->callsProjectFunction($calls)
-            ) {
+            if ($this->isMainGuard(ltrim((string) ($lines[$idx] ?? '')))) {
+                $evidence['main_guard'] = true;
+            } elseif (preg_match('/^while\b/', $trim)) {
+                $evidence['top_level_loop'] = true;
+            } elseif (!$this->isAssignment($trim) && $this->callsOwnFunction($calls, $index)) {
                 $evidence['top_level_call'] = true;
             }
         }
@@ -619,16 +624,23 @@ final class PythonParser implements FileParser
 
     /**
      * @param array<int, array{to: string, label: string, type: string, external?: bool}> $calls
+     * @param PyIndex $index
      */
-    private function callsProjectFunction(array $calls): bool
+    private function callsOwnFunction(array $calls, array $index): bool
     {
         foreach ($calls as $call) {
-            if (!($call['external'] ?? false) && in_array($call['type'], ['py_call', 'py_import_call'], true)) {
+            if ($call['type'] === 'py_call' && in_array($call['to'], $index['functions'], true)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /** Plain, subscript, attribute, annotated and augmented assignments (`a["k"] += f()`). */
+    private function isAssignment(string $trim): bool
+    {
+        return preg_match('~^[\w.,\s\[\]"\']+?(?::[^=]*)?\s*(?:\*\*|//|>>|<<|[-+*/%&|^@])?=(?!=)~', $trim) === 1;
     }
 
     /**
@@ -653,22 +665,27 @@ final class PythonParser implements FileParser
      *
      * @return array<string, true>
      */
-    private function boundNames(string $trim): array
+    private function boundNames(string $trim, bool $isStatementStart = true): array
     {
         $targets = [];
-        if (preg_match('/^([A-Za-z_][\w,\s]*?)\s*(?::[^=]*)?(?<![=!<>])=(?!=)/', $trim, $m)) {
+        if ($isStatementStart && preg_match('/^([A-Za-z_][\w,\s]*?)\s*(?::[^=]*)?(?<![=!<>])=(?!=)/', $trim, $m)) {
             $targets[] = $m[1];
         }
-        if (preg_match('/^(?:async\s+)?for\s+(.+?)\s+in\b/', $trim, $m)) {
-            $targets[] = $m[1];
-        }
-        if (preg_match_all('/\bas\s+([A-Za-z_]\w*)/', $trim, $m)) {
-            $targets = array_merge($targets, $m[1]);
+        // for-statement and comprehension targets, `as` names, walrus targets, lambda parameters
+        foreach ([
+            '/\bfor\s+([\w,\s()\[\]]+?)\s+in\b/',
+            '/\bas\s+([A-Za-z_]\w*)/',
+            '/([A-Za-z_]\w*)\s*:=/',
+            '/\blambda\b([^:]*):/',
+        ] as $pattern) {
+            if (preg_match_all($pattern, $trim, $m)) {
+                $targets = array_merge($targets, $m[1]);
+            }
         }
 
         $names = [];
         foreach ($targets as $target) {
-            foreach (preg_split('/[\s,()\[\]]+/', $target) ?: [] as $name) {
+            foreach (preg_split('/[\s,()\[\]*]+|=.*$/', $target) ?: [] as $name) {
                 if (preg_match('/^[A-Za-z_]\w*$/', $name)) {
                     $names[$name] = true;
                 }
@@ -679,8 +696,9 @@ final class PythonParser implements FileParser
     }
 
     /**
-     * Blank out string contents (keeping f-string expressions) and drop comments, so later regexes
-     * only see code. `continued` marks lines that start inside a multi-line string.
+     * Blank out string contents and prefixes (keeping f-string expressions) and drop comments, so
+     * later regexes only see code. `continued` marks lines that start inside a multi-line string or
+     * after a backslash line continuation.
      *
      * @param string[] $lines
      * @return PyMasked
@@ -692,21 +710,42 @@ final class PythonParser implements FileParser
         $quote = null;
         $isFString = false;
         $braces = 0;
+        $inner = null;
+        $joinNext = false;
 
         foreach ($lines as $idx => $line) {
             $line = (string) $line;
-            $continued[$idx] = $quote !== null;
+            $continued[$idx] = $quote !== null || $joinNext;
             $out = '';
             $length = strlen($line);
 
             for ($p = 0; $p < $length; $p++) {
                 $char = $line[$p];
 
-                if ($quote !== null) {
-                    if ($braces > 0) {
+                if ($quote !== null && $braces > 0) {
+                    // f-string expression: code, except the strings nested in it.
+                    if ($inner !== null) {
+                        if ($char === '\\') {
+                            $out .= '  ';
+                            $p++;
+                        } elseif ($char === $inner) {
+                            $out .= $char;
+                            $inner = null;
+                        } else {
+                            $out .= ' ';
+                        }
+                    } elseif ($char === '"' || $char === "'") {
+                        $inner = $char;
+                        $out .= $char;
+                    } else {
                         $braces += $char === '{' ? 1 : ($char === '}' ? -1 : 0);
                         $out .= $char;
-                    } elseif ($char === '\\') {
+                    }
+                    continue;
+                }
+
+                if ($quote !== null) {
+                    if ($char === '\\') {
                         $out .= '  ';
                         $p++;
                     } elseif (substr_compare($line, $quote, $p, strlen($quote)) === 0) {
@@ -730,7 +769,12 @@ final class PythonParser implements FileParser
                 }
                 if ($char === '"' || $char === "'") {
                     $quote = substr($line, $p, 3) === str_repeat($char, 3) ? str_repeat($char, 3) : $char;
-                    $isFString = preg_match('/(?<![\w])[rRbBuU]?[fF][rR]?$/', $out) === 1;
+                    $isFString = false;
+                    // `f"x"` must not leave an identifier `f` behind.
+                    if (preg_match('/(?<![\w])[rRbBuUfF]{1,2}$/', $out, $prefix)) {
+                        $isFString = stripos($prefix[0], 'f') !== false;
+                        $out = substr($out, 0, -strlen($prefix[0])) . str_repeat(' ', strlen($prefix[0]));
+                    }
                     $out .= $quote;
                     $p += strlen($quote) - 1;
                     continue;
@@ -742,6 +786,12 @@ final class PythonParser implements FileParser
             if ($quote !== null && strlen($quote) === 1 && !str_ends_with($line, '\\')) {
                 $quote = null;
                 $braces = 0;
+                $inner = null;
+            }
+
+            $joinNext = $quote === null && str_ends_with(rtrim($out), '\\');
+            if ($joinNext) {
+                $out = substr(rtrim($out), 0, -1);
             }
 
             $code[$idx] = $out;
