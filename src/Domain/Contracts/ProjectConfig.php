@@ -28,6 +28,9 @@ interface ProjectConfig
     /** @return string[] Custom class/method name patterns that are never orphans */
     public function entrypointPatterns(): array;
 
+    /** @return array<int, mixed> Raw `entrypoints.externalCallers`: routes or node ids called by other systems */
+    public function externalCallers(): array;
+
     /** @return int|null Max labeled snapshots to keep; null = unlimited */
     public function snapshotRetention(): ?int;
 

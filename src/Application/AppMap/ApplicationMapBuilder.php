@@ -285,6 +285,25 @@ final class ApplicationMapBuilder
     }
 
     /**
+     * Resolve rotas `[method|null, path]` do serviço para o handler, como `toNode`; índice preservado, `null` sem casamento.
+     *
+     * @param array<int, array{0: ?string, 1: string}> $routes
+     * @return array<int, ?string>
+     */
+    public function resolveRoutes(ServiceInfo $service, array $routes): array
+    {
+        $this->fileNodes = [];
+        $endpoints = $this->endpoints($service);
+        $resolved = [];
+        foreach ($routes as $i => [$method, $path]) {
+            $metadata = $method === null ? ['path' => $path] : ['path' => $path, 'httpMethod' => $method];
+            $resolved[$i] = $this->matchEndpoint($metadata, $endpoints) ?? $this->matchLegacyFile($metadata, $service);
+        }
+
+        return $resolved;
+    }
+
+    /**
      * Handler do endpoint cujo caminho casa com o da chamada; entre vários, o de mais segmentos literais.
      *
      * URL sem caminho (ou só `/`) não casa: quase sempre é link ou base de concatenação, não a rota raiz.

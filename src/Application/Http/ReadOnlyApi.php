@@ -12,6 +12,7 @@ use FlowEngine\Application\AppMap\MermaidDiagramGenerator;
 use FlowEngine\Application\AppMap\ServiceInfo;
 use FlowEngine\Application\DTO\EdgeDTO;
 use FlowEngine\Application\DTO\NodeDTO;
+use FlowEngine\Application\Service\ExternalCallers;
 use FlowEngine\Bootstrap\CatalogServiceBuilder;
 use FlowEngine\Bootstrap\Container;
 use FlowEngine\Bootstrap\InfraServices;
@@ -66,7 +67,7 @@ final class ReadOnlyApi
             '/api/v1/metrics' => $this->metrics(),
             '/api/v1/cycles' => $this->cycles(),
             '/api/v1/architecture' => $this->architecture(),
-            '/api/v1/orphans' => $this->orphans(),
+            '/api/v1/orphans' => $this->orphans($query),
             '/api/v1/nodes' => $this->nodes($query),
             '/api/v1/edges' => $this->edges(),
             '/api/v1/flow' => $this->flow(),
@@ -112,12 +113,27 @@ final class ReadOnlyApi
     }
 
     /**
+     * @param array<string, mixed> $query
      * @return array{status: int, body: array<string, mixed>}
      */
-    private function orphans(): array
+    private function orphans(array $query): array
     {
+        $externalCallers = [];
+        $appmapPath = trim((string) ($query['appmap'] ?? ''));
+        if ($appmapPath !== '') {
+            $appmap = $this->loadJsonObjectFile($appmapPath);
+            if ($appmap === null) {
+                return $this->error(400, "Invalid appmap file: {$appmapPath}");
+            }
+            try {
+                $externalCallers = ExternalCallers::fromAppMap($appmap, $this->container()->projectRoot());
+            } catch (\InvalidArgumentException $e) {
+                return $this->error(400, $e->getMessage());
+            }
+        }
+
         $this->analyze();
-        return $this->ok($this->container()->analyzeOrphans()->execute()->toArray());
+        return $this->ok($this->container()->analyzeOrphans()->execute($externalCallers)->toArray());
     }
 
     /**

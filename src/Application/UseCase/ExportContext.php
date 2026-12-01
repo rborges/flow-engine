@@ -138,7 +138,10 @@ final class ExportContext
                 $reports['orphans'] = new OrphanReportDTO(
                     totalOrphans: count($or), highConfidenceOrphans: $hc,
                     suspiciousLeafNodes: count($sl), percentageOrphans: $r->percentageOrphans,
-                    orphans: $or, suspiciousLeaves: $sl
+                    orphans: $or, suspiciousLeaves: $sl,
+                    suppressedOrphans: array_values(array_filter($r->suppressedOrphans, fn($o) => isset($subgraphIds[$o['nodeId'] ?? '']))),
+                    unresolvedExternalCallers: $r->unresolvedExternalCallers,
+                    entrypointsDetected: $r->entrypointsDetected, warnings: $r->warnings
                 );
             }
             $sections[] = 'orphans';

@@ -31,7 +31,7 @@ a local baseline, or integration with AI tooling.
 - `complexity <path>`: complexity findings.
 - `cycles <path>`: dependency cycles.
 - `architecture <path>`: layer classification and cross-layer dependency findings.
-- `orphans <path> [--audit]`: orphan candidates and evidence.
+- `orphans <path> [--audit] [--appmap=<appmap.json>]`: orphan candidates and evidence; nodes another service calls in the appmap are listed apart.
 - `bugs <path> [--min-score=N] [--type=TYPE]`: static bug patterns.
 - `solid <path>`: SOLID findings.
 - `patterns <path>`: design pattern detection.

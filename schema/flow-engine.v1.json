@@ -107,6 +107,24 @@
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
           "description": "Custom class/method name patterns that must never be classified as orphans (e.g. 'Webhook', 'EventSubscriber')"
+        },
+        "externalCallers": {
+          "type": "array",
+          "description": "Routes ('METHOD /path' or '/path') or node ids called only by other systems; matching orphans are listed in suppressedOrphans",
+          "items": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["target"],
+                "properties": {
+                  "target": { "type": "string", "minLength": 1 },
+                  "caller": { "type": "string", "minLength": 1 }
+                }
+              }
+            ]
+          }
         }
       }
     }

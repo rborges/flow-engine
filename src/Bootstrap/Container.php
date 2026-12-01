@@ -13,6 +13,9 @@ use FlowEngine\Application\UseCase\AnalyzeCycles;
 use FlowEngine\Application\UseCase\AnalyzeArchitecture;
 use FlowEngine\Application\UseCase\AnalyzeMetrics;
 use FlowEngine\Application\UseCase\AnalyzeOrphans;
+use FlowEngine\Application\Service\ExternalCallers;
+use FlowEngine\Application\AppMap\ApplicationMapBuilder;
+use FlowEngine\Application\AppMap\ServiceInfo;
 use FlowEngine\Application\UseCase\MapProjectStructure;
 use FlowEngine\Application\UseCase\LookupNodesBySymbol;
 use FlowEngine\Application\UseCase\AnalyzeProject;
@@ -328,7 +331,15 @@ final class Container
 
     public function analyzeOrphans(): AnalyzeOrphans
     {
-        return new AnalyzeOrphans($this->flowRepository, $this->config->entrypointPatterns());
+        return new AnalyzeOrphans(
+            $this->flowRepository,
+            $this->config->entrypointPatterns(),
+            ExternalCallers::fromConfig($this->config->externalCallers()),
+            fn (array $routes): array => (new ApplicationMapBuilder())->resolveRoutes(
+                new ServiceInfo(basename($this->projectRoot()), $this->projectRoot(), $this->getFlow(), []),
+                $routes
+            ),
+        );
     }
 
     public function analyzeBugs(): AnalyzeBugs
