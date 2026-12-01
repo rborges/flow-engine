@@ -99,6 +99,35 @@ that loop forever and call methods of a few classes. 125 nodes, 208 edges.
 - **`bugs` prints text by default, the other analysis commands print JSON.** A consumer has to know to
   pass `--format=json` for this one command.
 
+## Found In Real Use (2026-11-23)
+
+Seen while asking `flow_impact`/`flow_risk` about a bug fix in a Python robot repository (classes
+called as `Repo().method()`, imports relative to a subfolder that is on `sys.path`).
+
+- **Fixed: called Python code reported with no caller.** `flow_impact` showed `fanIn: 0` for a method
+  called as `Library().document(...)`, for helpers called through `self.`, and for every function
+  imported from another module; a function whose signature held a call (`def f(p=Params())`) or
+  spanned lines was not a node at all, so `flow_find` could not find it. `PythonParser` now resolves
+  imports to the project file (searching from the importing file up to the root, relative imports
+  included), `self`/`cls`/`super()` calls, constructed instances, classes, typed locals, parameters
+  and attributes, inherited methods, and bound methods passed as callbacks. Orphans in that repository
+  went from 100 (73.5%) to 26 (18.7%). This covers most of the 2026-11-12 orphan item; still open
+  from it: calls from top-level module code and entrypoints for script repositories.
+- **Fixed: `flow_risk` showed `level: LOW` next to `metrics.riskLevel: HIGH`.** They are two scales
+  (weighted change-risk score, fan-in/fan-out thresholds). The payload now names the second one
+  `couplingLevel` and adds `levelNote` when they disagree. Still open: decide whether one scale should
+  feed the other, and whether `metrics.riskLevel` keeps that name in the next major version.
+- **Still unresolved in Python.** Receivers whose type is not written in the file (untyped parameters,
+  values returned by a call, `getattr`), decorators that replace the function, plain functions
+  passed as callbacks and `import a.b` used as `a.b.f()`. Text inside docstrings is still scanned
+  for calls. An import is matched to the nearest project file with that name, so a project module
+  named like a library (`utils/logging.py`) shadows it for its neighbours. A node with no caller in a Python project still needs a text search before
+  anyone calls it dead code.
+- **Test suite on Windows.** 13 tests fail when the suite runs on Windows (`StalenessChecker`,
+  `FlowCache`, `DockerTopologyAnalyzer`, `WatchDirectoryCollector`, `InfraMapBuilder`, `McpServer`,
+  `Container`, `AstFlowRepository` scan membership). The ones inspected compare paths built with
+  mixed separators; the cause of the others was not checked.
+
 ## Longer-Term Public Work
 
 - More deterministic reports

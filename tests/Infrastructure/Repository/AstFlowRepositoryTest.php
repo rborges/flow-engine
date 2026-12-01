@@ -117,6 +117,59 @@ final class AstFlowRepositoryTest extends TestCase
         }
     }
 
+    public function test_python_file_is_reparsed_when_another_python_file_changes(): void
+    {
+        $root = sys_get_temp_dir() . '/ast-flow-python-scope-' . uniqid();
+        mkdir($root . '/src', 0777, true);
+        $caller = $root . '/src/caller.py';
+        $library = $root . '/src/library.py';
+        file_put_contents($caller, "from library import Library\n\ndef run():\n    Library().save()\n");
+        file_put_contents($library, "class Library:\n    def load(self):\n        pass\n");
+        $originalState = getenv('FLOW_ENGINE_STATE_DIR') ?: '';
+        putenv('FLOW_ENGINE_STATE_DIR=' . $root . '/state');
+
+        $context = new TestProjectContext($root);
+        $edgesOfCaller = function () use ($caller, $library, $root, $context): array {
+            $scanner = $this->createStub(ProjectScanner::class);
+            $scanner->method('scan')->willReturn([$caller, $library]);
+            $repository = new AstFlowRepository(
+                $scanner,
+                new \FlowEngine\Infrastructure\Analyzer\PythonParser(new DefaultNodeFactory(), $root),
+                new FlowBuilder(new AlwaysPublicVisibilityPolicy()),
+                $context,
+                perFileCache: new PerFileCache($context),
+            );
+
+            return array_values(array_map(
+                static fn($edge): string => $edge->to(),
+                array_filter(
+                    $repository->getFlow()->edges(),
+                    static fn($edge): bool => $edge->from() === 'python:src.caller::run'
+                )
+            ));
+        };
+
+        try {
+            self::assertNotContains('python:src.library.Library::save', $edgesOfCaller());
+
+            // Only the imported file changes; caller.py keeps its own fingerprint.
+            file_put_contents($library, "class Library:\n    def save(self):\n        pass\n");
+
+            self::assertContains('python:src.library.Library::save', $edgesOfCaller());
+
+            // Same content, new place: the import no longer resolves from caller.py.
+            mkdir($root . '/other');
+            rename($library, $root . '/other/library.py');
+            $library = $root . '/other/library.py';
+
+            self::assertNotContains('python:src.library.Library::save', $edgesOfCaller());
+            self::assertNotContains('python:other.library.Library::save', $edgesOfCaller());
+        } finally {
+            putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);
+            $this->removeDirectory($root);
+        }
+    }
+
     public function test_it_rejects_cache_hit_when_scan_membership_changes_before_return(): void
     {
         $root = sys_get_temp_dir() . '/ast-flow-cache-hit-race-' . uniqid();
