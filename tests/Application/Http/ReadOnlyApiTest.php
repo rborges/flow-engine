@@ -41,6 +41,39 @@ final class ReadOnlyApiTest extends TestCase
         $this->assertArrayHasKey('totalEdges', $response['body']);
     }
 
+    public function test_orphans_endpoint_suppresses_nodes_called_in_the_given_appmap(): void
+    {
+        $this->tmpDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'flow-engine-orphans-appmap-' . uniqid('', true);
+        mkdir($this->tmpDir);
+        $appmapPath = $this->tmpDir . DIRECTORY_SEPARATOR . 'appmap.json';
+        file_put_contents($appmapPath, (string) json_encode(['status' => 'ok', 'appmap' => [
+            'services' => [['name' => 'ExampleProject', 'root' => '/ci/build/ExampleProject'], ['name' => 'portal', 'root' => '/ci/build/portal']],
+            'integrationEdges' => [[
+                'type' => 'http', 'fromService' => 'portal', 'fromNode' => 'Portal::total',
+                'toService' => 'ExampleProject', 'toNode' => 'App\\Calculator::sum', 'metadata' => ['kind' => 'http'],
+            ]],
+        ]]));
+        $api = new ReadOnlyApi($this->exampleProjectPath());
+
+        $response = $api->handle('GET', '/api/v1/orphans', ['appmap' => $appmapPath]);
+
+        $this->assertSame(200, $response['status']);
+        $this->assertSame(['App\\Calculator::sum'], array_column($response['body']['suppressedOrphans'], 'nodeId'));
+        $this->assertSame('portal', $response['body']['suppressedOrphans'][0]['suppressedBy'][0]['caller']);
+        $this->assertNotContains('App\\Calculator::sum', array_column($response['body']['orphans'], 'nodeId'));
+        $this->assertSame(0, $response['body']['entrypointsDetected']);
+        $this->assertSame([], $response['body']['warnings']);
+    }
+
+    public function test_orphans_endpoint_rejects_missing_appmap_file(): void
+    {
+        $api = new ReadOnlyApi($this->exampleProjectPath());
+
+        $response = $api->handle('GET', '/api/v1/orphans', ['appmap' => 'does-not-exist.json']);
+
+        $this->assertSame(400, $response['status']);
+    }
+
     public function test_unknown_route_returns_404(): void
     {
         $api = new ReadOnlyApi($this->exampleProjectPath());

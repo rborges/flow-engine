@@ -59,6 +59,7 @@ final class JsonProjectConfigTest extends TestCase
         $this->assertSame('public', $config->defaultNodeVisibility());
         $this->assertSame([], $config->architectureLayers());
         $this->assertSame([], $config->entrypointPatterns());
+        $this->assertSame([], $config->externalCallers());
         $this->assertNull($config->snapshotRetention());
         $this->assertSame([], $config->flutterConfig());
         $this->assertSame($this->tmpDir, $config->rootPath());
@@ -87,6 +88,21 @@ final class JsonProjectConfigTest extends TestCase
         $this->assertSame('composer', $config->contextType());
         $this->assertSame(['app', 'tests'], $config->scanInclude());
         $this->assertSame(['vendor'], $config->scanExclude());
+    }
+
+    public function test_le_chamadores_externos_das_entrypoints(): void
+    {
+        $callers = ['POST /webhooks/pix', ['target' => 'App\Jobs\Sync::run', 'caller' => 'erp']];
+        file_put_contents($this->tmpDir . '/flow-engine.json', (string) json_encode([
+            'version' => '1.0',
+            'context' => ['type' => 'composer'],
+            'scan' => ['include' => ['src']],
+            'entrypoints' => ['externalCallers' => $callers],
+        ]));
+
+        $config = new JsonProjectConfig($this->tmpDir, $this->validator());
+
+        $this->assertSame($callers, $config->externalCallers());
     }
 
     public function test_com_arquivo_invalido_lanca_excecao(): void
