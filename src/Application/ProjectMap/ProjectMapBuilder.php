@@ -298,8 +298,11 @@ final class ProjectMapBuilder
     {
         $class = $node->class();
 
-        // Scripts: a classe já é o caminho relativo do arquivo.
-        if ($node->type() === Node::TYPE_FILE) {
+        // Módulo Python: o caminho vira o nome pontuado que as funções do mesmo arquivo usam.
+        if ($node->type() === Node::TYPE_FILE && $node->language() === 'python') {
+            $class = str_replace(['\\', '/'], '.', (string) preg_replace('/\.py$/', '', $class));
+        } elseif ($node->type() === Node::TYPE_FILE) {
+            // Scripts: a classe já é o caminho relativo do arquivo.
             return $this->areaFromPath($class);
         }
 

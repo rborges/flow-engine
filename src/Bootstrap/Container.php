@@ -47,6 +47,7 @@ use FlowEngine\Infrastructure\Cache\PerFileCache;
 use FlowEngine\Infrastructure\Cache\ReportCache;
 use FlowEngine\Infrastructure\Cache\AnalysisSignature;
 use FlowEngine\Infrastructure\Context\DefaultProjectContextFactory;
+use FlowEngine\Infrastructure\Docker\ContainerCommandScripts;
 use FlowEngine\Infrastructure\Context\DefaultFrameworkDetector;
 use FlowEngine\Infrastructure\Repository\AstFlowRepository;
 use FlowEngine\Infrastructure\Execution\ReflectionInputIntrospector;
@@ -291,6 +292,14 @@ final class Container
     public function projectRoot(): string
     {
         return $this->config->rootPath();
+    }
+
+    /**
+     * @return array<string, string[]> Python script named in a container command => files that start it
+     */
+    public function containerCommandScripts(): array
+    {
+        return (new ContainerCommandScripts())->find($this->projectRoot());
     }
 
     public function analyzeComplexity(): AnalyzeComplexity

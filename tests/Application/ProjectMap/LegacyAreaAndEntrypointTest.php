@@ -55,6 +55,15 @@ final class LegacyAreaAndEntrypointTest extends TestCase
         $this->assertSame('(root)', $this->builder->areaNameForNode($this->script('dashboard.php')));
     }
 
+    public function test_modulo_python_fica_na_mesma_area_das_suas_funcoes(): void
+    {
+        $file = new Node('App/src/worker.py', '__file', __FILE__, null, 'python', null, Node::TYPE_FILE);
+        $function = new Node('App.src.worker', 'run', __FILE__, 3, 'python');
+
+        $this->assertSame('App.src', $this->builder->areaNameForNode($file));
+        $this->assertSame($this->builder->areaNameForNode($function), $this->builder->areaNameForNode($file));
+    }
+
     public function test_area_com_namespace_continua_vindo_do_namespace(): void
     {
         $node = new Node('App\\Http\\UserController', 'index', __FILE__, 10);
