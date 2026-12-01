@@ -2,6 +2,7 @@
 
 namespace FlowEngine\Application\CLI\Command;
 
+use FlowEngine\Bootstrap\ComposerAutoloadRoots;
 use FlowEngine\Bootstrap\ProjectProfileDetector;
 use FlowEngine\Domain\Contracts\BundledLibraryScanner;
 
@@ -14,7 +15,7 @@ final class InitCommand implements Command
     ];
 
     // Saída de build, assets públicos e dados: arquivos .js/.py ali não são código do projeto.
-    private const NON_SOURCE_DIRS = ['public', 'storage', 'bootstrap', 'database', 'docs'];
+    private const NON_SOURCE_DIRS = ComposerAutoloadRoots::NON_SOURCE_DIRS;
 
     public function __construct(
         private \FlowEngine\Console\ConsoleIO $io,
@@ -85,11 +86,9 @@ final class InitCommand implements Command
      */
     private function buildPhpConfig(string $projectPath, array $detected): array
     {
-        $include = ['src'];
-        if (is_dir($projectPath . DIRECTORY_SEPARATOR . 'app')) {
-            $include = ['app'];
-        } elseif (!is_dir($projectPath . DIRECTORY_SEPARATOR . 'src')) {
-            $include = ['.'];
+        $include = $this->phpSourceRoots($projectPath);
+        if ($include === []) {
+            $include = is_dir($projectPath . DIRECTORY_SEPARATOR . 'src') ? ['src'] : ['.'];
         }
 
         $exclude = array_values(array_unique(array_merge(
@@ -110,6 +109,38 @@ final class InitCommand implements Command
                 'extensions' => ['php'],
             ],
         ];
+    }
+
+    /**
+     * Pastas de framework (Laravel `app/`, CodeIgniter `application/`) mais as raízes psr-4 e classmap do composer.json.
+     *
+     * @return string[]
+     */
+    private function phpSourceRoots(string $projectPath): array
+    {
+        $roots = [];
+        if (is_dir($projectPath . DIRECTORY_SEPARATOR . 'app')) {
+            $roots[] = 'app';
+        }
+        if (is_dir($projectPath . DIRECTORY_SEPARATOR . 'application' . DIRECTORY_SEPARATOR . 'controllers')) {
+            $roots[] = 'application';
+        }
+
+        $composer = new ComposerAutoloadRoots();
+        $roots = array_values(array_unique(array_merge(
+            $roots,
+            array_keys($composer->psr4($projectPath)),
+            $composer->classmap($projectPath)
+        )));
+
+        // Raiz dentro de outra (App\ → app, App\Models\ → app/Models) seria varrida duas vezes.
+        return array_values(array_filter(
+            $roots,
+            static fn(string $root): bool => !ComposerAutoloadRoots::covers(
+                array_diff($roots, [$root]),
+                $root
+            )
+        ));
     }
 
     /**

@@ -75,6 +75,59 @@ final class InitCommandTest extends TestCase
         ], $this->init());
     }
 
+    public function test_php_include_comes_from_composer_psr4_and_classmap_roots(): void
+    {
+        $this->write('composer.json', json_encode(['autoload' => [
+            'psr-4' => ['Acme\\' => 'src/', 'Acme\\Legacy\\' => ['lib/', './src/Legacy'], 'Gone\\' => 'missing/'],
+            'classmap' => ['legacy/', 'helpers.php', 'vendor/foo'],
+        ], 'autoload-dev' => ['psr-4' => ['Acme\\Tests\\' => 'tests/']]]));
+        foreach (['src/A.php', 'src/Legacy/B.php', 'lib/C.php', 'legacy/D.php', 'helpers.php', 'tests/T.php'] as $file) {
+            $this->write($file, "<?php\n");
+        }
+
+        self::assertSame(['src', 'lib', 'legacy'], $this->init()['scan']['include']);
+    }
+
+    public function test_codeigniter_application_folder_joins_composer_roots(): void
+    {
+        $this->write('composer.json', '{"autoload": {"psr-4": {"Acme\\\\": "src/"}}}');
+        $this->write('application/controllers/Welcome.php', "<?php\nclass Welcome {}\n");
+        $this->write('src/A.php', "<?php\n");
+
+        self::assertSame(['application', 'src'], $this->init()['scan']['include']);
+    }
+
+    public function test_codeigniter_without_composer_scans_application(): void
+    {
+        $this->write('index.php', "<?php\n");
+        $this->write('application/controllers/Welcome.php', "<?php\nclass Welcome {}\n");
+        $this->write('system/core/CodeIgniter.php', "<?php\n");
+
+        self::assertSame(['application'], $this->init()['scan']['include']);
+    }
+
+    public function test_laravel_keeps_app_and_skips_database_psr4_roots(): void
+    {
+        $this->write('artisan', "<?php\n");
+        $this->write('composer.json', json_encode(['autoload' => ['psr-4' => [
+            'App\\' => 'app/',
+            'App\\Models\\' => 'app/Models/',
+            'Database\\Factories\\' => 'database/factories/',
+        ]]]));
+        $this->write('app/Models/User.php', "<?php\n");
+        $this->write('database/factories/UserFactory.php', "<?php\n");
+
+        self::assertSame(['app'], $this->init()['scan']['include']);
+    }
+
+    public function test_composer_root_mapped_to_project_root_scans_everything(): void
+    {
+        $this->write('composer.json', '{"autoload": {"psr-4": {"Acme\\\\": ""}}}');
+        $this->write('app/A.php', "<?php\n");
+
+        self::assertSame(['.'], $this->init()['scan']['include']);
+    }
+
     public function test_python_project_gets_python_config_that_analyzes(): void
     {
         $this->write('requirements.txt', "requests\n");
