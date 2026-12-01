@@ -64,6 +64,17 @@ final class LegacyAreaAndEntrypointTest extends TestCase
         $this->assertSame($this->builder->areaNameForNode($function), $this->builder->areaNameForNode($file));
     }
 
+    public function test_modulo_python_iniciado_por_container_e_entrypoint_cli_como_no_cli(): void
+    {
+        $file = new Node('worker.py', '__file', __FILE__, null, 'python', null, Node::TYPE_FILE);
+
+        $this->assertSame('custom', $this->builder->classifyEntrypoint($file));
+        $this->assertSame(
+            'cli',
+            (new ProjectMapBuilder([__FILE__ => ['Dockerfile']]))->classifyEntrypoint($file)
+        );
+    }
+
     public function test_area_com_namespace_continua_vindo_do_namespace(): void
     {
         $node = new Node('App\\Http\\UserController', 'index', __FILE__, 10);

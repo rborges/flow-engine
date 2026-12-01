@@ -24,25 +24,26 @@ final class ScriptEntrypointClassifierTest extends TestCase
         $this->assertSame('cli', ScriptEntrypointClassifier::typeFor($module, true));
     }
 
-    public function test_started_by_matches_container_paths_to_the_project_file(): void
+    public function test_container_commands_resolve_to_one_file_preferring_an_exact_path(): void
     {
-        $scripts = [
-            '/app/jobs/worker.py' => ['Dockerfile'],
-            './poller.py' => ['docker-compose.yml#poller'],
-            'jobs/report.py' => ['Dockerfile.report'],
+        $files = ['main.py', 'svc/main.py', 'tests/main.py', 'jobs/worker.py', 'app/worker.py', 'src/report.py'];
+        $commands = [
+            // Root Dockerfile `python main.py`: only the root main.py, not every */main.py.
+            ['paths' => ['main.py'], 'source' => 'Dockerfile'],
+            // docker/Dockerfile with context `..` and `python -m app.worker`.
+            ['paths' => ['docker/app/worker.py', 'app/worker.py'], 'source' => 'docker/Dockerfile'],
+            ['paths' => ['/app/jobs/worker.py'], 'source' => 'Dockerfile.jobs'],
+            // No exact match: a suffix counts only when it names one file.
+            ['paths' => ['report.py'], 'source' => 'Dockerfile.report'],
+            ['paths' => ['worker.py'], 'source' => 'Dockerfile.ambiguous'],
         ];
 
-        $this->assertSame(['Dockerfile'], ScriptEntrypointClassifier::startedBy($this->file('jobs/worker.py', 'python'), $scripts));
-        $this->assertSame(
-            ['docker-compose.yml#poller'],
-            ScriptEntrypointClassifier::startedBy($this->file('poller.py', 'python'), $scripts)
-        );
-        // WORKDIR may be a subfolder of the project, never the other way around.
-        $this->assertSame(
-            ['Dockerfile.report'],
-            ScriptEntrypointClassifier::startedBy($this->file('src/jobs/report.py', 'python'), $scripts)
-        );
-        $this->assertSame([], ScriptEntrypointClassifier::startedBy($this->file('report.py', 'python'), $scripts));
+        $this->assertSame([
+            'main.py' => ['Dockerfile'],
+            'app/worker.py' => ['docker/Dockerfile'],
+            'jobs/worker.py' => ['Dockerfile.jobs'],
+            'src/report.py' => ['Dockerfile.report'],
+        ], ScriptEntrypointClassifier::resolveStarts($commands, $files));
     }
 
     /**

@@ -14,6 +14,14 @@ use FlowEngine\Domain\Flow\TraceDirection;
 final class ProjectMapBuilder
 {
     /**
+     * @param array<string, string[]> $containerStarts absolute file => Dockerfiles and compose services
+     *        that run it (Container::containerStarts), so the map agrees with `entrypoints`
+     */
+    public function __construct(private readonly array $containerStarts = [])
+    {
+    }
+
+    /**
      * @param array<string, mixed> $capabilities
      * @param string[] $extraWarnings  Extra warnings to prepend (e.g. include_hotspots deprecation).
      */
@@ -201,7 +209,7 @@ final class ProjectMapBuilder
     public function classifyEntrypoint(Node $node): string
     {
         if ($node->type() === Node::TYPE_FILE) {
-            return ScriptEntrypointClassifier::typeFor($node);
+            return ScriptEntrypointClassifier::typeFor($node, isset($this->containerStarts[$node->file()]));
         }
 
         $meta = $node->metadata() ?? [];

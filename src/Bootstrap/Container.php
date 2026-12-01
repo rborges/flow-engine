@@ -33,7 +33,9 @@ use FlowEngine\Domain\Contracts\FlowSnapshotExporterPort;
 use FlowEngine\Domain\Contracts\ProjectConfig;
 use FlowEngine\Domain\Contracts\ProjectContext;
 use FlowEngine\Domain\Contracts\SnapshotStorePort;
+use FlowEngine\Domain\Analysis\ScriptEntrypointClassifier;
 use FlowEngine\Domain\Flow\DefaultNodeFactory;
+use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Framework\Framework;
 
 use FlowEngine\Infrastructure\Config\SchemaValidator;
@@ -295,11 +297,28 @@ final class Container
     }
 
     /**
-     * @return array<string, string[]> Python script named in a container command => files that start it
+     * @return array<string, string[]> absolute path of a Python file node => Dockerfiles and compose
+     *         services whose command runs it
      */
-    public function containerCommandScripts(): array
+    public function containerStarts(): array
     {
-        return (new ContainerCommandScripts())->find($this->projectRoot());
+        $files = [];
+        foreach ($this->getFlow()->nodes() as $node) {
+            if ($node->type() === Node::TYPE_FILE && $node->language() === 'python') {
+                $files[$node->class()] = $node->file();
+            }
+        }
+        if ($files === []) {
+            return [];
+        }
+
+        $commands = (new ContainerCommandScripts())->find($this->projectRoot(), $this->config->scanExclude());
+        $starts = [];
+        foreach (ScriptEntrypointClassifier::resolveStarts($commands, array_keys($files)) as $path => $sources) {
+            $starts[$files[$path]] = $sources;
+        }
+
+        return $starts;
     }
 
     public function analyzeComplexity(): AnalyzeComplexity

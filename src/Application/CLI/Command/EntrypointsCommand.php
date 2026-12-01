@@ -9,8 +9,8 @@ use FlowEngine\Domain\Flow\Node;
 
 final class EntrypointsCommand implements Command
 {
-    /** @var array<string, string[]> */
-    private array $containerScripts = [];
+    /** @var array<string, string[]> absolute file => Dockerfiles and compose services that run it */
+    private array $containerStarts = [];
 
     public function __construct(private ConsoleIO $io) {}
 
@@ -36,7 +36,7 @@ final class EntrypointsCommand implements Command
         $container->analyzeProject()->execute();
 
         $rawNodes = $container->getFlow()->query()->entrypoints()->all();
-        $this->containerScripts = $container->containerCommandScripts();
+        $this->containerStarts = $container->containerStarts();
         $nodes = $mode === 'raw' ? $rawNodes : $this->actionableEntrypoints($rawNodes);
 
         $byType      = [];
@@ -174,15 +174,11 @@ final class EntrypointsCommand implements Command
     }
 
     /**
-     * @return string[] Dockerfiles and compose services whose command runs this Python file
+     * @return string[] Dockerfiles and compose services whose command runs this file
      */
     private function startedBy(Node $node): array
     {
-        if ($node->language() !== 'python') {
-            return [];
-        }
-
-        return ScriptEntrypointClassifier::startedBy($node, $this->containerScripts);
+        return $node->type() === Node::TYPE_FILE ? ($this->containerStarts[$node->file()] ?? []) : [];
     }
 
     private function extractOption(array $argv, string $prefix): ?string

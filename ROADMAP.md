@@ -90,9 +90,10 @@ that loop forever and call methods of a few classes. 125 nodes, 208 edges.
 - **Fixed: no entrypoints for script repositories.** `entrypoints` returned zero actionable out of 107
   raw. Module-level code is now a file node (`python:file:<path>`, replacing the `::__main__` node)
   marked as a `cli` entrypoint when it has an `if __name__ == "__main__":` block, a top-level `while`
-  loop or a statement calling a project function; `entrypoints` adds `startedBy` when a Dockerfile
-  `CMD`/`ENTRYPOINT` or a compose `command`/`entrypoint` runs the file, and that alone also makes it
-  actionable. `flow_map` does not read container commands yet.
+  loop or a top-level call to a function of the same file (`main()`, `asyncio.run(main())`);
+  `entrypoints` adds `startedBy` when a Dockerfile `CMD`/`ENTRYPOINT` or a compose
+  `command`/`entrypoint` runs the file, and that alone also makes it actionable in `entrypoints`,
+  `flow_map` and `flow_lookup` (single project; catalogs do not read container commands yet).
 - **Orphans: 77.6% false positives.** The unresolved calls are fixed (2026-11-23 and the top-level
   module code above). Still open: with no entrypoints detected, the orphan report should say so
   instead of listing most of the code base.
@@ -131,11 +132,11 @@ called as `Repo().method()`, imports relative to a subfolder that is on `sys.pat
   named like a third-party package (`utils/requests.py`) still shadows it for its neighbours, since
   the installed packages are not known, and a stdlib-named project module in a subfolder that is
   on `sys.path` (`app/queue.py` imported from `app/tasks.py`) is not found unless the importer is a
-  script. A function name reused as a comprehension or lambda variable counts as a reference to the
-  function. A script whose module code only calls libraries (`app.run()`) gets no file node, so a
-  container command cannot surface it; relative container paths are resolved against the
-  Dockerfile's or compose file's directory, not the real build context or `WORKDIR`. A node with no
-  caller in a Python project still needs a text search before anyone calls it dead code.
+  script. A script whose module code only calls libraries (`app.run()`) gets no file node, so a
+  container command cannot surface it. A relative container path is tried from the Dockerfile's
+  directory or the compose `build.context`, then from the project root, then as a suffix naming
+  one file; `WORKDIR` is not read. A node with no caller in a Python project still needs a text
+  search before anyone calls it dead code.
 - **Test suite on Windows.** 13 tests fail when the suite runs on Windows (`StalenessChecker`,
   `FlowCache`, `DockerTopologyAnalyzer`, `WatchDirectoryCollector`, `InfraMapBuilder`, `McpServer`,
   `Container`, `AstFlowRepository` scan membership). The ones inspected compare paths built with
