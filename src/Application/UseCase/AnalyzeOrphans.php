@@ -92,7 +92,9 @@ final class AnalyzeOrphans
         $nodeIds = [];
         foreach ($callers as $i => $caller) {
             $target = (string) $caller['target'];
-            if (preg_match('#^(?:([A-Za-z]+)\s+)?(/\S*)$#', $target, $m) === 1) {
+            if (isset($caller['error'])) {
+                $nodeIds[$i] = null;
+            } elseif (preg_match('#^(?:([A-Za-z]+)\s+)?(/\S*)$#', $target, $m) === 1) {
                 $routes[$i] = [$m[1] === '' ? null : strtoupper($m[1]), $m[2]];
             } else {
                 $nodeIds[$i] = $flow->node($target) !== null ? $target : null;

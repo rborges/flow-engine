@@ -15,8 +15,11 @@ final class ExternalCallers
     /**
      * Entradas de `entrypoints.externalCallers`: string ou `{target, caller?}`.
      *
+     * Entrada inválida não lança: `flow_context` e a API leem a config, e um erro aqui derrubaria a análise
+     * inteira. Ela volta com `error` e cai em `unresolvedExternalCallers`.
+     *
      * @param array<int, mixed> $entries
-     * @return array<int, array{target: string, source: string, caller: ?string}>
+     * @return array<int, array{target: string, source: string, caller: ?string, error?: string}>
      */
     public static function fromConfig(array $entries): array
     {
@@ -31,9 +34,13 @@ final class ExternalCallers
             }
 
             if (!is_string($target) || trim($target) === '' || ($caller !== null && !is_string($caller))) {
-                throw new InvalidArgumentException(
-                    "entrypoints.externalCallers[{$i}] must be a non-empty string or an object {\"target\": string, \"caller\"?: string}."
-                );
+                $callers[] = [
+                    'target' => (string) json_encode($entry, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                    'source' => self::SOURCE_CONFIG,
+                    'caller' => null,
+                    'error' => "entrypoints.externalCallers[{$i}] must be a non-empty string or an object {\"target\": string, \"caller\"?: string}.",
+                ];
+                continue;
             }
 
             $callers[] = ['target' => trim($target), 'source' => self::SOURCE_CONFIG, 'caller' => $caller];

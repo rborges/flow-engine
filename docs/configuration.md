@@ -66,7 +66,7 @@ A Python or TypeScript project:
 - `snapshots.keep`: maximum number of labeled snapshots to keep (integer, minimum 1). Omit for unlimited.
 - `nodes.visibility`: node visibility policy, with `default` (`public` or `hidden`) and `rules` (`[{ "match": "...", "visibility": "..." }]`).
 - `entrypoints.patterns`: extra class or method name patterns that should never be reported as orphans.
-- `entrypoints.externalCallers`: routes (`"POST /webhooks/pix"`, `"/status"`) or node ids called only by other systems, as strings or `{ "target": "...", "caller": "..." }`. Matching orphan candidates are reported in `suppressedOrphans` with the caller as evidence (see [Analysis tools](analysis-tools.md#orphans)).
+- `entrypoints.externalCallers`: routes (`"POST /webhooks/pix"`, `"/status"`) or node ids called only by other systems, as strings or `{ "target": "...", "caller": "..." }`. Matching orphan candidates are reported in `suppressedOrphans` with the caller as evidence; an invalid entry is listed in `unresolvedExternalCallers` with `error` instead of failing the analysis (see [Analysis tools](analysis-tools.md#orphans)).
 
 ## Architecture Layers
 

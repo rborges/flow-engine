@@ -114,11 +114,15 @@ final class AnalyzeOrphansExternalCallersTest extends TestCase
         ExternalCallers::fromAppMap(['status' => 'ok'], '/var/www/billing');
     }
 
-    public function test_invalid_config_entry_is_rejected(): void
+    public function test_invalid_config_entry_is_reported_as_unresolved_without_failing(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
+        $flow = new Flow([new Node('App\\Api\\Invoices', 'store', __FILE__, 1)], []);
 
-        ExternalCallers::fromConfig([['caller' => 'erp']]);
+        $report = $this->useCase($flow, [['caller' => 'erp'], 'App\\Api\\Invoices::store'])->execute();
+
+        $this->assertCount(1, $report->suppressedOrphans);
+        $this->assertCount(1, $report->unresolvedExternalCallers);
+        $this->assertStringContainsString('externalCallers[0]', $report->unresolvedExternalCallers[0]['error']);
     }
 
     public function test_project_without_entrypoints_warns_that_orphans_are_unreliable(): void
