@@ -30,9 +30,9 @@ final class StalenessCheckerTest extends TestCase
 
     public function test_ignores_cached_files_that_are_now_outside_current_scan_scope(): void
     {
-        $project = $this->tempDir . '/project';
-        $srcFile = $project . '/src/Keep.php';
-        $worktreeFile = $project . '/.worktrees/feature/src/Old.php';
+        $project = $this->path($this->tempDir, 'project');
+        $srcFile = $this->path($project, 'src/Keep.php');
+        $worktreeFile = $this->path($project, '.worktrees/feature/src/Old.php');
         $this->writeFile($srcFile, "<?php\n");
         $this->writeFile($worktreeFile, "<?php\n");
 
@@ -43,7 +43,7 @@ final class StalenessCheckerTest extends TestCase
             extensions: ['php'],
         );
         $cache = new FlowCache($oldContext);
-        $cache->saveFlow(new Flow([], []), [$srcFile, $worktreeFile], $project . '/flow-engine.json');
+        $cache->saveFlow(new Flow([], []), [$srcFile, $worktreeFile], $this->path($project, 'flow-engine.json'));
 
         $currentContext = new InferredReadOnlyProjectContext(
             rootPath: $project,
@@ -60,8 +60,8 @@ final class StalenessCheckerTest extends TestCase
 
     public function test_detects_same_size_content_change_with_restored_mtime(): void
     {
-        $project = $this->tempDir . '/project-content';
-        $source = $project . '/src/Changed.php';
+        $project = $this->path($this->tempDir, 'project-content');
+        $source = $this->path($project, 'src/Changed.php');
         $this->writeFile($source, 'alpha');
         $mtime = filemtime($source);
 
@@ -72,7 +72,7 @@ final class StalenessCheckerTest extends TestCase
             extensions: ['php'],
         );
         $cache = new FlowCache($context);
-        $cache->saveFlow(new Flow([], []), [$source], $project . '/flow-engine.json');
+        $cache->saveFlow(new Flow([], []), [$source], $this->path($project, 'flow-engine.json'));
 
         file_put_contents($source, 'bravo');
         touch($source, $mtime);
@@ -86,7 +86,7 @@ final class StalenessCheckerTest extends TestCase
 
     public function test_detects_first_file_created_after_an_empty_cache(): void
     {
-        $project = $this->tempDir . '/empty-project';
+        $project = $this->path($this->tempDir, 'empty-project');
         mkdir($project, 0777, true);
         $context = new InferredReadOnlyProjectContext(
             rootPath: $project,
@@ -95,8 +95,8 @@ final class StalenessCheckerTest extends TestCase
             extensions: ['php'],
         );
         $cache = new FlowCache($context);
-        $cache->saveFlow(new Flow([], []), [], $project . '/flow-engine.json');
-        $source = $project . '/First.php';
+        $cache->saveFlow(new Flow([], []), [], $this->path($project, 'flow-engine.json'));
+        $source = $this->path($project, 'First.php');
         file_put_contents($source, "<?php\n");
 
         $report = (new StalenessChecker($cache, new FilesystemProjectScanner(), $context))->execute();
@@ -107,8 +107,8 @@ final class StalenessCheckerTest extends TestCase
 
     public function test_cold_cache_does_not_claim_sources_changed_since_a_previous_cache(): void
     {
-        $project = $this->tempDir . '/cold-project';
-        $source = $project . '/src/App.php';
+        $project = $this->path($this->tempDir, 'cold-project');
+        $source = $this->path($project, 'src/App.php');
         $this->writeFile($source, "<?php\n");
         $context = new InferredReadOnlyProjectContext(
             rootPath: $project,
@@ -130,8 +130,8 @@ final class StalenessCheckerTest extends TestCase
 
     public function test_detects_configuration_only_change(): void
     {
-        $project = $this->tempDir . '/config-project';
-        $config = $project . '/flow-engine.json';
+        $project = $this->path($this->tempDir, 'config-project');
+        $config = $this->path($project, 'flow-engine.json');
         $this->writeFile($config, "{\n  \"scan\": {}\n}\n");
 
         $context = new InferredReadOnlyProjectContext(
@@ -152,6 +152,12 @@ final class StalenessCheckerTest extends TestCase
         self::assertSame(1, $report->totalChanged);
         self::assertSame([], $report->changedFiles);
         self::assertStringContainsString('flow-engine.json', $report->summaryWarning());
+    }
+
+    /** Monta o caminho com o separador nativo, como o scanner devolve. */
+    private function path(string $base, string $relative): string
+    {
+        return $base . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
     }
 
     private function writeFile(string $path, string $content): void

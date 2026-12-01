@@ -184,7 +184,7 @@ final class AstFlowRepositoryTest extends TestCase
         $cache->saveFlow(
             new \FlowEngine\Domain\Flow\Flow([], []),
             [$sourceA],
-            $root . '/flow-engine.json',
+            $root . DIRECTORY_SEPARATOR . 'flow-engine.json',
             analysisSignature: AnalysisSignature::compute(),
         );
         file_put_contents($sourceB, '<?php final class B {}');

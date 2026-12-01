@@ -952,7 +952,7 @@ class McpServerTest extends TestCase
 
         $container = new Container($project);
 
-        $this->assertSame($project, $container->projectRoot());
+        $this->assertSame(realpath($project), $container->projectRoot());
     }
 
     /**
