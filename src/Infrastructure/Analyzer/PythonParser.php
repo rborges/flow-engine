@@ -532,15 +532,14 @@ final class PythonParser implements FileParser
 
     private function moduleNameFromPath(string $file): string
     {
-        $root = rtrim($this->projectRoot, DIRECTORY_SEPARATOR);
-        $normalizedFile = str_replace(['\\', '/'], DIRECTORY_SEPARATOR, $file);
+        $root = str_replace('\\', '/', rtrim($this->projectRoot, '/\\'));
+        $normalizedFile = str_replace('\\', '/', $file);
 
         $relative = $normalizedFile;
-        if (str_starts_with($normalizedFile, $root . DIRECTORY_SEPARATOR)) {
-            $relative = substr($normalizedFile, strlen($root . DIRECTORY_SEPARATOR));
+        if (str_starts_with($normalizedFile, $root . '/')) {
+            $relative = substr($normalizedFile, strlen($root . '/'));
         }
 
-        $relative = str_replace(['\\', '/'], '/', $relative);
         $relative = preg_replace('/\.py$/', '', $relative) ?: $relative;
 
         // Prefer stable module names (path-like -> dotted)
