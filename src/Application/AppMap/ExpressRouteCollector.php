@@ -7,7 +7,7 @@ use FlowEngine\Domain\Contracts\Flow;
 /**
  * Rotas Express registradas em apps (`express()`) e routers (`express.Router()`/`Router()`) declarados no próprio arquivo.
  *
- * Só conta o que é alcançável a partir de um app, com o prefixo de cada `use()`. Fora do alcance: app ou router
+ * Só conta o que é alcançável a partir de um app não montado por outro, com o prefixo de cada `use()`. Fora do alcance: app ou router
  * recebido por parâmetro, handler inline ou embrulhado (`asyncHandler(fn)`) e caminhos com curinga ou regex.
  */
 final class ExpressRouteCollector
@@ -47,11 +47,20 @@ final class ExpressRouteCollector
         // A ordem do scanner muda entre máquinas; a primeira rota registrada vence, então a ordem precisa ser fixa.
         ksort($this->files, SORT_STRING);
 
-        $routes = [];
+        // Sub-app montado por outro app (`app.use('/admin', admin)`) não é raiz: herda o prefixo de quem monta.
+        $mounted = [];
         foreach ($this->files as $file) {
-            $parsed = $this->parse($file);
-            foreach ($parsed['receivers'] ?? [] as $name => $kind) {
-                if ($kind === 'app') {
+            foreach ($this->parse($file)['mounts'] ?? [] as $mounts) {
+                foreach ($mounts as [, $target]) {
+                    $mounted[HandlerNodeIndex::normalize($target[0]) . '#' . $target[1]] = true;
+                }
+            }
+        }
+
+        $routes = [];
+        foreach ($this->files as $key => $file) {
+            foreach ($this->parse($file)['receivers'] ?? [] as $name => $kind) {
+                if ($kind === 'app' && !isset($mounted[$key . '#' . $name])) {
                     $this->expand($file, $name, '', 0, $routes);
                 }
             }
@@ -106,10 +115,13 @@ final class ExpressRouteCollector
             return null;
         }
         // Sem `express` no arquivo não há app nem router a declarar; poupa o strip nos projetos grandes.
+        $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
         if (!str_contains($code, 'express')) {
-            return $this->parsed[$key] = ['receivers' => [], 'routes' => [], 'mounts' => [], 'imports' => [], 'default' => self::defaultExport($code)];
+            $default = self::defaultExport($code) === null ? null : self::defaultExport($this->stripper->strip($code, $extension));
+
+            return $this->parsed[$key] = ['receivers' => [], 'routes' => [], 'mounts' => [], 'imports' => [], 'default' => $default];
         }
-        $source = $this->stripper->strip($code, strtolower(pathinfo($file, PATHINFO_EXTENSION)));
+        $source = $this->stripper->strip($code, $extension);
         [$imports, $express, $routerFns] = $this->imports($source, $file);
         $id = self::IDENT;
 
@@ -152,7 +164,7 @@ final class ExpressRouteCollector
                     continue;
                 }
                 $target = $this->mountTarget(end($args), $file, $receivers, $imports);
-                if ($target !== null) {
+                if ($target !== null && $target !== [$file, $receiver]) {
                     $result['mounts'][$receiver][] = [$path, $target];
                 }
                 continue;
@@ -179,7 +191,7 @@ final class ExpressRouteCollector
     }
 
     /**
-     * Router montado: variável local, nome importado ou `require('./x')` direto.
+     * Router ou sub-app montado: variável local, nome importado ou `require('./x')` direto.
      *
      * @param array<string, string> $receivers
      * @param array<string, array{file: string, name: ?string}> $imports
@@ -187,7 +199,7 @@ final class ExpressRouteCollector
      */
     private function mountTarget(string $expr, string $file, array $receivers, array $imports): ?array
     {
-        if (($receivers[$expr] ?? null) === 'router') {
+        if (isset($receivers[$expr])) {
             return [$file, $expr];
         }
         if (preg_match('/^require\s*\(\s*([\'"])(\.[^\'"]+)\1\s*\)$/', $expr, $m) === 1) {
@@ -200,7 +212,7 @@ final class ExpressRouteCollector
         }
         $target = $this->parse($binding['file']);
         $name = $binding['name'] ?? $target['default'] ?? null;
-        if ($name === null || ($target['receivers'][$name] ?? null) !== 'router') {
+        if ($name === null || !isset($target['receivers'][$name])) {
             return null;
         }
 

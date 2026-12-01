@@ -173,6 +173,44 @@ final class ExpressRouteCollectorTest extends TestCase
         ], $this->collect());
     }
 
+    public function test_sub_apps_inherit_the_mount_prefix_and_commented_default_export_is_ignored(): void
+    {
+        $this->write('src/main.js', <<<'JS'
+            const express = require('express');
+            const billing = require('./billing');
+            const current = require('./current');
+
+            const app = express();
+            const admin = express();
+            admin.get('/users', listUsers);
+            app.use('/admin', admin);
+            app.use('/billing', billing);
+            app.get('/current', current);
+            app.use(app);
+
+            function listUsers(req, res) {}
+            JS);
+        $this->write('src/billing.js', <<<'JS'
+            const express = require('express');
+            const billing = express();
+            billing.post('/invoices', create);
+            function create(req, res) {}
+            module.exports = billing;
+            JS);
+        $this->write('src/current.js', <<<'JS'
+            // export default legacy
+            function legacy(req, res) {}
+            function current(req, res) {}
+            export default current;
+            JS);
+
+        self::assertSame([
+            ['method' => 'GET', 'path' => '/current', 'handler' => 'javascript:src.current::current'],
+            ['method' => 'GET', 'path' => '/admin/users', 'handler' => 'javascript:src.main::listUsers'],
+            ['method' => 'POST', 'path' => '/billing/invoices', 'handler' => 'javascript:src.billing::create'],
+        ], $this->collect());
+    }
+
     /**
      * @return array<int, array{method: string, path: string, handler: string}>
      */

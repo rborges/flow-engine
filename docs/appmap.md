@@ -70,8 +70,8 @@ packages) are left out.
 
 Express routes come from `get`/`post`/`put`/`patch`/`delete`/`options`/`head`/`all` (`ANY`) and
 `route('/x').get(h).post(h2)` called on an app (`express()`) or router (`express.Router()`, `Router()`)
-declared in the same file, and only when reachable from an app: `use('/prefix', router)` prefixes the
-routes of a router in the same file, imported (`import`, `require`) from a file that exports it, or
+declared in the same file, and only when reachable from an app that no other app mounts:
+`use('/prefix', router)` prefixes the routes of a router or sub-app in the same file, imported (`import`, `require`) from a file that exports it, or
 `require('./x')` inline; a router mounted under a list or regex of prefixes is skipped. `:id` becomes `{id}` and `:id?` `{id?}`; paths with wildcards or regex are
 skipped. The handler is the last argument when it names a function (`fn`, `module.fn`,
 `Class.method`) that has a node; inline and wrapped handlers (`asyncHandler(fn)`) are left out.
