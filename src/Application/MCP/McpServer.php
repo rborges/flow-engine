@@ -256,6 +256,7 @@ final class McpServer
                     $projectPath = $this->normalizeProjectPath((string) ($args['project'] ?? ''));
                     $this->assertProjectPathExists($projectPath);
                     [$container, $stalenessReport] = $this->prepareProject($projectPath);
+                    $builder = new ProjectMapBuilder($container->containerStarts());
                     $capabilities = $this->singleProjectCapabilities($languageSupportCatalog, $container);
 
                     $payload = $builder->buildForProject($projectPath, $container->getFlow(), $capabilities, $mode, $depth, $extraWarnings)->toArray();
@@ -480,6 +481,7 @@ DESC . ' ' . $supportSummary,
                         $this->assertProjectPathExists($projectPath);
                         [$container, $stalenessReport] = $this->prepareProject($projectPath);
                         $flow = $container->getFlow();
+                        $builder = new ProjectLookupBuilder(new ProjectMapBuilder($container->containerStarts()));
 
                         // Expand "all" for project
                         if ($resolvedTargets === null) {
@@ -537,6 +539,7 @@ DESC . ' ' . $supportSummary,
                     $projectPath = $this->normalizeProjectPath((string) ($args['project'] ?? ''));
                     $this->assertProjectPathExists($projectPath);
                     [$container, $stalenessReport] = $this->prepareProject($projectPath);
+                    $builder = new ProjectLookupBuilder(new ProjectMapBuilder($container->containerStarts()));
 
                     $result = $builder->lookupProject($projectPath, $container->getFlow(), $targetType, $target, $format, $depth);
 

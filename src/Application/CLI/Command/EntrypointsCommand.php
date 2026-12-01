@@ -9,6 +9,9 @@ use FlowEngine\Domain\Flow\Node;
 
 final class EntrypointsCommand implements Command
 {
+    /** @var array<string, string[]> absolute file => Dockerfiles and compose services that run it */
+    private array $containerStarts = [];
+
     public function __construct(private ConsoleIO $io) {}
 
     public function supports(string $command): bool
@@ -33,6 +36,7 @@ final class EntrypointsCommand implements Command
         $container->analyzeProject()->execute();
 
         $rawNodes = $container->getFlow()->query()->entrypoints()->all();
+        $this->containerStarts = $container->containerStarts();
         $nodes = $mode === 'raw' ? $rawNodes : $this->actionableEntrypoints($rawNodes);
 
         $byType      = [];
@@ -56,6 +60,11 @@ final class EntrypointsCommand implements Command
 
             if ($framework !== null) {
                 $ep['framework'] = $framework;
+            }
+
+            $startedBy = $this->startedBy($node);
+            if ($startedBy !== []) {
+                $ep['startedBy'] = $startedBy;
             }
 
             unset($meta['entrypoint_type'], $meta['framework']);
@@ -105,7 +114,7 @@ final class EntrypointsCommand implements Command
     private function classifyType(Node $node): string
     {
         if ($node->type() === Node::TYPE_FILE) {
-            return ScriptEntrypointClassifier::typeFor($node);
+            return ScriptEntrypointClassifier::typeFor($node, $this->startedBy($node) !== []);
         }
 
         $meta = $node->metadata() ?? [];
@@ -162,6 +171,14 @@ final class EntrypointsCommand implements Command
         }
 
         return 'custom';
+    }
+
+    /**
+     * @return string[] Dockerfiles and compose services whose command runs this file
+     */
+    private function startedBy(Node $node): array
+    {
+        return $node->type() === Node::TYPE_FILE ? ($this->containerStarts[$node->file()] ?? []) : [];
     }
 
     private function extractOption(array $argv, string $prefix): ?string

@@ -265,6 +265,21 @@ class StatsTest {
         $this->assertArrayHasKey('byLevel', $stats);
     }
 
+    public function test_non_php_nodes_use_the_complexity_their_parser_recorded(): void
+    {
+        $file = $this->createTempFile('<?php // stands in for a .py file');
+        $nodes = [
+            new Node('jobs.repo.Repo', 'save', $file, 3, 'python', ['complexity' => 23]),
+            new Node('jobs.repo', 'helper', $file, 9, 'python'),
+        ];
+
+        $all = (new ComplexityAnalyzer(new Flow($nodes, [])))->analyzeAll();
+
+        $this->assertSame(23, $all['python:jobs.repo.Repo::save']['complexity']);
+        $this->assertSame('HIGH', $all['python:jobs.repo.Repo::save']['level']);
+        $this->assertSame(1, $all['python:jobs.repo::helper']['complexity']);
+    }
+
     private function createTempFile(string $content): string
     {
         $file = $this->tempDir . '/' . uniqid('test_', true) . '.php';

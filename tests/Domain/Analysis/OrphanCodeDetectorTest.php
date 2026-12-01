@@ -375,9 +375,10 @@ final class OrphanCodeDetectorTest extends TestCase
     public function test_python_script_entrypoint_is_not_an_orphan(): void
     {
         $nodes = [
-            new Node('scripts.migrate', '__main__', __FILE__, 1, 'python', [
+            new Node('scripts/migrate.py', '__file', __FILE__, null, 'python', [
                 'entrypoint_type' => 'script',
-            ]),
+                'evidence' => ['main_guard'],
+            ], Node::TYPE_FILE),
         ];
 
         $flow = new Flow($nodes, []);
@@ -385,7 +386,7 @@ final class OrphanCodeDetectorTest extends TestCase
 
         $orphanIds = array_map(fn($o) => $o->nodeId, $detector->orphanMethods());
 
-        $this->assertNotContains('python:scripts.migrate::__main__', $orphanIds);
+        $this->assertNotContains('python:file:scripts/migrate.py', $orphanIds);
     }
 
     public function test_python_node_without_entrypoint_type_is_still_an_orphan(): void
