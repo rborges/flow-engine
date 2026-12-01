@@ -12,16 +12,18 @@ use FlowEngine\Domain\Flow\NodeFactory;
  * Best-effort parser for Python source files. Detects:
  *
  * Nodes:
- *   - Top-level functions and class methods
+ *   - Top-level functions and class methods, with cyclomatic `complexity` in metadata when above 1
  *   - Framework entrypoints (Flask/FastAPI HTTP routes, Django CBV methods,
- *     Click/Typer CLI commands, Celery tasks, __main__ script entry blocks)
+ *     Click/Typer CLI commands, Celery tasks)
+ *   - A file node (`python:file:<path>`) for module-level code that calls something or runs the
+ *     module as a script (`if __name__ == "__main__":`, top-level loops and calls)
  *
  * Edges:
  *   - Intra-file function calls
  *   - Cross-module calls, resolved to the node of the imported project file
  *   - Method calls: self/cls/super, constructed instances (`Repo().save()`),
  *     classes (`Repo.build()`), typed locals and attributes (`x = Repo()`)
- *   - Bound methods passed as callbacks (`run(self._handler)`)
+ *   - Functions and bound methods passed as callbacks (`Thread(target=work)`, `run(self._handler)`)
  *
  * @phpstan-type PyIndex array{
  *   nodes: Node[],
@@ -29,13 +31,46 @@ use FlowEngine\Domain\Flow\NodeFactory;
  *   classes: array<string, array{methods: array<string, string>, parents: string[], attrs: array<string, string>}>,
  *   imports: array<string, array{module: string, name: ?string}>,
  *   signatureEnd: array<int, int>,
- *   paramTypes: array<int, array<string, string>>
+ *   paramTypes: array<int, array<string, string>>,
+ *   paramNames: array<int, string[]>,
+ *   isScript: bool
  * }
+ * @phpstan-type PyMasked array{code: string[], continued: bool[]}
  * @phpstan-type PyContext array{file: string, index: PyIndex}
  */
 final class PythonParser implements FileParser
 {
     private const MAX_RESOLUTION_DEPTH = 5;
+
+    /** Top-level standard library modules (Python 3.14 plus ones removed since 3.12). */
+    private const STDLIB_MODULES = [
+        'abc', 'aifc', 'annotationlib', 'antigravity', 'argparse', 'array', 'ast', 'asynchat',
+        'asyncio', 'asyncore', 'atexit', 'audioop', 'base64', 'bdb', 'binascii', 'bisect', 'builtins',
+        'bz2', 'cProfile', 'calendar', 'cgi', 'cgitb', 'chunk', 'cmath', 'cmd', 'code', 'codecs',
+        'codeop', 'collections', 'colorsys', 'compileall', 'compression', 'concurrent', 'configparser',
+        'contextlib', 'contextvars', 'copy', 'copyreg', 'crypt', 'csv', 'ctypes', 'curses',
+        'dataclasses', 'datetime', 'dbm', 'decimal', 'difflib', 'dis', 'distutils', 'doctest', 'email',
+        'encodings', 'ensurepip', 'enum', 'errno', 'faulthandler', 'fcntl', 'filecmp', 'fileinput',
+        'fnmatch', 'fractions', 'ftplib', 'functools', 'gc', 'genericpath', 'getopt', 'getpass',
+        'gettext', 'glob', 'graphlib', 'grp', 'gzip', 'hashlib', 'heapq', 'hmac', 'html', 'http',
+        'idlelib', 'imaplib', 'imghdr', 'imp', 'importlib', 'inspect', 'io', 'ipaddress', 'itertools',
+        'json', 'keyword', 'lib2to3', 'linecache', 'locale', 'logging', 'lzma', 'mailbox', 'mailcap',
+        'marshal', 'math', 'mimetypes', 'mmap', 'modulefinder', 'msilib', 'msvcrt', 'multiprocessing',
+        'netrc', 'nis', 'nntplib', 'nt', 'ntpath', 'nturl2path', 'numbers', 'opcode', 'operator',
+        'optparse', 'os', 'ossaudiodev', 'pathlib', 'pdb', 'pickle', 'pickletools', 'pipes', 'pkgutil',
+        'platform', 'plistlib', 'poplib', 'posix', 'posixpath', 'pprint', 'profile', 'pstats', 'pty',
+        'pwd', 'py_compile', 'pyclbr', 'pydoc', 'pydoc_data', 'pyexpat', 'queue', 'quopri', 'random',
+        're', 'readline', 'reprlib', 'resource', 'rlcompleter', 'runpy', 'sched', 'secrets', 'select',
+        'selectors', 'shelve', 'shlex', 'shutil', 'signal', 'site', 'smtpd', 'smtplib', 'sndhdr',
+        'socket', 'socketserver', 'spwd', 'sqlite3', 'sre_compile', 'sre_constants', 'sre_parse',
+        'ssl', 'stat', 'statistics', 'string', 'stringprep', 'struct', 'subprocess', 'sunau',
+        'symtable', 'sys', 'sysconfig', 'syslog', 'tabnanny', 'tarfile', 'telnetlib', 'tempfile',
+        'termios', 'textwrap', 'this', 'threading', 'time', 'timeit', 'tkinter', 'token', 'tokenize',
+        'tomllib', 'trace', 'traceback', 'tracemalloc', 'tty', 'turtle', 'turtledemo', 'types',
+        'typing', 'unicodedata', 'unittest', 'urllib', 'uu', 'uuid', 'venv', 'warnings', 'wave',
+        'weakref', 'webbrowser', 'winreg', 'winsound', 'wsgiref', 'xdrlib', 'xml', 'xmlrpc', 'zipapp',
+        'zipfile', 'zipimport', 'zlib', 'zoneinfo',
+    ];
 
     /** @var array<string, array{stamp: string, context: PyContext}> */
     private array $contextCache = [];
@@ -59,12 +94,36 @@ final class PythonParser implements FileParser
             return ['nodes' => [], 'edges' => []];
         }
 
-        $context = ['file' => $file, 'index' => $this->buildIndex($file, $lines)];
+        $masked = $this->maskSource($lines);
+        $context = ['file' => $file, 'index' => $this->buildIndex($file, $lines, $masked)];
+        $scan = $this->collectEdges($lines, $masked, $context);
 
-        return [
-            'nodes' => $context['index']['nodes'],
-            'edges' => $this->collectEdges($lines, $context),
-        ];
+        $nodes = [];
+        foreach ($context['index']['nodes'] as $node) {
+            $nodes[] = $this->withComplexity($node, $scan['complexity'][$node->id()] ?? 1);
+        }
+        if ($scan['fileNode'] !== null) {
+            $nodes[] = $scan['fileNode'];
+        }
+
+        return ['nodes' => $nodes, 'edges' => $scan['edges']];
+    }
+
+    private function withComplexity(Node $node, int $complexity): Node
+    {
+        if ($complexity <= 1) {
+            return $node;
+        }
+
+        return $this->nodeFactory->create(
+            $node->class(),
+            $node->method(),
+            $node->file(),
+            $node->line(),
+            $node->language(),
+            array_merge($node->metadata() ?? [], ['complexity' => $complexity]),
+            $node->type()
+        );
     }
 
     /**
@@ -86,9 +145,10 @@ final class PythonParser implements FileParser
      * Pass 1: nodes plus the symbol tables that call resolution needs.
      *
      * @param string[] $lines
+     * @param PyMasked $masked same lines without strings and comments, for scope decisions
      * @return PyIndex
      */
-    private function buildIndex(string $file, array $lines): array
+    private function buildIndex(string $file, array $lines, array $masked): array
     {
         $module = $this->moduleNameFromPath($file);
 
@@ -97,6 +157,8 @@ final class PythonParser implements FileParser
         $classes = [];
         $signatureEnd = [];
         $paramTypes = [];
+        $paramNames = [];
+        $isScript = false;
 
         $currentClass = null;
         $currentClassParents = '';
@@ -109,7 +171,8 @@ final class PythonParser implements FileParser
         $skipUntil = -1;
 
         foreach ($lines as $idx => $line) {
-            if ($idx <= $skipUntil) {
+            // Comment-only lines and string continuations must not open or close scopes.
+            if ($idx <= $skipUntil || ($masked['continued'][$idx] ?? false) || trim($masked['code'][$idx] ?? '') === '') {
                 continue;
             }
 
@@ -177,13 +240,12 @@ final class PythonParser implements FileParser
                 continue;
             }
 
-            // Detect __main__ script entry block
-            if ($indent === 0 && preg_match('/^if\s+__name__\s*==\s*[\'"]__main__[\'"]\s*:/', $trim)) {
-                $nodes[] = $this->nodeFactory->create($module, '__main__', $file, $lineNo, 'python', [
-                    'entrypoint_type' => 'script',
-                ]);
-                // Synthetic entry block, not a callable function: stays out of $functions.
+            if ($indent === 0 && $this->isMainGuard($trim)) {
+                $isScript = true;
                 continue;
+            }
+            if ($indent === 0 && preg_match('/^while\b/', $trim)) {
+                $isScript = true;
             }
 
             if (preg_match('/^(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/', $trim, $m)) {
@@ -241,6 +303,7 @@ final class PythonParser implements FileParser
                 $isMethod = ($currentClass !== null && $indent > 0);
                 $sigMeta = $this->extractPythonSignature($signature['params'], $signature['returnType'], $isMethod);
                 foreach ($sigMeta['params'] ?? [] as $param) {
+                    $paramNames[$idx][] = ltrim($param['name'], '*');
                     if (isset($param['type']) && preg_match('/^(?:Optional\[)?([A-Za-z_][\w.]*)/', $param['type'], $tm)) {
                         $paramTypes[$idx][$param['name']] = $tm[1];
                     }
@@ -278,21 +341,36 @@ final class PythonParser implements FileParser
             'imports' => $this->collectImportAliases($lines),
             'signatureEnd' => $signatureEnd,
             'paramTypes' => $paramTypes,
+            'paramNames' => $paramNames,
+            'isScript' => $isScript,
         ];
     }
 
+    private function isMainGuard(string $trim): bool
+    {
+        return preg_match('/^if\s+__name__\s*==\s*[\'"]__main__[\'"]\s*:/', $trim) === 1;
+    }
+
     /**
-     * Pass 2: one edge per call found inside a function or method body.
+     * Pass 2: edges from function, method and module-level code, and decision points per node.
      *
      * @param string[] $lines
+     * @param PyMasked $masked
      * @param PyContext $context
-     * @return Edge[]
+     * @return array{edges: Edge[], complexity: array<string, int>, fileNode: ?Node}
      */
-    private function collectEdges(array $lines, array $context): array
+    private function collectEdges(array $lines, array $masked, array $context): array
     {
         $index = $context['index'];
         $module = $this->moduleNameFromPath($context['file']);
+        $relativePath = ProjectRelativePath::for($context['file'], $this->projectRoot);
+        $fileNodeId = $this->nodeFactory
+            ->create($relativePath, '__file', $context['file'], null, 'python', null, Node::TYPE_FILE)
+            ->id();
         $edges = [];
+        $complexity = [];
+        $evidence = [];
+        $fileHasEdges = false;
 
         $currentNodeId = null;
         $currentDefIndent = null;
@@ -303,143 +381,388 @@ final class PythonParser implements FileParser
         $functionScopeIndent = null;
         $pendingPropertyAccessor = null;
         $localTypes = [];
+        $moduleTypes = [];
+        $localNames = [];
+        $moduleNames = [];
         $bracketDepth = 0;
+        $skipStatement = false;
+        $inMainGuard = false;
         $skipUntil = -1;
 
-        foreach ($lines as $idx => $line) {
+        foreach ($masked['code'] as $idx => $code) {
             if ($idx <= $skipUntil) {
                 continue;
             }
 
-            $indent = $this->indentOf($line);
-            $trim = ltrim($line);
+            $trim = trim($code);
+            // Inside a string or an open bracket the line continues the previous statement.
+            $isContinuation = ($masked['continued'][$idx] ?? false) || $bracketDepth > 0;
+            $bracketDepth = max(0, $bracketDepth + $this->bracketDelta($trim));
 
-            if ($ignoredScopeIndent !== null && trim($line) !== '' && $indent <= $ignoredScopeIndent) {
-                $ignoredScopeIndent = null;
-            }
-            if ($ignoredScopeIndent !== null) {
-                continue;
-            }
-            if ($functionScopeIndent !== null && trim($line) !== '' && $indent <= $functionScopeIndent) {
-                $functionScopeIndent = null;
-            }
-            if ($currentClass !== null && $classIndent !== null && trim($line) !== '' && $indent <= $classIndent) {
-                $currentClass = null;
-                $classIndent = null;
-                $classMethodIndent = null;
-            }
-
-            if (preg_match('/^@/', $trim)) {
-                if ($trim === '@property' || preg_match('/^@[A-Za-z_][A-Za-z0-9_]*\.getter\b/', $trim)) {
-                    $pendingPropertyAccessor = 'getter';
-                } elseif (preg_match('/^@[A-Za-z_][A-Za-z0-9_]*\.(setter|deleter)\b/', $trim, $propertyMatch)) {
-                    $pendingPropertyAccessor = $propertyMatch[1];
-                }
+            if ($trim === '' || ($isContinuation && $skipStatement)) {
                 continue;
             }
 
-            if (preg_match('/^class\s+([A-Za-z_][A-Za-z0-9_]*)\b/', $trim, $m)) {
-                $isFunctionLocal = $functionScopeIndent !== null && $indent > $functionScopeIndent;
-                $isNestedClass = $currentClass !== null && $classIndent !== null && $indent > $classIndent;
-                if ($isFunctionLocal || $isNestedClass) {
-                    $ignoredScopeIndent = $indent;
-                    $pendingPropertyAccessor = null;
-                    continue;
+            $indent = $this->indentOf($code);
+
+            if (!$isContinuation) {
+                $skipStatement = false;
+
+                if ($ignoredScopeIndent !== null && $indent <= $ignoredScopeIndent) {
+                    $ignoredScopeIndent = null;
                 }
-                $currentClass = $m[1];
-                $classIndent = $indent;
-                $classMethodIndent = null;
-                $currentNodeId = null;
-                $currentDefIndent = null;
-                continue;
-            }
-
-            if (preg_match('/^(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/', $trim, $m)) {
-                $fn = $m[1];
-                // Signature continuation lines are not body: `):` sits at the def indent.
-                $skipUntil = $index['signatureEnd'][$idx] ?? $idx;
-
-                if ($currentNodeId !== null && $currentDefIndent !== null && $indent > $currentDefIndent) {
-                    $ignoredScopeIndent = $indent;
-                    $pendingPropertyAccessor = null;
-                    continue;
+                if ($functionScopeIndent !== null && $indent <= $functionScopeIndent) {
+                    $functionScopeIndent = null;
                 }
-
+                if ($ignoredScopeIndent === null && $currentDefIndent !== null && $indent <= $currentDefIndent) {
+                    $currentNodeId = null;
+                    $currentDefIndent = null;
+                    $localTypes = [];
+                    $localNames = [];
+                }
                 if ($currentClass !== null && $classIndent !== null && $indent <= $classIndent) {
                     $currentClass = null;
                     $classIndent = null;
                     $classMethodIndent = null;
                 }
+            }
 
-                if ($currentClass !== null && $classIndent !== null && $indent > $classIndent) {
-                    $classMethodIndent ??= $indent;
-                    if ($indent !== $classMethodIndent) {
+            if ($ignoredScopeIndent !== null) {
+                // Nested functions and classes count toward the enclosing node, as closures do in PHP.
+                if ($currentNodeId !== null) {
+                    $complexity[$currentNodeId] = ($complexity[$currentNodeId] ?? 1) + $this->decisionPoints($trim);
+                }
+                continue;
+            }
+
+            if (!$isContinuation) {
+                if (str_starts_with($trim, '@')) {
+                    if ($trim === '@property' || preg_match('/^@[A-Za-z_][A-Za-z0-9_]*\.getter\b/', $trim)) {
+                        $pendingPropertyAccessor = 'getter';
+                    } elseif (preg_match('/^@[A-Za-z_][A-Za-z0-9_]*\.(setter|deleter)\b/', $trim, $propertyMatch)) {
+                        $pendingPropertyAccessor = $propertyMatch[1];
+                    }
+                    $skipStatement = true;
+                    continue;
+                }
+
+                if (preg_match('/^(?:(?:from\s+\S+\s+)?import|global|nonlocal)\b/', $trim)) {
+                    $skipStatement = true;
+                    continue;
+                }
+
+                if (preg_match('/^class\s+([A-Za-z_][A-Za-z0-9_]*)\b/', $trim, $m)) {
+                    $skipStatement = true;
+                    $isFunctionLocal = $functionScopeIndent !== null && $indent > $functionScopeIndent;
+                    $isNestedClass = $currentClass !== null && $classIndent !== null && $indent > $classIndent;
+                    if ($isFunctionLocal || $isNestedClass) {
                         $ignoredScopeIndent = $indent;
                         $pendingPropertyAccessor = null;
                         continue;
                     }
-                }
-
-                $isPropertyMutation = in_array($pendingPropertyAccessor, ['setter', 'deleter'], true);
-                $pendingPropertyAccessor = null;
-
-                $currentDefIndent = $indent;
-                $functionScopeIndent ??= $indent;
-                $localTypes = $index['paramTypes'][$idx] ?? [];
-                $bracketDepth = 0;
-
-                if ($indent === 0) {
-                    $currentNodeId = $index['functions'][$fn] ?? null;
-                } elseif ($currentClass !== null) {
-                    $className = $module . '.' . $currentClass;
-                    $tmp = $this->nodeFactory->create($className, $fn, $context['file'], ($idx + 1), 'python');
-                    $currentNodeId = $tmp->id();
-                } else {
+                    $currentClass = $m[1];
+                    $classIndent = $indent;
+                    $classMethodIndent = null;
                     $currentNodeId = null;
+                    $currentDefIndent = null;
+                    continue;
                 }
 
-                if ($isPropertyMutation && $currentClass === null) {
-                    $currentNodeId = null;
+                if (preg_match('/^(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/', $trim, $m)) {
+                    $fn = $m[1];
+                    // Signature continuation lines are not body: `):` sits at the def indent.
+                    $skipUntil = $index['signatureEnd'][$idx] ?? $idx;
+                    $bracketDepth = 0;
+
+                    if ($currentDefIndent !== null && $indent > $currentDefIndent) {
+                        $ignoredScopeIndent = $indent;
+                        $pendingPropertyAccessor = null;
+                        continue;
+                    }
+
+                    if ($currentClass !== null && $classIndent !== null && $indent > $classIndent) {
+                        $classMethodIndent ??= $indent;
+                        if ($indent !== $classMethodIndent) {
+                            $ignoredScopeIndent = $indent;
+                            $pendingPropertyAccessor = null;
+                            continue;
+                        }
+                    }
+
+                    $isPropertyMutation = in_array($pendingPropertyAccessor, ['setter', 'deleter'], true);
+                    $pendingPropertyAccessor = null;
+
+                    $currentDefIndent = $indent;
+                    $functionScopeIndent ??= $indent;
+                    $localTypes = $index['paramTypes'][$idx] ?? [];
+                    $localNames = array_fill_keys($index['paramNames'][$idx] ?? [], true);
+
+                    if ($indent === 0) {
+                        $currentNodeId = $index['functions'][$fn] ?? null;
+                    } elseif ($currentClass !== null) {
+                        $className = $module . '.' . $currentClass;
+                        $tmp = $this->nodeFactory->create($className, $fn, $context['file'], ($idx + 1), 'python');
+                        $currentNodeId = $tmp->id();
+                    } else {
+                        $currentNodeId = null;
+                    }
+
+                    if ($isPropertyMutation && $currentClass === null) {
+                        $currentNodeId = null;
+                    }
+
+                    continue;
                 }
+            }
 
+            $isModuleLevel = $currentDefIndent === null && $currentClass === null;
+            if ($isModuleLevel) {
+                $nodeId = $fileNodeId;
+                $types = &$moduleTypes;
+                $names = &$moduleNames;
+            } elseif ($currentNodeId !== null && $currentDefIndent !== null) {
+                $nodeId = $currentNodeId;
+                $types = &$localTypes;
+                $names = &$localNames;
+            } else {
                 continue;
             }
 
-            if ($currentNodeId === null || $currentDefIndent === null) {
+            $points = $this->decisionPoints($trim, !$isContinuation);
+            if ($points > 0) {
+                $complexity[$nodeId] = ($complexity[$nodeId] ?? 1) + $points;
+            }
+
+            if (!$isContinuation) {
+                $names += $this->boundNames($trim);
+            }
+            $calls = $this->callsInLine(
+                $trim,
+                $isModuleLevel ? null : $currentClass,
+                $context,
+                $types,
+                !$isContinuation,
+                $names
+            );
+            unset($types, $names);
+
+            foreach ($calls as $call) {
+                $edges[] = new Edge($nodeId, $call['to'], $call['label'], $call['type']);
+            }
+
+            if (!$isModuleLevel) {
+                continue;
+            }
+            $fileHasEdges = $fileHasEdges || $this->callsProjectCode($calls);
+            if ($isContinuation) {
                 continue;
             }
 
-            // Out of current function body.
-            if ($indent <= $currentDefIndent && trim($line) !== '') {
-                $currentNodeId = null;
-                $currentDefIndent = null;
-                continue;
+            if ($indent === 0) {
+                $inMainGuard = $this->isMainGuard(ltrim((string) ($lines[$idx] ?? '')));
+                if ($inMainGuard) {
+                    $evidence['main_guard'] = true;
+                } elseif (preg_match('/^while\b/', $trim)) {
+                    $evidence['top_level_loop'] = true;
+                }
             }
-
-            $code = $this->stripComment($trim);
-            // Inside an open bracket, `name=value` is a keyword argument, not an assignment.
-            $isStatementStart = $bracketDepth === 0;
-            $bracketDepth = max(0, $bracketDepth + $this->bracketDelta($code));
-
-            foreach ($this->callsInLine($code, $currentClass, $context, $localTypes, $isStatementStart) as $call) {
-                $edges[] = new Edge($currentNodeId, $call['to'], $call['label'], $call['type']);
+            // Libraries build tables in `for` loops and register handlers at import; a script
+            // calls its own functions (`main()`, `asyncio.run(main())`) outside an assignment.
+            if (!$inMainGuard
+                && !preg_match('/^[\w.,\s\[\]]+(?::[^=]*)?(?<![=!<>])=(?!=)/', $trim)
+                && $this->callsProjectFunction($calls)
+            ) {
+                $evidence['top_level_call'] = true;
             }
         }
 
-        return $edges;
+        // Module code that only touches libraries (`log = logging.getLogger()`) gets no node.
+        if (!$fileHasEdges && $evidence === []) {
+            return [
+                'edges' => array_values(array_filter($edges, static fn(Edge $edge): bool => $edge->from() !== $fileNodeId)),
+                'complexity' => $complexity,
+                'fileNode' => null,
+            ];
+        }
+
+        $metadata = $evidence !== [] ? ['entrypoint_type' => 'script', 'evidence' => array_keys($evidence)] : null;
+        $fileNode = $this->nodeFactory->create(
+            $relativePath,
+            '__file',
+            $context['file'],
+            null,
+            'python',
+            $metadata,
+            Node::TYPE_FILE
+        );
+
+        return [
+            'edges' => $edges,
+            'complexity' => $complexity,
+            'fileNode' => $this->withComplexity($fileNode, $complexity[$fileNodeId] ?? 1),
+        ];
+    }
+
+    /**
+     * @param array<int, array{to: string, label: string, type: string, external?: bool}> $calls
+     */
+    private function callsProjectCode(array $calls): bool
+    {
+        foreach ($calls as $call) {
+            if (!($call['external'] ?? false)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<int, array{to: string, label: string, type: string, external?: bool}> $calls
+     */
+    private function callsProjectFunction(array $calls): bool
+    {
+        foreach ($calls as $call) {
+            if (!($call['external'] ?? false) && in_array($call['type'], ['py_call', 'py_import_call'], true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Cyclomatic decision points on a masked line, counted like ComplexityAnalyzer does for PHP:
+     * if/elif (statement, ternary, comprehension), for/while, except, case, and/or.
+     */
+    private function decisionPoints(string $trim, bool $isStatementStart = true): int
+    {
+        $points = preg_match_all('/\b(?:if|elif|and|or)\b/', $trim);
+        // A comprehension `for` on its own continuation line is not a loop statement.
+        if ($isStatementStart
+            && (preg_match('/^(?:(?:async\s+)?for|while|except)\b/', $trim) || preg_match('/^case\s.*:$/', $trim))
+        ) {
+            $points++;
+        }
+
+        return $points;
+    }
+
+    /**
+     * Names a statement binds (`x = ...`, `for a, b in ...`, `with ... as x`, `except E as x`).
+     *
+     * @return array<string, true>
+     */
+    private function boundNames(string $trim): array
+    {
+        $targets = [];
+        if (preg_match('/^([A-Za-z_][\w,\s]*?)\s*(?::[^=]*)?(?<![=!<>])=(?!=)/', $trim, $m)) {
+            $targets[] = $m[1];
+        }
+        if (preg_match('/^(?:async\s+)?for\s+(.+?)\s+in\b/', $trim, $m)) {
+            $targets[] = $m[1];
+        }
+        if (preg_match_all('/\bas\s+([A-Za-z_]\w*)/', $trim, $m)) {
+            $targets = array_merge($targets, $m[1]);
+        }
+
+        $names = [];
+        foreach ($targets as $target) {
+            foreach (preg_split('/[\s,()\[\]]+/', $target) ?: [] as $name) {
+                if (preg_match('/^[A-Za-z_]\w*$/', $name)) {
+                    $names[$name] = true;
+                }
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Blank out string contents (keeping f-string expressions) and drop comments, so later regexes
+     * only see code. `continued` marks lines that start inside a multi-line string.
+     *
+     * @param string[] $lines
+     * @return PyMasked
+     */
+    private function maskSource(array $lines): array
+    {
+        $code = [];
+        $continued = [];
+        $quote = null;
+        $isFString = false;
+        $braces = 0;
+
+        foreach ($lines as $idx => $line) {
+            $line = (string) $line;
+            $continued[$idx] = $quote !== null;
+            $out = '';
+            $length = strlen($line);
+
+            for ($p = 0; $p < $length; $p++) {
+                $char = $line[$p];
+
+                if ($quote !== null) {
+                    if ($braces > 0) {
+                        $braces += $char === '{' ? 1 : ($char === '}' ? -1 : 0);
+                        $out .= $char;
+                    } elseif ($char === '\\') {
+                        $out .= '  ';
+                        $p++;
+                    } elseif (substr_compare($line, $quote, $p, strlen($quote)) === 0) {
+                        $out .= $quote;
+                        $p += strlen($quote) - 1;
+                        $quote = null;
+                    } elseif ($isFString && $char === '{' && ($line[$p + 1] ?? '') !== '{') {
+                        $braces = 1;
+                        $out .= $char;
+                    } elseif ($isFString && $char === '{') {
+                        $out .= '  ';
+                        $p++;
+                    } else {
+                        $out .= ' ';
+                    }
+                    continue;
+                }
+
+                if ($char === '#') {
+                    break;
+                }
+                if ($char === '"' || $char === "'") {
+                    $quote = substr($line, $p, 3) === str_repeat($char, 3) ? str_repeat($char, 3) : $char;
+                    $isFString = preg_match('/(?<![\w])[rRbBuU]?[fF][rR]?$/', $out) === 1;
+                    $out .= $quote;
+                    $p += strlen($quote) - 1;
+                    continue;
+                }
+                $out .= $char;
+            }
+
+            // A one-quote string only crosses lines after a backslash.
+            if ($quote !== null && strlen($quote) === 1 && !str_ends_with($line, '\\')) {
+                $quote = null;
+                $braces = 0;
+            }
+
+            $code[$idx] = $out;
+        }
+
+        return ['code' => $code, 'continued' => $continued];
     }
 
     /**
      * @param PyContext $context
      * @param array<string, string> $localTypes variable => class name, for the current function
-     * @return array<int, array{to: string, label: string, type: string}>
+     * @param array<string, true> $boundNames parameters and locals that shadow a function name
+     * @return array<int, array{to: string, label: string, type: string, external?: bool}>
      */
     private function callsInLine(
         string $code,
         ?string $currentClass,
         array $context,
         array &$localTypes,
-        bool $isStatementStart = true
+        bool $isStatementStart = true,
+        array $boundNames = []
     ): array {
         $calls = [];
         $index = $context['index'];
@@ -511,11 +834,12 @@ final class PythonParser implements FileParser
             }
         }
 
-        // repo.save() (typed local), Repo.build() (class), helpers.fmt() (imported module)
-        if (preg_match_all('/(?<![\w.])([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(/', $code, $ms, PREG_SET_ORDER)) {
+        // repo.save() (typed local), Repo.build() (class), helpers.fmt() / a.b.fmt() (imported module)
+        if (preg_match_all('/(?<![\w.])((?:[A-Za-z_]\w*\.)+)([A-Za-z_]\w*)\s*\(/', $code, $ms, PREG_SET_ORDER)) {
             foreach ($ms as $m) {
-                [, $owner, $name] = $m;
-                if (in_array($owner, ['self', 'cls'], true)) {
+                $owner = rtrim($m[1], '.');
+                $name = $m[2];
+                if (in_array(explode('.', $owner)[0], ['self', 'cls'], true)) {
                     continue;
                 }
 
@@ -555,7 +879,12 @@ final class PythonParser implements FileParser
                 $imported = $this->resolveImport($called, $context);
                 if ($imported === null) {
                     // Not a project file (stdlib, third party): keep the external dependency edge.
-                    $calls[] = ['to' => $import['module'] . '::' . $called, 'label' => $called, 'type' => 'py_import_call'];
+                    $calls[] = [
+                        'to' => $import['module'] . '::' . $called,
+                        'label' => $called,
+                        'type' => 'py_import_call',
+                        'external' => true,
+                    ];
                     continue;
                 }
 
@@ -566,7 +895,37 @@ final class PythonParser implements FileParser
             }
         }
 
+        // run(handler) / Thread(target=work): a function passed by name is a dependency too.
+        if (preg_match_all('/(?<![\w.])([A-Za-z_]\w*)\b(?!\s*(?:[.(]|=(?!=)))/', $code, $ms)) {
+            foreach (array_unique($ms[1]) as $name) {
+                if (isset($boundNames[$name])) {
+                    continue;
+                }
+                $target = $index['functions'][$name] ?? $this->importedFunction($name, $context);
+                if ($target !== null) {
+                    $calls[] = ['to' => $target, 'label' => $name, 'type' => 'py_ref'];
+                }
+            }
+        }
+
         return $calls;
+    }
+
+    /**
+     * @param PyContext $context
+     */
+    private function importedFunction(string $alias, array $context): ?string
+    {
+        if (!isset($context['index']['imports'][$alias])) {
+            return null;
+        }
+
+        $imported = $this->resolveImport($alias, $context);
+        if ($imported === null || $imported['symbol'] === null) {
+            return null;
+        }
+
+        return $imported['context']['index']['functions'][$imported['symbol']] ?? null;
     }
 
     /**
@@ -603,13 +962,12 @@ final class PythonParser implements FileParser
             return null;
         }
 
-        if (count($parts) === 2) {
-            $imported = $this->resolveImport($parts[0], $context);
-            if ($imported !== null && $imported['symbol'] === null
-                && isset($imported['context']['index']['classes'][$parts[1]])
-            ) {
-                return ['context' => $imported['context'], 'class' => $parts[1]];
-            }
+        $class = array_pop($parts);
+        $imported = $this->resolveImport(implode('.', $parts), $context);
+        if ($imported !== null && $imported['symbol'] === null
+            && isset($imported['context']['index']['classes'][$class])
+        ) {
+            return ['context' => $imported['context'], 'class' => $class];
         }
 
         return null;
@@ -665,7 +1023,8 @@ final class PythonParser implements FileParser
             return null;
         }
 
-        $moduleFile = $this->resolveModuleFile($import['module'], $context['file']);
+        $fromScript = $context['index']['isScript'];
+        $moduleFile = $this->resolveModuleFile($import['module'], $context['file'], $fromScript);
 
         if ($import['name'] === null) {
             $target = $moduleFile !== null ? $this->contextFor($moduleFile) : null;
@@ -687,7 +1046,7 @@ final class PythonParser implements FileParser
 
         // `from pkg import module`
         $separator = str_ends_with($import['module'], '.') ? '' : '.';
-        $submoduleFile = $this->resolveModuleFile($import['module'] . $separator . $import['name'], $context['file']);
+        $submoduleFile = $this->resolveModuleFile($import['module'] . $separator . $import['name'], $context['file'], $fromScript);
         $submodule = $submoduleFile !== null ? $this->contextFor($submoduleFile) : null;
 
         return $submodule !== null ? ['context' => $submodule, 'symbol' => null] : null;
@@ -696,11 +1055,14 @@ final class PythonParser implements FileParser
     /**
      * Find the project file of a dotted module, searching from the importing file's directory up to
      * the project root (Python resolves against sys.path, which is usually one of those).
+     *
+     * A standard library name only resolves to a file at the root or beside a script: sys.path[0],
+     * the running script's directory, is the one entry searched before the standard library.
      */
-    private function resolveModuleFile(string $module, string $fromFile): ?string
+    private function resolveModuleFile(string $module, string $fromFile, bool $fromScript = false): ?string
     {
         $fromDir = dirname($this->normalizePath($fromFile));
-        $key = $fromDir . '|' . $module;
+        $key = $fromDir . '|' . $module . '|' . (int) $fromScript;
         if (array_key_exists($key, $this->moduleFileCache)) {
             return $this->moduleFileCache[$key];
         }
@@ -716,6 +1078,8 @@ final class PythonParser implements FileParser
                 $base = dirname($base);
             }
             $bases[] = $base;
+        } elseif (in_array(explode('.', $module)[0], self::STDLIB_MODULES, true)) {
+            $bases = array_unique($fromScript ? [$fromDir, $root] : [$root]);
         } else {
             $dir = $fromDir;
             while (true) {
@@ -763,7 +1127,7 @@ final class PythonParser implements FileParser
             return null;
         }
 
-        $context = ['file' => $file, 'index' => $this->buildIndex($file, $lines)];
+        $context = ['file' => $file, 'index' => $this->buildIndex($file, $lines, $this->maskSource($lines))];
         $this->contextCache[$file] = ['stamp' => $stamp, 'context' => $context];
 
         return $context;
@@ -872,35 +1236,13 @@ final class PythonParser implements FileParser
         return $parts;
     }
 
-    /** Net change in open brackets on a comment-free line, ignoring string contents. */
+    /** Net change in open brackets on a masked line: string contents are already blank. */
     private function bracketDelta(string $code): int
     {
-        $delta = 0;
-        $quote = null;
-        $length = strlen($code);
+        $count = count_chars($code, 0);
 
-        for ($p = 0; $p < $length; $p++) {
-            $char = $code[$p];
-
-            if ($quote !== null) {
-                if ($char === '\\') {
-                    $p++;
-                } elseif ($char === $quote) {
-                    $quote = null;
-                }
-                continue;
-            }
-
-            if ($char === '"' || $char === "'") {
-                $quote = $char;
-            } elseif ($char === '(' || $char === '[' || $char === '{') {
-                $delta++;
-            } elseif ($char === ')' || $char === ']' || $char === '}') {
-                $delta--;
-            }
-        }
-
-        return $delta;
+        return $count[ord('(')] + $count[ord('[')] + $count[ord('{')]
+            - $count[ord(')')] - $count[ord(']')] - $count[ord('}')];
     }
 
     private function stripComment(string $code): string

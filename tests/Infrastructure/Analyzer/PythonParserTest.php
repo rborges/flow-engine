@@ -3,6 +3,7 @@
 namespace Tests\Infrastructure\Analyzer;
 
 use FlowEngine\Domain\Flow\DefaultNodeFactory;
+use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Infrastructure\Analyzer\PythonParser;
 use PHPUnit\Framework\TestCase;
 
@@ -346,11 +347,12 @@ PY);
     public function test_it_detects_main_block_as_script_entrypoint(): void
     {
         $nodeMap = $this->loadFrameworkFixture();
-        $prefix = 'python:App.src.framework_entrypoints';
 
-        $main = $nodeMap["{$prefix}::__main__"] ?? null;
-        self::assertNotNull($main, '__main__ synthetic node must exist');
+        $main = $nodeMap['python:file:App/src/framework_entrypoints.py'] ?? null;
+        self::assertNotNull($main, 'module-level code must be a file node');
+        self::assertSame(Node::TYPE_FILE, $main->type());
         self::assertSame('script', $main->metadata()['entrypoint_type']);
+        self::assertSame(['main_guard'], $main->metadata()['evidence']);
     }
 
     public function test_internal_helper_has_no_entrypoint_metadata(): void
