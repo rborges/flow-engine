@@ -3,6 +3,7 @@
 namespace FlowEngine\Application\UseCase;
 
 use FlowEngine\Application\DTO\BugReportDTO;
+use FlowEngine\Domain\Analysis\Bug;
 use FlowEngine\Domain\Analysis\BugDetector;
 use FlowEngine\Domain\Analysis\MetricsAnalyzer;
 use FlowEngine\Domain\Contracts\BugScannerPort;
@@ -34,11 +35,12 @@ final class AnalyzeBugs
             $rawFindings = array_merge($rawFindings, $scanner->scan());
         }
 
-        if ($type !== '') {
-            $rawFindings = array_values(
-                array_filter($rawFindings, fn(array $f) => $f['type'] === $type)
-            );
-        }
+        $rawFindings = array_values(array_filter(
+            $rawFindings,
+            fn(array $f) => $type !== ''
+                ? $f['type'] === $type
+                : !in_array($f['type'], Bug::OPT_IN_TYPES, true)
+        ));
 
         $bugs  = $detector->detectBugs($rawFindings, $minScore);
         $stats = $detector->stats($bugs);

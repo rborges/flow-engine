@@ -372,7 +372,9 @@ Arguments:
 
 Options:
   --min-score=<N>   Minimum bug score to report (default: 0)
-  --type=<TYPE>     Filter by bug type
+  --type=<TYPE>     Filter by bug type. missing_return_type and
+                    python_missing_return_type are listed (as INFO) only
+                    when requested here
   --format=<fmt>    Output format: text (default) or json
 
 Example:

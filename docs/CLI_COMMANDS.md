@@ -32,7 +32,7 @@ a local baseline, or integration with AI tooling.
 - `cycles <path>`: dependency cycles.
 - `architecture <path>`: layer classification and cross-layer dependency findings.
 - `orphans <path> [--audit]`: orphan candidates and evidence.
-- `bugs <path> [--min-score=N] [--type=TYPE]`: static bug patterns.
+- `bugs <path> [--min-score=N] [--type=TYPE]`: static bug patterns. `missing_return_type` and `python_missing_return_type` are typing gaps, not defects: they are listed, as `INFO`, only with `--type=<that type>`.
 - `solid <path>`: SOLID findings.
 - `patterns <path>`: design pattern detection.
 - `entrypoints <path>`: framework and application entrypoints.

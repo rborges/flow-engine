@@ -12,11 +12,18 @@ final readonly class Bug
     public const TYPE_NULL_DEREFERENCE     = 'null_dereference';
     public const TYPE_HARDCODED_CREDENTIAL = 'hardcoded_credential';
     public const TYPE_GRACEFUL_DEGRADATION = 'graceful_degradation';
+    public const TYPE_MISSING_RETURN_TYPE  = 'missing_return_type';
 
     public const TYPE_PYTHON_EXCEPTION_SWALLOWING = 'python_exception_swallowing';
     public const TYPE_PYTHON_MUTABLE_DEFAULT      = 'python_mutable_default_arg';
     public const TYPE_PYTHON_MISSING_RETURN_TYPE  = 'python_missing_return_type';
     public const TYPE_PYTHON_UNCHECKED_SUBPROCESS = 'python_unchecked_subprocess';
+
+    /** Lacunas de tipagem, não defeitos: severidade INFO e só listadas quando pedidas por tipo. */
+    public const OPT_IN_TYPES = [
+        self::TYPE_MISSING_RETURN_TYPE,
+        self::TYPE_PYTHON_MISSING_RETURN_TYPE,
+    ];
 
     public function __construct(
         public string $nodeId,

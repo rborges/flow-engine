@@ -53,7 +53,7 @@ final class BugsCommand implements Command
         echo "Total bugs: {$report->totalBugs}  |  Critical: {$report->criticalBugs}\n";
         $infoCount = $report->bySeverity['INFO'] ?? 0;
         if ($infoCount > 0) {
-            echo "Info (graceful degradation): {$infoCount}\n";
+            echo "Info (not counted): {$infoCount}\n";
         }
         echo "\n";
 
