@@ -52,6 +52,17 @@ final class MethodCallVisitor implements NodeVisitor
 
         $calledMethod = $node->name->toString();
 
+        $loadedClass = $this->loadedPropertyClass($node->var, $context);
+        if ($loadedClass !== null) {
+            $context->addEdge(new \FlowEngine\Domain\Flow\Edge(
+                $context->currentNodeId(),
+                $loadedClass . '::' . $calledMethod,
+                $calledMethod,
+                CodeIgniterLoaderVisitor::PENDING_EDGE_TYPE
+            ));
+            return;
+        }
+
         // Tentar inferir a classe sendo chamada
         $calledClass = $this->inferClass($node->var, $context, $calledMethod);
 
@@ -172,6 +183,27 @@ final class MethodCallVisitor implements NodeVisitor
 
         // Casos não suportados
         return null;
+    }
+
+    /**
+     * Classe de $this->prop carregada pelo loader do CodeIgniter; tipo declarado tem precedência.
+     */
+    private function loadedPropertyClass(Node\Expr $expr, VisitorContext $context): ?string
+    {
+        if (!$expr instanceof Node\Expr\PropertyFetch
+            || !$expr->var instanceof Node\Expr\Variable
+            || $expr->var->name !== 'this'
+            || !$expr->name instanceof Node\Identifier
+        ) {
+            return null;
+        }
+
+        $property = $expr->name->toString();
+        if ($context->getPropertyType($property) !== null) {
+            return null;
+        }
+
+        return $context->getLoadedPropertyClass($property);
     }
 
     /**
