@@ -120,6 +120,14 @@ final class InitCommandTest extends TestCase
         self::assertSame(['app'], $this->init()['scan']['include']);
     }
 
+    public function test_psr4_root_spelled_with_other_case_is_not_scanned_twice(): void
+    {
+        $this->write('composer.json', '{"autoload": {"psr-4": {"App\\\\": "App/"}}}');
+        $this->write('app/Service.php', "<?php\nclass Service {}\n");
+
+        self::assertSame(['app'], $this->init()['scan']['include']);
+    }
+
     public function test_composer_root_mapped_to_project_root_scans_everything(): void
     {
         $this->write('composer.json', '{"autoload": {"psr-4": {"Acme\\\\": ""}}}');

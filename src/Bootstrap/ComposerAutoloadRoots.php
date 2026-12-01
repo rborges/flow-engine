@@ -2,6 +2,8 @@
 
 namespace FlowEngine\Bootstrap;
 
+use FlowEngine\Infrastructure\Analyzer\FilesystemProjectScanner;
+
 /**
  * Raízes de código declaradas em `autoload` do composer.json (psr-4 e classmap).
  *
@@ -60,7 +62,8 @@ final class ComposerAutoloadRoots
 
         return array_filter(
             $this->psr4($projectPath),
-            fn(string $root): bool => !self::covers($include, $root) || $detector->isIgnored($root, $exclude),
+            fn(string $root): bool => !self::covers($include, $root)
+                || $detector->isIgnored($root, FilesystemProjectScanner::effectiveIgnoredPaths($exclude)),
             ARRAY_FILTER_USE_KEY
         );
     }
@@ -72,6 +75,12 @@ final class ComposerAutoloadRoots
      */
     public static function covers(array $dirs, string $path): bool
     {
+        // Windows: `App` e `app` são a mesma pasta.
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $path = strtolower($path);
+            $dirs = array_map('strtolower', $dirs);
+        }
+
         foreach ($dirs as $dir) {
             if ($dir === '.' || $dir === $path || str_starts_with($path, $dir . '/')) {
                 return true;
@@ -95,15 +104,46 @@ final class ComposerAutoloadRoots
     private function sourceDir(string $projectPath, string $path): ?string
     {
         $root = $this->normalize($path);
-        $first = explode('/', $root)[0];
+        if (!is_dir($projectPath . DIRECTORY_SEPARATOR . $root)) {
+            return null;
+        }
 
-        if ($first === 'vendor' || in_array($first, self::NON_SOURCE_DIRS, true)
-            || !is_dir($projectPath . DIRECTORY_SEPARATOR . $root)
-        ) {
+        $root = $this->onDiskSpelling($projectPath, $root);
+        $first = strtolower(explode('/', $root)[0]);
+
+        if ($first === 'vendor' || in_array($first, self::NON_SOURCE_DIRS, true)) {
             return null;
         }
 
         return $root;
+    }
+
+    /**
+     * Grafia real das pastas: no Windows `App/` acha `app/`, e o include precisa sair igual ao disco.
+     */
+    private function onDiskSpelling(string $projectPath, string $root): string
+    {
+        if ($root === '.') {
+            return $root;
+        }
+
+        $current = $projectPath;
+        $segments = [];
+        foreach (explode('/', $root) as $segment) {
+            $entries = @scandir($current) ?: [];
+            if (!in_array($segment, $entries, true)) {
+                foreach ($entries as $entry) {
+                    if (strcasecmp($entry, $segment) === 0) {
+                        $segment = $entry;
+                        break;
+                    }
+                }
+            }
+            $segments[] = $segment;
+            $current .= DIRECTORY_SEPARATOR . $segment;
+        }
+
+        return implode('/', $segments);
     }
 
     private function normalize(string $path): string

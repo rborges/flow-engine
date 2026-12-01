@@ -127,11 +127,11 @@ final class InitCommand implements Command
         }
 
         $composer = new ComposerAutoloadRoots();
-        $roots = array_values(array_unique(array_merge(
-            $roots,
-            array_keys($composer->psr4($projectPath)),
-            $composer->classmap($projectPath)
-        )));
+        $unique = [];
+        foreach (array_merge($roots, array_keys($composer->psr4($projectPath)), $composer->classmap($projectPath)) as $root) {
+            $unique[DIRECTORY_SEPARATOR === '\\' ? strtolower($root) : $root] ??= $root;
+        }
+        $roots = array_values($unique);
 
         // Raiz dentro de outra (App\ → app, App\Models\ → app/Models) seria varrida duas vezes.
         return array_values(array_filter(
