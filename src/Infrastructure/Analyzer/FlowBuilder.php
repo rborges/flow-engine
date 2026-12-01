@@ -6,6 +6,7 @@ use FlowEngine\Application\Policy\NodeVisibilityPolicy;
 use FlowEngine\Domain\Flow\Flow;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\SymbolIndex;
+use FlowEngine\Infrastructure\Analyzer\Visitors\CodeIgniterLoaderVisitor;
 
 /**
  * Constrói o Flow aplicando policies de visibilidade.
@@ -81,8 +82,18 @@ final class FlowBuilder
         }
 
         $resolved = [];
+        $classes = null;
 
         foreach ($edges as $edge) {
+            if ($edge->type() === CodeIgniterLoaderVisitor::PENDING_EDGE_TYPE) {
+                $classes ??= $this->declaredClasses($nodes);
+                $target = $this->loadedCallTarget($edge->to(), $ids, $classes);
+                if ($target !== null) {
+                    $resolved[] = new \FlowEngine\Domain\Flow\Edge($edge->from(), $target, $edge->method(), 'method_call');
+                }
+                continue;
+            }
+
             // include para fora do escopo do scan (vendor, arquivo não analisado):
             // o alvo não virou nó, então a aresta não tem o que ligar.
             if ($edge->type() === 'include') {
@@ -115,6 +126,46 @@ final class FlowBuilder
         }
 
         return $resolved;
+    }
+
+    /**
+     * Alvo de uma chamada via propriedade do loader do CodeIgniter, ou null quando a
+     * classe carregada não é do projeto (biblioteca do core, vendor): sem classe, sem aresta.
+     *
+     * @param array<string, true>   $ids
+     * @param array<string, string> $classes classe em minúsculas => nome declarado
+     */
+    private function loadedCallTarget(string $to, array $ids, array $classes): ?string
+    {
+        if (isset($ids[$to])) {
+            return $to;
+        }
+
+        $separator = strrpos($to, '::');
+        if ($separator === false) {
+            return null;
+        }
+
+        // PHP ignora caixa no nome da classe; o loader só faz ucfirst do nome pedido.
+        $class = $classes[strtolower(substr($to, 0, $separator))] ?? null;
+
+        return $class !== null ? $class . substr($to, $separator) : null;
+    }
+
+    /**
+     * @param Node[] $nodes
+     * @return array<string, string>
+     */
+    private function declaredClasses(array $nodes): array
+    {
+        $classes = [];
+        foreach ($nodes as $node) {
+            if ($node->type() === Node::TYPE_METHOD && $node->language() === 'php') {
+                $classes[strtolower($node->class())] ??= $node->class();
+            }
+        }
+
+        return $classes;
     }
 
     /**

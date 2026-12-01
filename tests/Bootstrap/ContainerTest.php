@@ -52,7 +52,7 @@ final class ContainerTest extends TestCase
     {
         $container = new Container($this->tmpDir);
 
-        $this->assertSame($this->tmpDir, $container->projectRoot());
+        $this->assertSame(realpath($this->tmpDir), $container->projectRoot());
     }
 
     public function test_cache_is_current_immediately_after_analysis(): void

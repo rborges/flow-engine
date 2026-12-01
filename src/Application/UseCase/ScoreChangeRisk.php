@@ -48,11 +48,7 @@ final class ScoreChangeRisk
         if ($node !== null) {
             try {
                 $complexityAnalyzer = new ComplexityAnalyzer($flow);
-                $cyclomaticComplexity = $complexityAnalyzer->calculateMethodComplexity(
-                    $node->file(),
-                    $node->class(),
-                    $node->method()
-                );
+                $cyclomaticComplexity = $complexityAnalyzer->complexityOf($node);
             } catch (\Throwable) {
                 $cyclomaticComplexity = 0;
             }

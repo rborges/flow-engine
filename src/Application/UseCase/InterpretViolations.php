@@ -27,6 +27,15 @@ final class InterpretViolations
     {
         $report = $this->analyzeArchitecture->execute();
 
+        if ($report->notEvaluatedReason !== null) {
+            return new InterpretationResultDTO(
+                type: 'violations',
+                interpretation: 'Architecture not evaluated: ' . $report->notEvaluatedReason,
+                tokensUsed: 0,
+                context: $report->toArray()
+            );
+        }
+
         if ($report->isClean) {
             return new InterpretationResultDTO(
                 type: 'violations',

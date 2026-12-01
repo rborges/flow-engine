@@ -14,10 +14,30 @@ use Tests\Support\InMemoryFlowRepository;
 
 final class InterpretViolationsTest extends TestCase
 {
-    public function test_early_return_when_clean_architecture(): void
+    public function test_early_return_when_architecture_not_evaluated(): void
     {
         $repo = new InMemoryFlowRepository([
             new Node('App\\Service', 'handle', __FILE__, 1),
+        ]);
+
+        $useCase = new InterpretViolations(
+            new AnalyzeArchitecture($repo),
+            new NullLLMProvider(),
+            new ContextAssembler(),
+            new PromptBuilder(),
+            $repo->getFlow()
+        );
+
+        $result = $useCase->execute();
+
+        $this->assertStringContainsString('Architecture not evaluated', $result->interpretation);
+        $this->assertSame(0, $result->tokensUsed);
+    }
+
+    public function test_early_return_when_clean_architecture(): void
+    {
+        $repo = new InMemoryFlowRepository([
+            new Node('App\\Domain\\Service', 'handle', __FILE__, 1),
         ]);
 
         $useCase = new InterpretViolations(

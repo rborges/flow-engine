@@ -290,7 +290,7 @@ Example:
 HELP,
 
             'orphans' => <<<'HELP'
-flow orphans <project_path> [--context] [--audit]
+flow orphans <project_path> [--context] [--audit] [--appmap=<appmap.json>]
 
 Find orphan nodes (unreferenced code).
 
@@ -300,10 +300,12 @@ Arguments:
 Options:
   --context         Output as markdown (for AI context)
   --audit           Add audit information (roots, summary)
+  --appmap=<file>   Appmap JSON: nodes another service calls move to suppressedOrphans
 
 Description:
   Identifies nodes that have no incoming edges (not called by anyone).
-  Useful for finding dead code or unused methods.
+  Useful for finding dead code or unused methods. Routes and nodes listed in
+  entrypoints.externalCallers (flow-engine.json) are suppressed the same way.
 
 Example:
   php bin/engine.php orphans .
@@ -363,7 +365,7 @@ Example:
 HELP,
 
             'bugs' => <<<'HELP'
-flow bugs <project_path> [--min-score=N] [--type=TYPE] [--format=text|json]
+flow bugs <project_path> [--min-score=N] [--type=TYPE] [--format=json|text]
 
 Static bug detection.
 
@@ -372,8 +374,10 @@ Arguments:
 
 Options:
   --min-score=<N>   Minimum bug score to report (default: 0)
-  --type=<TYPE>     Filter by bug type
-  --format=<fmt>    Output format: text (default) or json
+  --type=<TYPE>     Filter by bug type. missing_return_type and
+                    python_missing_return_type are listed (as INFO) only
+                    when requested here
+  --format=<fmt>    Output format: json (default) or text
 
 Example:
   php bin/engine.php bugs .
@@ -569,7 +573,8 @@ Options:
   --format=<fmt>        Output format: json (default) or markdown
 
 Exit codes:
-  0 - Gate passed
+  0 - Gate passed, or not evaluated (no node maps to a layer:
+      status "not_evaluated" and a warning on stderr)
   1 - Gate failed
 
 Example:

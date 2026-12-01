@@ -6,6 +6,7 @@ use FlowEngine\Domain\Flow\Flow;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Infrastructure\Cache\FlowCache;
 use FlowEngine\Infrastructure\Paths\StateDirectory;
+use PHPUnit\Framework\Attributes\RequiresOperatingSystem;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\TestProjectContext;
 
@@ -146,6 +147,7 @@ final class FlowCacheTest extends TestCase
         self::assertStringContainsString('node structure', implode("\n", $this->cache->warnings()));
     }
 
+    #[RequiresOperatingSystem('^(?!WIN)')]
     public function test_cache_directory_is_private(): void
     {
         $config = $this->temporaryDirectory . '/flow-engine.json';
@@ -155,6 +157,7 @@ final class FlowCacheTest extends TestCase
         self::assertSame('0700', substr(sprintf('%o', fileperms($cacheDirectory)), -4));
     }
 
+    #[RequiresOperatingSystem('^(?!WIN)')]
     public function test_existing_cache_directory_permissions_are_tightened(): void
     {
         $cacheDirectory = StateDirectory::forProjectRoot($this->temporaryDirectory) . '/cache';

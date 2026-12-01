@@ -12,6 +12,7 @@ use FlowEngine\Application\ProjectMap\ProjectFindBuilder;
 use FlowEngine\Application\ProjectMap\ProjectLookupBuilder;
 use FlowEngine\Application\ProjectMap\ProjectMapBuilder;
 use FlowEngine\Bootstrap\CatalogServiceBuilder;
+use FlowEngine\Bootstrap\ComposerAutoloadRoots;
 use FlowEngine\Bootstrap\ConfigResolution;
 use FlowEngine\Bootstrap\Container;
 use FlowEngine\Bootstrap\InfraServices;
@@ -256,10 +257,12 @@ final class McpServer
                     $projectPath = $this->normalizeProjectPath((string) ($args['project'] ?? ''));
                     $this->assertProjectPathExists($projectPath);
                     [$container, $stalenessReport] = $this->prepareProject($projectPath);
+                    $builder = new ProjectMapBuilder($container->containerStarts());
                     $capabilities = $this->singleProjectCapabilities($languageSupportCatalog, $container);
 
                     $payload = $builder->buildForProject($projectPath, $container->getFlow(), $capabilities, $mode, $depth, $extraWarnings)->toArray();
                     $payload = $this->attachProjectWarnings($payload, $container, $stalenessReport);
+                    $payload = $this->attachComposerScanWarnings($payload, $container->configResolution());
 
                     return $this->encodeJson(
                         $this->attachProjectMetadata($payload, $container->configResolution()),
@@ -480,6 +483,7 @@ DESC . ' ' . $supportSummary,
                         $this->assertProjectPathExists($projectPath);
                         [$container, $stalenessReport] = $this->prepareProject($projectPath);
                         $flow = $container->getFlow();
+                        $builder = new ProjectLookupBuilder(new ProjectMapBuilder($container->containerStarts()));
 
                         // Expand "all" for project
                         if ($resolvedTargets === null) {
@@ -537,6 +541,7 @@ DESC . ' ' . $supportSummary,
                     $projectPath = $this->normalizeProjectPath((string) ($args['project'] ?? ''));
                     $this->assertProjectPathExists($projectPath);
                     [$container, $stalenessReport] = $this->prepareProject($projectPath);
+                    $builder = new ProjectLookupBuilder(new ProjectMapBuilder($container->containerStarts()));
 
                     $result = $builder->lookupProject($projectPath, $container->getFlow(), $targetType, $target, $format, $depth);
 
@@ -1326,6 +1331,40 @@ DESC . ' ' . $supportSummary,
         $payload['warnings'][] = $this->projectInferenceWarning($configResolution);
         foreach ($configResolution->warnings as $warning) {
             $payload['warnings'][] = $warning;
+        }
+        $payload['warnings'] = array_values(array_unique($payload['warnings']));
+
+        return $payload;
+    }
+
+    /**
+     * Avisa quando uma raiz psr-4 do composer.json ficou fora do scan da config explícita.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function attachComposerScanWarnings(array $payload, ConfigResolution $configResolution): array
+    {
+        if ($configResolution->mode !== 'explicit_config') {
+            return $payload;
+        }
+
+        $outside = (new ComposerAutoloadRoots())->psr4OutsideScan(
+            dirname($configResolution->configPath),
+            $configResolution->includePaths,
+            $configResolution->ignoredPaths
+        );
+        if ($outside === []) {
+            return $payload;
+        }
+
+        $payload['warnings'] = is_array($payload['warnings'] ?? null) ? $payload['warnings'] : [];
+        foreach ($outside as $root => $namespace) {
+            $payload['warnings'][] = sprintf(
+                'composer.json maps PSR-4 namespace %s to %s/, which flow-engine.json does not scan (outside scan.include or under scan.exclude); its classes are missing from the graph.',
+                $namespace,
+                $root
+            );
         }
         $payload['warnings'] = array_values(array_unique($payload['warnings']));
 

@@ -64,6 +64,22 @@ analysis configuration so Docker, proxy, web, scripts, and file inventory stay a
 configuration is invalid or a source root is unreadable. Invalid source configuration is reported as
 a non-blocking warning in the infrastructure response.
 
+In the `scripts` section, a file whose name contains `crontab` (`kind: "cron"`) carries `cronEntries`,
+one per schedule line (comments and `VAR=value` lines are skipped):
+
+| Field | Notes |
+|---|---|
+| `line` | 1-based line in the file |
+| `schedule` | raw schedule: the five fields (`*/15 2-4 * * 1-5`) or a macro (`@daily`, `@reboot`, ...) |
+| `fields` | `minute`, `hour`, `dayOfMonth`, `month`, `dayOfWeek`; `null` for a macro |
+| `command` | the rest of the line, as written |
+| `resolvedPath` | the first `.sh`, `.py`, `.php` or `artisan` of the command that exists in the project, relative to its root; an absolute path matches by its longest suffix under the root (`/opt/app/scripts/backup.sh` → `scripts/backup.sh`); `null` otherwise |
+| `resolvedNode` | `script:<resolvedPath>` when it is a `.sh` script of the same map, else `null` |
+
+Each `resolvedNode` also gets an edge `{from: "script:<crontab>", to, type: "schedules_script", source, schedule}`,
+and `summary.cronEntryCount` counts the entries. A user column (system crontab, `cron.d`) is left in
+`command`. Laravel `$schedule->command(...)` is not read.
+
 ## Tool Annotations
 
 Every tool declares the standard [MCP tool annotations](https://modelcontextprotocol.io/specification/2025-03-26/server/tools#tool-annotations)

@@ -13,6 +13,9 @@ use FlowEngine\Application\UseCase\AnalyzeCycles;
 use FlowEngine\Application\UseCase\AnalyzeArchitecture;
 use FlowEngine\Application\UseCase\AnalyzeMetrics;
 use FlowEngine\Application\UseCase\AnalyzeOrphans;
+use FlowEngine\Application\Service\ExternalCallers;
+use FlowEngine\Application\AppMap\ApplicationMapBuilder;
+use FlowEngine\Application\AppMap\ServiceInfo;
 use FlowEngine\Application\UseCase\MapProjectStructure;
 use FlowEngine\Application\UseCase\LookupNodesBySymbol;
 use FlowEngine\Application\UseCase\AnalyzeProject;
@@ -33,7 +36,9 @@ use FlowEngine\Domain\Contracts\FlowSnapshotExporterPort;
 use FlowEngine\Domain\Contracts\ProjectConfig;
 use FlowEngine\Domain\Contracts\ProjectContext;
 use FlowEngine\Domain\Contracts\SnapshotStorePort;
+use FlowEngine\Domain\Analysis\ScriptEntrypointClassifier;
 use FlowEngine\Domain\Flow\DefaultNodeFactory;
+use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Framework\Framework;
 
 use FlowEngine\Infrastructure\Config\SchemaValidator;
@@ -47,6 +52,7 @@ use FlowEngine\Infrastructure\Cache\PerFileCache;
 use FlowEngine\Infrastructure\Cache\ReportCache;
 use FlowEngine\Infrastructure\Cache\AnalysisSignature;
 use FlowEngine\Infrastructure\Context\DefaultProjectContextFactory;
+use FlowEngine\Infrastructure\Docker\ContainerCommandScripts;
 use FlowEngine\Infrastructure\Context\DefaultFrameworkDetector;
 use FlowEngine\Infrastructure\Repository\AstFlowRepository;
 use FlowEngine\Infrastructure\Execution\ReflectionInputIntrospector;
@@ -293,6 +299,31 @@ final class Container
         return $this->config->rootPath();
     }
 
+    /**
+     * @return array<string, string[]> absolute path of a Python file node => Dockerfiles and compose
+     *         services whose command runs it
+     */
+    public function containerStarts(): array
+    {
+        $files = [];
+        foreach ($this->getFlow()->nodes() as $node) {
+            if ($node->type() === Node::TYPE_FILE && $node->language() === 'python') {
+                $files[$node->class()] = $node->file();
+            }
+        }
+        if ($files === []) {
+            return [];
+        }
+
+        $commands = (new ContainerCommandScripts())->find($this->projectRoot(), $this->config->scanExclude());
+        $starts = [];
+        foreach (ScriptEntrypointClassifier::resolveStarts($commands, array_keys($files)) as $path => $sources) {
+            $starts[$files[$path]] = $sources;
+        }
+
+        return $starts;
+    }
+
     public function analyzeComplexity(): AnalyzeComplexity
     {
         return new AnalyzeComplexity($this->flowRepository);
@@ -328,7 +359,15 @@ final class Container
 
     public function analyzeOrphans(): AnalyzeOrphans
     {
-        return new AnalyzeOrphans($this->flowRepository, $this->config->entrypointPatterns());
+        return new AnalyzeOrphans(
+            $this->flowRepository,
+            $this->config->entrypointPatterns(),
+            ExternalCallers::fromConfig($this->config->externalCallers()),
+            fn (array $routes): array => (new ApplicationMapBuilder())->resolveRoutes(
+                new ServiceInfo(basename($this->projectRoot()), $this->projectRoot(), $this->getFlow(), []),
+                $routes
+            ),
+        );
     }
 
     public function analyzeBugs(): AnalyzeBugs

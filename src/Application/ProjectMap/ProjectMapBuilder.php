@@ -14,6 +14,14 @@ use FlowEngine\Domain\Flow\TraceDirection;
 final class ProjectMapBuilder
 {
     /**
+     * @param array<string, string[]> $containerStarts absolute file => Dockerfiles and compose services
+     *        that run it (Container::containerStarts), so the map agrees with `entrypoints`
+     */
+    public function __construct(private readonly array $containerStarts = [])
+    {
+    }
+
+    /**
      * @param array<string, mixed> $capabilities
      * @param string[] $extraWarnings  Extra warnings to prepend (e.g. include_hotspots deprecation).
      */
@@ -201,7 +209,7 @@ final class ProjectMapBuilder
     public function classifyEntrypoint(Node $node): string
     {
         if ($node->type() === Node::TYPE_FILE) {
-            return ScriptEntrypointClassifier::typeFor($node);
+            return ScriptEntrypointClassifier::typeFor($node, isset($this->containerStarts[$node->file()]));
         }
 
         $meta = $node->metadata() ?? [];
@@ -298,8 +306,11 @@ final class ProjectMapBuilder
     {
         $class = $node->class();
 
-        // Scripts: a classe já é o caminho relativo do arquivo.
-        if ($node->type() === Node::TYPE_FILE) {
+        // Módulo Python: o caminho vira o nome pontuado que as funções do mesmo arquivo usam.
+        if ($node->type() === Node::TYPE_FILE && $node->language() === 'python') {
+            $class = str_replace(['\\', '/'], '.', (string) preg_replace('/\.py$/', '', $class));
+        } elseif ($node->type() === Node::TYPE_FILE) {
+            // Scripts: a classe já é o caminho relativo do arquivo.
             return $this->areaFromPath($class);
         }
 

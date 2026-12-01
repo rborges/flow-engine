@@ -6,6 +6,7 @@ use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;
 use FlowEngine\Infrastructure\Analyzer\Visitors\ClassVisitor;
+use FlowEngine\Infrastructure\Analyzer\Visitors\CodeIgniterLoaderVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\FreeFunctionVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\FunctionCallVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\IncludeVisitor;
@@ -65,6 +66,7 @@ final class AstParser implements FileParser
             // 1. Structural (capturam contexto)
             new NamespaceVisitor(),
             new ClassVisitor(),
+            new CodeIgniterLoaderVisitor(), // depois do ClassVisitor, que zera o estado da classe
             new MethodVisitor(),
             new FreeFunctionVisitor(),  // must run before call detection to open the function scope
 

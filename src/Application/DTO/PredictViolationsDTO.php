@@ -24,7 +24,8 @@ final readonly class PredictViolationsDTO
      * @param string|null        $baselineLabel       Snapshot label used as baseline, or null
      * @param bool               $shouldFail          True when the gate policy is triggered
      * @param string             $failOn              Policy used: 'any' | 'new' | 'critical'
-     * @param bool               $isClean             True when there are zero current violations
+     * @param bool               $isClean             True when evaluated with zero current violations
+     * @param string|null        $notEvaluatedReason  Why the architecture was not evaluated (no node maps to a layer)
      */
     public function __construct(
         public array   $currentViolations,
@@ -38,13 +39,26 @@ final readonly class PredictViolationsDTO
         public bool    $shouldFail,
         public string  $failOn,
         public bool    $isClean,
+        public ?string $notEvaluatedReason = null,
     ) {}
+
+    /** clean, violations ou not_evaluated. */
+    public function status(): string
+    {
+        return match (true) {
+            $this->notEvaluatedReason !== null => 'not_evaluated',
+            $this->isClean                     => 'clean',
+            default                            => 'violations',
+        };
+    }
 
     /** @return array<string, mixed> */
     public function toArray(): array
     {
         return [
             'isClean'             => $this->isClean,
+            'status'              => $this->status(),
+            'reason'              => $this->notEvaluatedReason,
             'shouldFail'          => $this->shouldFail,
             'failOn'              => $this->failOn,
             'hasBaseline'         => $this->hasBaseline,

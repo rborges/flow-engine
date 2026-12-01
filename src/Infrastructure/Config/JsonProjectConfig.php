@@ -122,6 +122,12 @@ final class JsonProjectConfig implements ProjectConfig
         return $this->config['entrypoints']['patterns'] ?? [];
     }
 
+    public function externalCallers(): array
+    {
+        $callers = $this->config['entrypoints']['externalCallers'] ?? [];
+        return is_array($callers) ? $callers : [];
+    }
+
     public function snapshotRetention(): ?int
     {
         $value = $this->config['snapshots']['keep'] ?? null;
