@@ -56,6 +56,8 @@ final class ScriptTopologyAnalyzer implements ProjectSectionAnalyzer
             $edges = array_merge($edges, $parsed['edges']);
         }
 
+        $cronEntryCount = array_sum(array_map(static fn (array $script): int => count($script['cronEntries'] ?? []), $scripts));
+
         if ($mode === 'summary') {
             $scripts = array_slice($scripts, 0, 80);
             $systemdUnits = array_slice($systemdUnits, 0, 80);
@@ -68,6 +70,7 @@ final class ScriptTopologyAnalyzer implements ProjectSectionAnalyzer
             'summary' => [
                 'scriptCount' => count($scripts),
                 'systemdUnitCount' => count($systemdUnits),
+                'cronEntryCount' => $cronEntryCount,
             ],
             'edges' => $edges,
             'warnings' => array_values(array_unique($warnings)),
@@ -163,17 +166,115 @@ final class ScriptTopologyAnalyzer implements ProjectSectionAnalyzer
             ];
         }
 
+        $script = [
+            'path' => $file,
+            'relativePath' => $relative,
+            'kind' => $this->scriptKind(basename($file)),
+            'usesDockerCompose' => $dockerCompose,
+            'composeFiles' => $composeFiles,
+            'systemctlTargets' => $systemctlTargets,
+        ];
+
+        if ($script['kind'] === 'cron') {
+            $script['cronEntries'] = $this->parseCronEntries($root, dirname($file), $content);
+            foreach ($script['cronEntries'] as $entry) {
+                if ($entry['resolvedNode'] !== null) {
+                    $edges[] = [
+                        'from' => $scriptNode,
+                        'to' => $entry['resolvedNode'],
+                        'type' => 'schedules_script',
+                        'source' => $file,
+                        'schedule' => $entry['schedule'],
+                    ];
+                }
+            }
+        }
+
         return [
-            'script' => [
-                'path' => $file,
-                'relativePath' => $relative,
-                'kind' => $this->scriptKind(basename($file)),
-                'usesDockerCompose' => $dockerCompose,
-                'composeFiles' => $composeFiles,
-                'systemctlTargets' => $systemctlTargets,
-            ],
+            'script' => $script,
             'edges' => $edges,
         ];
+    }
+
+    /**
+     * Linhas de agendamento do crontab: campos ou macro, comando e o arquivo do projeto que o comando executa.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function parseCronEntries(string $root, string $cronDir, string $content): array
+    {
+        $entries = [];
+        foreach (preg_split('/\R/', $content) ?: [] as $index => $line) {
+            $line = trim($line);
+            if ($line === '' || str_starts_with($line, '#') || preg_match('/^[A-Za-z_][A-Za-z0-9_]*\s*=/', $line) === 1) {
+                continue;
+            }
+
+            if (preg_match('/^(@(?:reboot|yearly|annually|monthly|weekly|daily|midnight|hourly))\s+(.+)$/i', $line, $m) === 1) {
+                $schedule = $m[1];
+                $fields = null;
+                $command = trim($m[2]);
+            } elseif (preg_match('/^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+)$/', $line, $m) === 1
+                && preg_match('/^[\d*\/,\-]+$/', $m[1] . $m[2] . $m[3]) === 1
+            ) {
+                $schedule = implode(' ', array_slice($m, 1, 5));
+                $fields = array_combine(['minute', 'hour', 'dayOfMonth', 'month', 'dayOfWeek'], array_slice($m, 1, 5));
+                $command = trim($m[6]);
+            } else {
+                continue;
+            }
+
+            $resolved = $this->resolveCronTarget($root, $cronDir, $command);
+            $entries[] = [
+                'line' => $index + 1,
+                'schedule' => $schedule,
+                'fields' => $fields,
+                'command' => $command,
+                'resolvedPath' => $resolved,
+                'resolvedNode' => $resolved !== null && str_ends_with(strtolower($resolved), '.sh') ? 'script:' . $resolved : null,
+            ];
+        }
+
+        return $entries;
+    }
+
+    /**
+     * Primeiro `.sh`/`.py`/`.php`/`artisan` do comando que existe no projeto, relativo à raiz.
+     *
+     * Caminho absoluto é do servidor, não desta cópia: casa pelo sufixo mais longo que existe sob a raiz.
+     */
+    private function resolveCronTarget(string $root, string $cronDir, string $command): ?string
+    {
+        if (preg_match_all('#[^\s;|&<>()\'"`]*(?:\.(?:sh|py|php)|(?<![^\s/;|&<>()\'"`])artisan)(?=$|[\s;|&<>)\'"`])#i', $command, $matches) === 0) {
+            return null;
+        }
+
+        foreach ($matches[0] as $token) {
+            $token = preg_replace('#^(?:~|\$HOME|\$\{HOME\})/#', '/', $token) ?? $token;
+            $candidates = [];
+            if (str_starts_with($token, '/')) {
+                $segments = array_values(array_filter(explode('/', $token), static fn (string $s): bool => $s !== ''));
+                $candidates[] = $token;
+                for ($i = 0; $i < count($segments); $i++) {
+                    $candidates[] = $root . '/' . implode('/', array_slice($segments, $i));
+                }
+            } else {
+                $candidates[] = $cronDir . '/' . $token;
+                $candidates[] = $root . '/' . $token;
+            }
+
+            foreach ($candidates as $candidate) {
+                if (!is_file($candidate)) {
+                    continue;
+                }
+                $relative = $this->relativePath($root, $candidate);
+                if (!str_starts_with($relative, '/') && preg_match('/^[A-Za-z]:\//', $relative) !== 1) {
+                    return $relative;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
