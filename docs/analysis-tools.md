@@ -65,6 +65,7 @@ such callers and the matching candidates move from `orphans` to `suppressedOrpha
 - `--appmap=<appmap.json>` (CLI) or `?appmap=<file>` (`GET /api/v1/orphans`), source `appmap`: every
   `integrationEdges[].toNode` whose `toService` is this project (the service whose `root` is this
   project, else the one named after its folder). Asset edges and commented `.env` lines are ignored.
+  An appmap with no such service is rejected (CLI error, HTTP 400) instead of suppressing nothing.
 
 ```json
 {

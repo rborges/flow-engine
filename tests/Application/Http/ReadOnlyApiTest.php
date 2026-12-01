@@ -47,7 +47,7 @@ final class ReadOnlyApiTest extends TestCase
         mkdir($this->tmpDir);
         $appmapPath = $this->tmpDir . DIRECTORY_SEPARATOR . 'appmap.json';
         file_put_contents($appmapPath, (string) json_encode(['status' => 'ok', 'appmap' => [
-            'services' => [],
+            'services' => [['name' => 'ExampleProject', 'root' => '/ci/build/ExampleProject'], ['name' => 'portal', 'root' => '/ci/build/portal']],
             'integrationEdges' => [[
                 'type' => 'http', 'fromService' => 'portal', 'fromNode' => 'Portal::total',
                 'toService' => 'ExampleProject', 'toNode' => 'App\\Calculator::sum', 'metadata' => ['kind' => 'http'],

@@ -99,21 +99,37 @@ final class ExternalCallers
     }
 
     /**
-     * Nome do serviço cuja `root` é o projeto; sem correspondência, o nome da pasta (como o `appmap` nomeia).
+     * Nome do serviço cuja `root` é o projeto; sem correspondência, o serviço com o nome da pasta (como o `appmap` nomeia).
+     *
+     * Sem nenhum dos dois lança: um appmap gerado em outro checkout não suprimiria nada, e o relatório
+     * pareceria dizer que ninguém chama o projeto.
      *
      * @param mixed $services
      */
     private static function serviceName(mixed $services, string $projectRoot): string
     {
         $root = self::normalizePath($projectRoot);
+        $names = [];
         foreach (is_array($services) ? $services : [] as $service) {
-            if (is_array($service) && is_string($service['root'] ?? null) && is_string($service['name'] ?? null)
-                && self::samePath(self::normalizePath($service['root']), $root)) {
+            if (!is_array($service) || !is_string($service['name'] ?? null)) {
+                continue;
+            }
+            if (is_string($service['root'] ?? null) && self::samePath(self::normalizePath($service['root']), $root)) {
                 return $service['name'];
             }
+            $names[] = $service['name'];
         }
 
-        return basename($root);
+        if (in_array(basename($root), $names, true)) {
+            return basename($root);
+        }
+
+        throw new InvalidArgumentException(sprintf(
+            'No appmap service matches this project (root %s or name "%s"); services in the appmap: %s.',
+            $root,
+            basename($root),
+            $names === [] ? 'none' : implode(', ', $names)
+        ));
     }
 
     private static function normalizePath(string $path): string

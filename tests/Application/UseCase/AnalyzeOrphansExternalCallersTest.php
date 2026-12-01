@@ -114,6 +114,17 @@ final class AnalyzeOrphansExternalCallersTest extends TestCase
         ExternalCallers::fromAppMap(['status' => 'ok'], '/var/www/billing');
     }
 
+    public function test_appmap_without_a_service_for_this_project_is_rejected(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('services in the appmap: api');
+
+        ExternalCallers::fromAppMap(
+            ['appmap' => ['services' => [['name' => 'api', 'root' => '/build/repo']], 'integrationEdges' => []]],
+            '/var/www/billing'
+        );
+    }
+
     public function test_invalid_config_entry_is_reported_as_unresolved_without_failing(): void
     {
         $flow = new Flow([new Node('App\\Api\\Invoices', 'store', __FILE__, 1)], []);
