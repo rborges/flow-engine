@@ -120,9 +120,10 @@ final class ExportContext
                     fn($v) => isset($subgraphIds[$v['from'] ?? '']) || isset($subgraphIds[$v['to'] ?? ''])
                 ));
                 $reports['architecture'] = new ArchitectureReportDTO(
-                    isClean: empty($vl), totalViolations: count($vl),
+                    isClean: empty($vl) && $r->notEvaluatedReason === null, totalViolations: count($vl),
                     bySeverity: $r->bySeverity, byType: $r->byType,
-                    layerDistribution: $r->layerDistribution, violations: $vl
+                    layerDistribution: $r->layerDistribution, violations: $vl,
+                    notEvaluatedReason: $r->notEvaluatedReason
                 );
             }
             $sections[] = 'architecture';

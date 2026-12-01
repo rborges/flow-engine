@@ -24,14 +24,34 @@ final class AnalyzeArchitecture
 
         $stats = $validator->stats();
         $violations = $validator->detectViolations();
+        $distribution = $validator->layerDistribution();
+        $reason = $this->notEvaluatedReason($distribution);
 
         return new ArchitectureReportDTO(
-            isClean: $validator->isClean(),
+            isClean: $reason === null && $validator->isClean(),
             totalViolations: $stats['totalViolations'],
             bySeverity: $stats['bySeverity'],
             byType: $stats['byType'],
-            layerDistribution: $validator->layerDistribution(),
-            violations: $violations
+            layerDistribution: $distribution,
+            violations: $violations,
+            notEvaluatedReason: $reason
         );
+    }
+
+    /**
+     * @param array<string, int> $distribution
+     */
+    private function notEvaluatedReason(array $distribution): ?string
+    {
+        $total = array_sum($distribution);
+        if ($total === 0) {
+            return 'No nodes were analyzed.';
+        }
+
+        if ($total === ($distribution['Unknown'] ?? 0)) {
+            return "None of the {$total} nodes maps to a layer (all are Unknown); set architecture.layers in flow-engine.json.";
+        }
+
+        return null;
     }
 }

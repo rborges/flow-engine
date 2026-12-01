@@ -79,7 +79,8 @@ final class PredictViolations
             baselineLabel:      $baselineLabel,
             shouldFail:         $shouldFail,
             failOn:             $failOn,
-            isClean:            count($currentViolations) === 0,
+            isClean:            $report->isClean,
+            notEvaluatedReason: $report->notEvaluatedReason,
         );
     }
 

@@ -111,7 +111,11 @@ final class MarkdownFormatter
     public function formatArchitecture(ArchitectureReportDTO $report): string
     {
         $md = "## Architecture\n\n";
-        $md .= "- Status: " . ($report->isClean ? 'Clean' : 'Violations found') . "\n";
+        $md .= "- Status: " . match ($report->status()) {
+            'not_evaluated' => "Not evaluated ({$report->notEvaluatedReason})",
+            'clean' => 'Clean',
+            default => 'Violations found',
+        } . "\n";
         $md .= "- Total violations: {$report->totalViolations}\n";
 
         if ($report->layerDistribution !== []) {

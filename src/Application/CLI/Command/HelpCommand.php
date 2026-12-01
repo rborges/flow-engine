@@ -571,7 +571,8 @@ Options:
   --format=<fmt>        Output format: json (default) or markdown
 
 Exit codes:
-  0 - Gate passed
+  0 - Gate passed, or not evaluated (no node maps to a layer:
+      status "not_evaluated" and a warning on stderr)
   1 - Gate failed
 
 Example:
