@@ -7,7 +7,7 @@ use FlowEngine\Bootstrap\Container;
 use FlowEngine\Console\ConsoleIO;
 
 /**
- * CLI command: flow bugs <project_path> [--min-score=N] [--type=TYPE] [--format=text|json]
+ * CLI command: flow bugs <project_path> [--min-score=N] [--type=TYPE] [--format=json|text]
  */
 final class BugsCommand implements Command
 {
@@ -25,13 +25,13 @@ final class BugsCommand implements Command
         $projectPath = $argv[2] ?? null;
 
         if (!$projectPath) {
-            $this->io->error('Usage: flow bugs <project_path> [--min-score=N] [--type=TYPE] [--format=text|json]');
+            $this->io->error('Usage: flow bugs <project_path> [--min-score=N] [--type=TYPE] [--format=json|text]');
             return;
         }
 
         $minScore = (int) ($this->extractOption($argv, '--min-score') ?? '0');
         $type     = $this->extractOption($argv, '--type') ?? '';
-        $format   = $this->extractOption($argv, '--format') ?? 'text';
+        $format   = $this->extractOption($argv, '--format') ?? 'json';
 
         $container = new Container($projectPath);
         $container->analyzeProject()->execute();
@@ -53,7 +53,7 @@ final class BugsCommand implements Command
         echo "Total bugs: {$report->totalBugs}  |  Critical: {$report->criticalBugs}\n";
         $infoCount = $report->bySeverity['INFO'] ?? 0;
         if ($infoCount > 0) {
-            echo "Info (graceful degradation): {$infoCount}\n";
+            echo "Info (not counted): {$infoCount}\n";
         }
         echo "\n";
 

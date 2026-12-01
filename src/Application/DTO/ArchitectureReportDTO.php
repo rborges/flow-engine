@@ -16,6 +16,7 @@ final readonly class ArchitectureReportDTO
      * @param array<string, int> $byType Contagem por tipo
      * @param array<string, int> $layerDistribution Distribuicao por camada
      * @param array<int, array<string, mixed>> $violations Lista de violacoes
+     * @param string|null $notEvaluatedReason Motivo quando nenhum node foi classificado em camada
      */
     public function __construct(
         public bool $isClean,
@@ -23,8 +24,19 @@ final readonly class ArchitectureReportDTO
         public array $bySeverity,
         public array $byType,
         public array $layerDistribution,
-        public array $violations
+        public array $violations,
+        public ?string $notEvaluatedReason = null
     ) {
+    }
+
+    /** clean, violations ou not_evaluated. */
+    public function status(): string
+    {
+        return match (true) {
+            $this->notEvaluatedReason !== null => 'not_evaluated',
+            $this->isClean => 'clean',
+            default => 'violations',
+        };
     }
 
     /**
@@ -36,6 +48,8 @@ final readonly class ArchitectureReportDTO
     {
         return [
             'isClean' => $this->isClean,
+            'status' => $this->status(),
+            'reason' => $this->notEvaluatedReason,
             'totalViolations' => $this->totalViolations,
             'bySeverity' => $this->bySeverity,
             'byType' => $this->byType,

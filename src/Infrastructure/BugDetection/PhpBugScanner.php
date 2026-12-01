@@ -156,7 +156,7 @@ final class BugPatternCollector extends NodeVisitorAbstract
 
         $this->findings[] = [
             'nodeId'      => $this->nodeId(),
-            'type'        => 'missing_return_type',
+            'type'        => Bug::TYPE_MISSING_RETURN_TYPE,
             'description' => "Public method '{$name}' has no declared return type",
             'confidence'  => 0.5,
             'file'        => $this->file,

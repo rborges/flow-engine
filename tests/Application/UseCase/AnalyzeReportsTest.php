@@ -14,6 +14,7 @@ use FlowEngine\Application\UseCase\AnalyzeMetrics;
 use FlowEngine\Application\UseCase\AnalyzeOrphans;
 use FlowEngine\Domain\Contracts\FlowRepository;
 use FlowEngine\Domain\Flow\Flow;
+use FlowEngine\Domain\Flow\Node;
 use PHPUnit\Framework\TestCase;
 
 final class AnalyzeReportsTest extends TestCase
@@ -47,6 +48,27 @@ final class AnalyzeReportsTest extends TestCase
         $result = $useCase->execute();
 
         $this->assertInstanceOf(ArchitectureReportDTO::class, $result);
+    }
+
+    public function test_analyze_architecture_without_classified_nodes_is_not_evaluated(): void
+    {
+        $flow = new Flow([new Node('Scripts\\Job', 'run', 'job.php', 1)], []);
+        $result = (new AnalyzeArchitecture($this->repositoryWithFlow($flow)))->execute()->toArray();
+
+        $this->assertFalse($result['isClean']);
+        $this->assertSame('not_evaluated', $result['status']);
+        $this->assertStringContainsString('None of the 1 nodes', $result['reason']);
+        $this->assertSame(0, $result['totalViolations']);
+    }
+
+    public function test_analyze_architecture_with_classified_nodes_is_clean(): void
+    {
+        $flow = new Flow([new Node('App\\Domain\\Order', 'total', 'Order.php', 1)], []);
+        $result = (new AnalyzeArchitecture($this->repositoryWithFlow($flow)))->execute()->toArray();
+
+        $this->assertTrue($result['isClean']);
+        $this->assertSame('clean', $result['status']);
+        $this->assertNull($result['reason']);
     }
 
     public function test_analyze_metrics_returns_dto(): void
