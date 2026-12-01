@@ -31,7 +31,7 @@ a local baseline, or integration with AI tooling.
 - `complexity <path>`: complexity findings.
 - `cycles <path>`: dependency cycles.
 - `architecture <path>`: layer classification and cross-layer dependency findings.
-- `orphans <path> [--audit]`: orphan candidates and evidence.
+- `orphans <path> [--audit] [--appmap=<appmap.json>]`: orphan candidates and evidence; nodes another service calls in the appmap are listed apart.
 - `bugs <path> [--min-score=N] [--type=TYPE] [--format=json|text]`: static bug patterns, JSON by default (`--format=text` for the readable report). `missing_return_type` and `python_missing_return_type` are typing gaps, not defects: they are listed, as `INFO`, only with `--type=<that type>`.
 - `solid <path>`: SOLID findings.
 - `patterns <path>`: design pattern detection.
