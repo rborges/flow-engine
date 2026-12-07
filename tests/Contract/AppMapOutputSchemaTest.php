@@ -3,6 +3,7 @@
 namespace Tests\Contract;
 
 use FlowEngine\Application\CLI\Command\AppMapCommand;
+use FlowEngine\Application\CLI\Command\NodesCommand;
 use FlowEngine\Console\ConsoleIO;
 use Opis\JsonSchema\Errors\ErrorFormatter;
 use Opis\JsonSchema\Validator;
@@ -79,6 +80,68 @@ PHP,
         self::assertContains('file:src/sync.php', array_column($edges, 'fromNode'));
         self::assertNotSame([], $payload['appmap']['serviceEdges']);
         self::assertEqualsCanonicalizing(['EMPTY_SERVICE', 'SERVICE_FAILED'], array_column($payload['appmap']['warnings'], 'type'));
+    }
+
+    public function test_portable_output_of_a_single_service_matches_the_schema_without_absolute_paths(): void
+    {
+        $web = $this->service('web', 'composer', ['php'], [
+            'src/sync.php' => "<?php\n\$ch = curl_init('https://api.example.com/sync?token=abc123');\n",
+        ]);
+
+        $payload = null;
+        $io = $this->createStub(ConsoleIO::class);
+        $io->method('json')->willReturnCallback(function (array $data) use (&$payload): void {
+            $payload = $data;
+        });
+
+        (new AppMapCommand($io))->handle(['bin/engine.php', 'appmap', $web, '--portable']);
+
+        $this->assertValid($payload, 'appmap-output.schema.v2.json');
+        $json = (string) json_encode($payload, JSON_UNESCAPED_SLASHES);
+        self::assertStringNotContainsString(basename($this->tmpDir), $json);
+        self::assertStringNotContainsString('abc123', $json);
+        self::assertSame('.', $payload['appmap']['services'][0]['root']);
+        self::assertSame('src/sync.php', $payload['appmap']['integrationEdges'][0]['fromFile']);
+    }
+
+    public function test_portable_with_a_value_is_refused_instead_of_printing_the_default_output(): void
+    {
+        $web = $this->service('web', 'composer', ['php'], ['src/a.php' => "<?php\nfunction a() {}\n"]);
+
+        foreach ([[AppMapCommand::class, 'appmap'], [NodesCommand::class, 'nodes']] as [$class, $command]) {
+            $io = $this->createMock(ConsoleIO::class);
+            $io->expects(self::never())->method('json');
+            $io->expects(self::atLeastOnce())->method('error');
+
+            (new $class($io))->handle(['bin/engine.php', $command, $web, '--portable=true']);
+        }
+    }
+
+    public function test_portable_nodes_keep_the_default_shape_wherever_the_flag_is(): void
+    {
+        $web = $this->service('web', 'composer', ['php'], [
+            'src/Page.php' => "<?php\nclass Page\n{\n    public function show(): void\n    {\n    }\n}\n",
+        ]);
+
+        $run = function (array $arguments): array {
+            $payload = null;
+            $io = $this->createStub(ConsoleIO::class);
+            $io->method('json')->willReturnCallback(function (array $data) use (&$payload): void {
+                $payload = json_decode((string) json_encode($data), true);
+            });
+            (new NodesCommand($io))->handle(array_merge(['bin/engine.php', 'nodes'], $arguments));
+
+            return $payload['nodes'] ?? [];
+        };
+
+        $default = $run([$web]);
+        $portable = $run(['--portable', $web]);
+
+        self::assertNotSame([], $default);
+        self::assertSame(array_map('array_keys', $default), array_map('array_keys', $portable));
+        self::assertSame(array_column($default, 'type'), array_column($portable, 'type'));
+        self::assertContains('src/Page.php', array_column($portable, 'file'));
+        self::assertStringNotContainsString(basename($this->tmpDir), (string) json_encode($portable, JSON_UNESCAPED_SLASHES));
     }
 
     public function test_schema_rejects_an_undocumented_field(): void
