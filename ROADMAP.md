@@ -99,6 +99,24 @@ that loop forever and call methods of a few classes. 125 nodes, 208 edges.
 - **`bugs` prints text by default, the other analysis commands print JSON.** A consumer has to know to
   pass `--format=json` for this one command.
 
+## Found In Real Use (2026-12-02)
+
+Seen while analyzing a FastAPI service (about 60 Python files, no `flow-engine.json`, `inferred_read_only`)
+to find the callers of a method before a bug fix. Two parser gaps made `flow_find`, `flow_impact` and
+`flow_risk` answer "Node not found" for the methods that mattered; the callers were found only by text search.
+
+- **Python methods with a multi-line signature are dropped.** Every method whose `def` spans more than one
+  line is missing from its class: `OrderService.send_order_data`,
+  `ReportBuilder.insert_report_data`, `DocumentValidator._save_log_result` and
+  `_save_log`, and two `__init__` with keyword defaults over several lines. The single-line methods of the
+  same classes are present. Parse the parameter list up to the closing parenthesis, not up to the end of the line.
+- **Python methods whose return annotation has nested brackets are dropped.**
+  `def upload_files(self, files: List[UploadFile], directory: str, order_id: str) -> List[Dict[str, int]]:`
+  is missing, while `def _check_required_documents(self, valid_types: Set[str]) -> List[str]:` in
+  another class is present. Balance the brackets of the annotation.
+- **A dropped method is indistinguishable from an absent one.** `flow_find` lists the class with the
+  remaining methods and no warning. Report, per file, `def` lines the parser could not turn into nodes.
+
 ## Longer-Term Public Work
 
 - More deterministic reports
