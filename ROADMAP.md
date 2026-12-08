@@ -99,6 +99,29 @@ that loop forever and call methods of a few classes. 125 nodes, 208 edges.
 - **`bugs` prints text by default, the other analysis commands print JSON.** A consumer has to know to
   pass `--format=json` for this one command.
 
+## Found In Real Use (2026-12-06)
+
+Seen in a Laravel 12 monorepo (DDD layers, ~22k PHPUnit tests) while sizing the blast radius of two changes
+before review.
+
+- **Method-injected dependencies are not resolved, so real callers disappear.** Laravel injects services
+  into `handle()` of queued jobs, listeners and commands, and into controller actions, by the parameter
+  type. `flow_impact` on `ItemPriceByCatalogBuilder::build` listed one upstream caller and missed
+  `SyncItemPriceToMarketplaceJob::handle(..., ItemPriceByCatalogBuilder $priceByCatalogBuilder)` →
+  `$priceByCatalogBuilder->build(...)`. `DeliverBillingNoticeUseCase::execute` reported `fanIn: 0`
+  although `DeliverBillingNoticeJob::handle(DeliverBillingNoticeUseCase $useCase)` is its only caller —
+  an orphan report would call it safe to remove. Resolve `$param->method()` through the declared type of
+  the method parameter (same rule already used for constructor-promoted properties), at least for
+  `handle`, `__invoke` and controller actions; if not resolved, mark the edge as unknown instead of
+  reporting `fanIn: 0`.
+- **Event → listener wiring is invisible, so ordering coupling between listeners is too.** Listeners
+  registered with `Event::listen(Event::class, Listener::class)` in a service provider have no upstream:
+  `CreateNagOnAttendanceNeedsHuman::handle` reported `fanIn: 0`. In the same change two listeners of one
+  event (`AttendanceNeedsHuman`) became order-dependent — the second reads the session the first creates —
+  and nothing in the graph showed they share a trigger. Model `Event::listen`/`$listen` registrations as
+  edges from the dispatch sites of the event (`dispatch(new X)`, `event(new X)`, `EventDispatcherInterface::dispatch`)
+  to each listener, keeping registration order, so `flow_impact` on a listener lists its siblings.
+
 ## Longer-Term Public Work
 
 - More deterministic reports
