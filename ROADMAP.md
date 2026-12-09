@@ -29,31 +29,22 @@ without sending source code to a remote service.
 ## Found In Real Use (2026-10-15)
 
 Issues hit while running `appmap --catalog` over 23 services (PHP, Python, TypeScript) and consuming
-the output from another tool.
+the output from another tool. All fixed:
 
-- **appmap ignores non-PHP code.** `IntegrationDetector` only scans `.php` and `.dart` files, so
-  Python and TypeScript services get nodes but zero integration edges, even with literal URLs in
-  `requests`/`httpx` or `fetch`/`axios` calls. Extend URL detection to the other parsed languages.
-- **appmap counts every URL literal as an HTTP call.** URLs in comments, docblocks, license headers
-  and static asset links (images, CDNs) become `http` edges; one legacy PHP service produced thousands
-  of edges to license and documentation hosts. Skip comments and tag asset URLs.
-- **`init` always writes a PHP config.** Outside Flutter, it emits `type: composer`,
-  `extensions: ["php"]` and `include: ["app"]` when that folder exists, so a Python or TypeScript
-  repository is analyzed with zero nodes. Detect the language from `requirements.txt`/`pyproject.toml`
-  and `package.json`/`tsconfig.json`, reusing the detection the inferred read-only mode already has.
-- **Static analysis loads the project's autoload.** `AstFlowRepository::analyze()` boots the project
-  context first, so the Composer context `require`s `vendor/autoload.php` (and `autoload: null` falls
-  back to that same file). Static analysis never needs it — only `inputs`/`run-guided` do. When the
-  project's Composer platform check needs a newer PHP than the engine runtime, the process exits and
-  the whole multi-service appmap is lost. Boot lazily (execution only) and isolate failures per
-  service in the three catalog loops (CLI, HTTP API, MCP).
-- **Empty services are silent.** A service analyzed with `nodeCount: 0` should produce a warning in
-  the appmap output.
-- **`fromNode` is `::unknown` for procedural code.** File nodes are created with `line: null`, so
-  `NodeLocator` skips them; it also ignores `endLine`, attributing code after a method to that method.
-- **Document the appmap output contract.** The CLI writes `{status, appmap}`; edges carry `fromNode`
-  (not `fromNodeId`), `fromFile`, `fromLine` and `metadata.path` (no `metadata.url`). No output schema
-  exists yet.
+- **Fixed: appmap ignored non-PHP code.** Python, TypeScript/JavaScript and Go services now get HTTP
+  edges (`353e8ed`).
+- **Fixed: appmap counted every URL literal as an HTTP call.** URLs in comments are skipped and static
+  assets are tagged with `metadata.kind`, out of the service edges (`9a38d77`).
+- **Fixed: `init` always wrote a PHP config.** Python, TypeScript and mixed repositories are detected
+  through `ProjectProfileDetector`, shared with the inferred read-only mode (`d033336`).
+- **Fixed: static analysis loaded the project's autoload.** The boot runs only for
+  `inputs`/`run-guided`, and a failing service is reported as `failed` while the others go on
+  (`20be1d2`).
+- **Fixed: empty services were silent.** The appmap warns on an empty or failed service (`458ec8d`).
+- **Fixed: `fromNode` was `::unknown` for procedural code.** It is resolved by the node's line range
+  and by the file node (`7788285`).
+- **Fixed: no appmap output contract.** `docs/appmap.md` and `appmap-output.schema.v*.json`, checked
+  by a contract test (`0b01ac6`).
 
 ## Found In mapp Integration (2026-10-20)
 
@@ -98,6 +89,25 @@ that loop forever and call methods of a few classes. 125 nodes, 208 edges.
   the result was `isClean: true`. Report "not evaluated" when no node maps to a layer.
 - **`bugs` prints text by default, the other analysis commands print JSON.** A consumer has to know to
   pass `--format=json` for this one command.
+
+## Found In Real Use (2026-11-30)
+
+Seen while running `impact`/`trace`/`change-risk` on a CodeIgniter 3 repository (`application/` plus a
+PSR-4 `src/`) to plan a bug fix in a library used by CLI controllers.
+
+- **CodeIgniter-loaded libraries have no caller.** `$this->load->library('mailer')` exposes the object
+  as `$this->mailer`; calls through it are not resolved. `trace --direction=upstream` on the library's
+  send method returned only a sibling method of the same class, missing two CLI controllers: one
+  calling `$this->mailer->send()` directly, another copying `$this->mailer` into `$this->channel` and
+  calling it from there. Map `load->library`/`load->model` names (lowercased file name → class) to
+  typed properties, and follow a property copied into another property.
+- **`init` picks one PHP root and ignores the Composer map.** `InitCommand::buildPhpConfig()` includes
+  `app`, else `src`, else `.`. It does not read `autoload.psr-4` from `composer.json`, nor recognize the
+  CodeIgniter `application/` folder. A repository with both `application/` and `src/` (mapped in
+  `psr-4`) gets `src` only. A hand-written config with the opposite gap (`application` without `src`)
+  leaves the domain classes without nodes, so `impact` cannot cross from the controllers into them.
+  Build `include` from the `psr-4`/`classmap` roots plus the framework folders that are detected, and
+  warn in `flow_map` when a `psr-4` root is outside `include`.
 
 ## Found In Real Use (2026-12-06)
 
