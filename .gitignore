@@ -14,7 +14,10 @@ node_modules
 .flow-engine-llm
 outputs/
 reports/
+/state/
+/workspace/
 *.bak
 .phpunit.result.cache
 composer.lock
 .env
+/docs/specs/

@@ -85,13 +85,13 @@ final class LanguageSupportCatalog
     {
         return [
             'simple' => [
-                'php' => new AstParser($nodeFactory),
+                'php' => new AstParser($nodeFactory, $projectRoot),
                 'py'  => new PythonParser($nodeFactory, $projectRoot),
                 'ts'  => new TypeScriptParser($nodeFactory, $projectRoot, 'typescript'),
                 'tsx' => new TypeScriptParser($nodeFactory, $projectRoot, 'typescript'),
                 'js'  => new TypeScriptParser($nodeFactory, $projectRoot, 'javascript'),
                 'jsx' => new TypeScriptParser($nodeFactory, $projectRoot, 'javascript'),
-                'go'  => new GoParser($nodeFactory),
+                'go'  => new GoParser($nodeFactory, $projectRoot),
                 'dart' => new DartParser($nodeFactory, $projectRoot),
             ],
             'compound' => [

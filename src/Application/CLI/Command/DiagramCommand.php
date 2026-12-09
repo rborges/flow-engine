@@ -4,8 +4,9 @@ namespace FlowEngine\Application\CLI\Command;
 
 use FlowEngine\AI\Export\FlowDiagramGenerator;
 use FlowEngine\Application\AppMap\ApplicationMapBuilder;
+use FlowEngine\Application\AppMap\GitRevisionReader;
 use FlowEngine\Application\AppMap\MermaidDiagramGenerator;
-use FlowEngine\Application\AppMap\ServiceInfo;
+use FlowEngine\Bootstrap\CatalogServiceBuilder;
 use FlowEngine\Bootstrap\Container;
 use FlowEngine\Bootstrap\InfraServices;
 use FlowEngine\Console\ConsoleIO;
@@ -126,27 +127,12 @@ final class DiagramCommand implements Command
             return;
         }
 
-        $services = [];
-        foreach ($entries as $entry) {
-            $root = realpath($entry['path']) ?: $entry['path'];
-            $name = $entry['name'] ?? basename(rtrim($root, DIRECTORY_SEPARATOR));
+        $services = (new CatalogServiceBuilder())->buildFromEntries(array_map(
+            static fn(array $entry): array => ['contractEndpoints' => $entry['contractEndpoints'] ?? []] + $entry,
+            $entries
+        ));
 
-            $container = new Container($root);
-            $container->analyzeProject()->execute();
-
-            $files = $this->scanFiles($container);
-
-            $services[] = new ServiceInfo(
-                name: $name,
-                root: $root,
-                flow: $container->getFlow(),
-                files: $files,
-                hostnames: $entry['hostnames'] ?? [],
-                contractEndpoints: $entry['contractEndpoints'] ?? [],
-            );
-        }
-
-        $appmap    = (new ApplicationMapBuilder())->build($services);
+        $appmap    = (new ApplicationMapBuilder(revisions: GitRevisionReader::disabled()))->build($services);
         $generator = new MermaidDiagramGenerator();
         $mermaid   = match ($type) {
             'sequence'    => $generator->sequenceDiagram($appmap),
@@ -200,13 +186,5 @@ final class DiagramCommand implements Command
     private function entriesFromCatalog(string $catalogPath): array
     {
         return (new InfraServices())->resolveCatalogServices()->enrichedEntries($catalogPath);
-    }
-
-    /**
-     * @return string[]
-     */
-    private function scanFiles(Container $container): array
-    {
-        return $container->projectFiles();
     }
 }
