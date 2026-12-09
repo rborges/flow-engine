@@ -306,4 +306,100 @@ final class PortableOutputTest extends TestCase
             $map['integrationEdges'][0]['metadata']['command']
         );
     }
+
+    public function test_a_script_target_loses_credentials_and_glued_absolute_paths(): void
+    {
+        $edge = static fn (int $line, string $target): array => [
+            'type' => 'script', 'fromService' => 'web', 'toService' => null, 'fromFile' => '/srv/web/a.php',
+            'fromLine' => $line, 'target' => $target, 'resolvedPath' => null, 'metadata' => [],
+        ];
+
+        $map = PortableOutput::appmap([
+            'services' => [['name' => 'web', 'root' => '/srv/web']],
+            'integrationEdges' => [
+                $edge(1, 'https://admin:S3cret@repo.example.com/boot.py'),
+                $edge(2, '--script=/home/someone/tools/x.py'),
+                $edge(3, '/opt/shared/report.py'),
+            ],
+            'inconsistencies' => [[
+                'type' => 'SCRIPT_NOT_FOUND', 'target' => '--script=/home/someone/tools/x.py', 'message' => 'not found',
+            ]],
+        ]);
+
+        self::assertSame(
+            ['https://repo.example.com/boot.py', '--script=<external-path>', '<external>/report.py'],
+            array_column($map['integrationEdges'], 'target')
+        );
+        self::assertSame('--script=<external-path>', $map['inconsistencies'][0]['target']);
+    }
+
+    public function test_paths_after_a_redirect_or_a_colon_are_masked(): void
+    {
+        $map = PortableOutput::appmap([
+            'services' => [['name' => 'web', 'root' => '/srv/web']],
+            'integrationEdges' => [[
+                'type' => 'script', 'fromService' => 'web', 'toService' => null, 'fromFile' => '/srv/web/a.php',
+                'fromLine' => 1, 'target' => 'job.py', 'resolvedPath' => null,
+                'metadata' => ['command' => 'PYTHONPATH=.:/home/someone/lib python3 job.py </home/someone/in '
+                    . '>/home/someone/log 2>//server/share/err'],
+            ]],
+        ]);
+
+        self::assertSame(
+            'PYTHONPATH=.:<external-path> python3 job.py <<external-path> ><external-path> 2><external-path>',
+            $map['integrationEdges'][0]['metadata']['command']
+        );
+    }
+
+    public function test_file_ids_of_sources_outside_the_root_are_masked_alike_in_map_and_nodes(): void
+    {
+        $outside = '/home/someone/shared/x.php';
+        $map = PortableOutput::appmap([
+            'services' => [[
+                'name' => 'web', 'root' => '/srv/web',
+                'endpoints' => [['method' => 'GET', 'path' => '/x', 'handler' => "file:{$outside}"]],
+            ]],
+            'integrationEdges' => [[
+                'type' => 'http', 'fromNode' => "file:{$outside}", 'toNode' => "file:{$outside}",
+                'fromFile' => $outside, 'target' => 'https://api.example.com/x', 'resolvedPath' => null, 'metadata' => [],
+            ]],
+            'inconsistencies' => [['type' => 'CONTRACT_MISSING', 'message' => 'x', 'fromNode' => "file:{$outside}"]],
+        ]);
+        $nodes = PortableOutput::nodes([[
+            'id' => "file:{$outside}", 'class' => $outside, 'file' => $outside, 'metadata' => ['relPath' => $outside],
+        ]], '/srv/web');
+
+        self::assertSame('file:<external>/x.php', $map['integrationEdges'][0]['fromNode']);
+        self::assertSame('file:<external>/x.php', $nodes[0]['id']);
+        self::assertSame('<external>/x.php', $nodes[0]['class']);
+        self::assertSame('<external>/x.php', $nodes[0]['metadata']['relPath']);
+        self::assertStringNotContainsString('someone', (string) json_encode([$map, $nodes]));
+    }
+
+    public function test_an_at_sign_in_the_query_does_not_replace_the_host(): void
+    {
+        self::assertSame(
+            'https://api.example.com',
+            PortableOutput::withoutSecrets('https://api.example.com?to=user@corp.example.com')
+        );
+    }
+
+    public function test_credentials_and_ports_are_told_apart_before_a_query(): void
+    {
+        self::assertSame('https://host/x', PortableOutput::withoutSecrets('https://user@corp.example.com:pa#ss@host/x'));
+        self::assertSame('http://localhost:8000', PortableOutput::withoutSecrets('http://localhost:8000?email=a@b.example.com'));
+    }
+
+    public function test_a_script_target_that_starts_with_a_variable_is_kept(): void
+    {
+        $targets = ['${APP_DIR}/jobs/run.py', '{$this->dir}/run.py', '$(pwd)/job.py', 'app/(jobs)/x.py', 'app/[id]/x.py'];
+        $edges = [];
+        foreach ($targets as $line => $target) {
+            $edges[] = ['type' => 'script', 'fromLine' => $line + 1, 'target' => $target, 'resolvedPath' => null, 'metadata' => []];
+        }
+
+        $map = PortableOutput::appmap(['services' => [], 'integrationEdges' => $edges]);
+
+        self::assertSame($targets, array_column($map['integrationEdges'], 'target'));
+    }
 }

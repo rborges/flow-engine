@@ -127,13 +127,15 @@ A comma ends a URL (lists of origins), and a host built by interpolation (`${APP
 - http `target` loses user, password, query and fragment, and `metadata.query` keeps only the names of
   `name=value` pairs (`token&page`); a segment with no `=` is dropped. A URL inside a script command is
   cleaned the same way;
-- service `name`, `id` and `domain`, node ids, routes and hostnames are never rewritten;
+- service `name`, `id` and `domain`, routes and hostnames are never rewritten. Node ids are not either, except the
+  `file:` id of a source included from outside the root, which becomes `file:<external>/<file name>`;
 - `services[].staleness` is left out, and `services[].warnings` are masked like any other text;
 - edges and inconsistencies are sorted again after the rewrite, so the order does not depend on where the
   services live.
 
 The path of a literal URL is kept, because endpoint matching needs it: a secret written in a path is not
-removed, and neither is a secret passed as a plain command argument (`--token abc`). Messages of contract
+removed, and neither is a secret passed as a plain command argument (`--token abc`): both are accepted risks,
+so review the repository before publishing its snapshot. Messages of contract
 inconsistencies are not masked, because they quote routes. In text, a path with spaces is only recognised
 whole when it starts with a Windows drive, and even then not when the space is in its last segment.
 A command that fails exits with a non-zero status and its output is not portable: discard it.

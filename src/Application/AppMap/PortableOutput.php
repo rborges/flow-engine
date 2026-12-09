@@ -54,6 +54,11 @@ final class PortableOutput
             if (isset($service['warnings'])) {
                 $service['warnings'] = self::texts($service['warnings'], $patterns);
             }
+            foreach ($service['endpoints'] ?? [] as $e => $endpoint) {
+                if (is_string($endpoint['handler'] ?? null)) {
+                    $service['endpoints'][$e]['handler'] = self::nodeId($endpoint['handler']);
+                }
+            }
             // Diferença para o cache desta máquina: só tem caminho absoluto e não descreve o código.
             unset($service['staleness']);
             $map['services'][$i] = $service;
@@ -64,6 +69,7 @@ final class PortableOutput
             $to = $rootsOf($edge['toService'] ?? null);
             $edge['fromFile'] = self::path($edge['fromFile'] ?? null, $from, $allRoots);
             $edge['resolvedPath'] = self::path($edge['resolvedPath'] ?? null, $to, $allRoots);
+            $edge = self::nodeReferences($edge);
 
             if (($edge['type'] ?? null) === 'http') {
                 $edge['target'] = self::withoutSecrets((string) ($edge['target'] ?? ''));
@@ -71,7 +77,7 @@ final class PortableOutput
                     $edge['metadata']['query'] = self::queryNames((string) $edge['metadata']['query']);
                 }
             } else {
-                $edge['target'] = self::path($edge['target'] ?? null, $to, $allRoots);
+                $edge['target'] = self::scriptTarget($edge['target'] ?? null, $to, $allRoots, $patterns);
                 $edge['metadata'] = self::texts($edge['metadata'] ?? [], $patterns);
             }
             $map['integrationEdges'][$i] = $edge;
@@ -83,13 +89,13 @@ final class PortableOutput
                 $item['resolvedPath'] = self::path($item['resolvedPath'], $rootsOf($item['toService'] ?? null), $allRoots);
             }
             if ($isScript && array_key_exists('target', $item)) {
-                $item['target'] = self::path($item['target'], $rootsOf($item['toService'] ?? null), $allRoots);
+                $item['target'] = self::scriptTarget($item['target'], $rootsOf($item['toService'] ?? null), $allRoots, $patterns);
             }
             // Mensagem de contrato cita rota (`/app/users`), que não é caminho de arquivo, nem com raiz `/app`.
             if (is_string($item['message'] ?? null)) {
                 $item['message'] = self::text($item['message'], $isScript ? $patterns : [], $isScript);
             }
-            $map['inconsistencies'][$i] = $item;
+            $map['inconsistencies'][$i] = self::nodeReferences($item);
         }
 
         foreach ($map['warnings'] ?? [] as $i => $warning) {
@@ -129,7 +135,18 @@ final class PortableOutput
                 if (($node['language'] ?? 'php') !== 'php') {
                     unset($metadata['params'], $metadata['returnType']);
                 }
-                $nodes[$i]['metadata'] = self::underRoot($metadata, $forms);
+                $metadata = self::underRoot($metadata, $forms);
+                if (isset($metadata['relPath'])) {
+                    $metadata['relPath'] = self::outside($metadata['relPath']);
+                }
+                $nodes[$i]['metadata'] = $metadata;
+            }
+            // Fonte incluída de fora da raiz (`../shared`) tem o caminho absoluto no id e na classe do nó de arquivo.
+            if (is_string($node['id'] ?? null)) {
+                $nodes[$i]['id'] = self::nodeId($node['id']);
+            }
+            if (isset($node['class'])) {
+                $nodes[$i]['class'] = self::outside($node['class']);
             }
         }
 
@@ -139,7 +156,8 @@ final class PortableOutput
     public static function withoutSecrets(string $url): string
     {
         // Credencial sai antes do corte: senha com `#` ou `?` esconderia o `@` do corte de query e fragmento.
-        $url = (string) preg_replace('#^([a-z][a-z0-9+.-]*://)[^/]*@#i', '$1', $url);
+        // `?` ou `#` antes do `@` só é senha quando há `:` antes deles; porta seguida de query não é senha.
+        $url = (string) preg_replace('~^([a-z][a-z0-9+.-]*://)(?:[^/?#]*:(?!\d{1,5}(?:[?#]|$))[^/]*@|[^/?#]*@)~i', '$1', $url);
 
         return (string) preg_replace('/[?#].*$/s', '', $url);
     }
@@ -225,6 +243,46 @@ final class PortableOutput
         }
 
         return self::isAbsolute($normalized) ? self::external($normalized) : $value;
+    }
+
+    /**
+     * The token the detector read as the script: it can be a URL or carry a path glued to a flag.
+     *
+     * @param string[] $ownerRoots
+     * @param string[] $allRoots
+     * @param string[] $patterns
+     */
+    private static function scriptTarget(mixed $value, array $ownerRoots, array $allRoots, array $patterns): mixed
+    {
+        $value = self::path($value, $ownerRoots, $allRoots);
+
+        return is_string($value) ? self::text($value, $patterns, true) : $value;
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     * @return array<string, mixed>
+     */
+    private static function nodeReferences(array $item): array
+    {
+        foreach (['fromNode', 'toNode'] as $key) {
+            if (is_string($item[$key] ?? null)) {
+                $item[$key] = self::nodeId($item[$key]);
+            }
+        }
+
+        return $item;
+    }
+
+    private static function nodeId(string $id): string
+    {
+        return str_starts_with($id, 'file:') ? 'file:' . self::outside(substr($id, 5)) : $id;
+    }
+
+    /** Never relative to another service: `appmap` and `nodes` must give the same id. */
+    private static function outside(mixed $value): mixed
+    {
+        return is_string($value) && self::isAbsolute(self::slashes($value)) ? self::external($value) : $value;
     }
 
     /**
@@ -373,11 +431,11 @@ final class PortableOutput
         $value = (string) preg_replace('#(?<![\w:/\\\\])\\\\\\\\[^\s\'"]+#', self::EXTERNAL_IN_TEXT, $value);
 
         // UNC escrito com `/`; o `//` de uma URL vem depois de `:`.
-        $value = (string) preg_replace('#(?<![\w.:/\\\\<>-])//[^\s\'"/]+/[^\s\'"]*#', self::EXTERNAL_IN_TEXT, $value);
+        $value = (string) preg_replace('#(?<![\w.:/\\\\-])//[^\s\'"/]+/[^\s\'"]*#', self::EXTERNAL_IN_TEXT, $value);
 
         // O caminho pode vir colado a uma opção curta (`-I/usr/include`).
         return (string) preg_replace(
-            '#(?:(?<![\w.:/\\\\<>-])|(?<=\s-[A-Za-z]))/(?=[^\s\'"/])[^\s\'"]*#',
+            '#(?:(?<![\w./\\\\})\]-])(?<!<external>)(?<!<external-path>)|(?<=\s-[A-Za-z]))/(?=[^\s\'"/])[^\s\'"]*#',
             self::EXTERNAL_IN_TEXT,
             $value
         );
