@@ -1,0 +1,7 @@
+{
+  "services": [
+    { "name": "django-svc", "path": "django-svc", "hostnames": ["django-svc"] },
+    { "name": "express-svc", "path": "express-svc", "hostnames": ["express-svc"] },
+    { "name": "caller", "path": "caller" }
+  ]
+}

@@ -49,7 +49,9 @@ final class BugDetector
                 continue;
             }
 
-            $severity = Bug::severityFromScore($bugScore);
+            $severity = in_array($finding['type'], Bug::OPT_IN_TYPES, true)
+                ? 'INFO'
+                : Bug::severityFromScore($bugScore);
 
             $bugs[] = new Bug(
                 nodeId:      $nodeId,

@@ -77,6 +77,13 @@ final class VisitorContext
     private array $propertyTypes = [];
 
     /**
+     * Propriedade → classe carregada pelo loader do CodeIgniter ($this->load->library/model).
+     *
+     * @var array<string, string>
+     */
+    private array $loadedPropertyClasses = [];
+
+    /**
      * Maps local variable name → resolved FQN within the current method.
      * Populated by MethodCallVisitor (or LocalAssignVisitor) when it sees $var = new Foo().
      * Reset on each method entry (setMethod).
@@ -274,6 +281,7 @@ final class VisitorContext
         $this->currentClassIsTrait = false;
         $this->classHttpBasePath = null;
         $this->propertyTypes = [];
+        $this->loadedPropertyClasses = [];
     }
 
     /**
@@ -443,6 +451,24 @@ final class VisitorContext
     public function getPropertyType(string $propName): ?string
     {
         return $this->propertyTypes[$propName] ?? null;
+    }
+
+    /**
+     * @internal
+     */
+    public function setLoadedPropertyClass(string $propName, string $class): void
+    {
+        $this->loadedPropertyClasses[$propName] = $class;
+    }
+
+    /**
+     * Classe carregada pelo loader do CodeIgniter para a propriedade, ou null.
+     *
+     * @internal
+     */
+    public function getLoadedPropertyClass(string $propName): ?string
+    {
+        return $this->loadedPropertyClasses[$propName] ?? null;
     }
 
     /**

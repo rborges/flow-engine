@@ -108,11 +108,30 @@ final class PredictViolationsTest extends TestCase
 
     public function test_clean_architecture_does_not_fail(): void
     {
-        $dto = $this->makeUseCase()->execute('any');
+        $allowed = new Edge(
+            'FlowEngine\\Application\\UseCase\\Foo::run',
+            'FlowEngine\\Domain\\Model\\Bar::get',
+            'get',
+            'method_call'
+        );
+
+        $dto = $this->makeUseCase([$allowed])->execute('any');
 
         $this->assertTrue($dto->isClean);
+        $this->assertSame('clean', $dto->status());
         $this->assertFalse($dto->shouldFail);
         $this->assertSame(0, $dto->totalCurrent);
+    }
+
+    public function test_unclassified_architecture_is_not_evaluated_and_does_not_fail(): void
+    {
+        $dto = $this->makeUseCase()->execute('any');
+
+        $this->assertFalse($dto->isClean);
+        $this->assertSame('not_evaluated', $dto->status());
+        $this->assertNotNull($dto->notEvaluatedReason);
+        $this->assertFalse($dto->shouldFail);
+        $this->assertSame('not_evaluated', $dto->toArray()['status']);
     }
 
     // -------------------------------------------------------------------------

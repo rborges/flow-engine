@@ -1,0 +1,10 @@
+{
+  "name": "flow-engine/codeigniter-project-fixture",
+  "description": "CodeIgniter 3 application with a PSR-4 src/ for Flow Engine tests",
+  "type": "project",
+  "autoload": {
+    "psr-4": {
+      "Acme\\": "src/"
+    }
+  }
+}

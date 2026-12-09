@@ -3,8 +3,10 @@
 namespace Tests\Infrastructure\Analyzer;
 
 use FlowEngine\Application\Policy\DefaultNodeVisibilityPolicy;
+use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
+use FlowEngine\Infrastructure\Analyzer\Visitors\CodeIgniterLoaderVisitor;
 use PHPUnit\Framework\TestCase;
 
 final class FlowBuilderTest extends TestCase
@@ -119,5 +121,38 @@ final class FlowBuilderTest extends TestCase
         $flow = $builder->build([$node], []);
 
         $this->assertCount(1, $flow->nodes());
+    }
+
+    public function test_codeigniter_loaded_call_becomes_method_call_when_class_is_in_the_project(): void
+    {
+        $builder = new FlowBuilder(new DefaultNodeVisibilityPolicy());
+
+        $flow = $builder->build(
+            [
+                new Node('Welcome', 'index', __FILE__, 10),
+                new Node('Mailer', 'send', __FILE__, 20),
+            ],
+            [
+                new Edge('Welcome::index', 'Mailer::send', 'send', CodeIgniterLoaderVisitor::PENDING_EDGE_TYPE),
+                // Caixa diferente da declaração: vale o nome declarado.
+                new Edge('Welcome::index', 'MAILER::queue', 'queue', CodeIgniterLoaderVisitor::PENDING_EDGE_TYPE),
+            ]
+        );
+
+        $edges = array_map(static fn(Edge $e): array => [$e->to(), $e->type()], $flow->edges());
+
+        $this->assertSame([['Mailer::send', 'method_call'], ['Mailer::queue', 'method_call']], $edges);
+    }
+
+    public function test_codeigniter_loaded_call_is_dropped_when_class_is_not_in_the_project(): void
+    {
+        $builder = new FlowBuilder(new DefaultNodeVisibilityPolicy());
+
+        $flow = $builder->build(
+            [new Node('Welcome', 'index', __FILE__, 10)],
+            [new Edge('Welcome::index', 'Email::send', 'send', CodeIgniterLoaderVisitor::PENDING_EDGE_TYPE)]
+        );
+
+        $this->assertSame([], $flow->edges());
     }
 }

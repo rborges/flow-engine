@@ -73,6 +73,11 @@ final class ArchitectureGateCommand implements Command
                 $this->io->json($dto->toArray());
             }
 
+            // Sem camadas não há o que reprovar; o aviso evita que o 0 pareça aprovação.
+            if ($dto->notEvaluatedReason !== null) {
+                fwrite(STDERR, "[WARN] Architecture not evaluated: {$dto->notEvaluatedReason}\n");
+            }
+
             if ($dto->shouldFail) {
                 exit(1);
             }
@@ -84,7 +89,11 @@ final class ArchitectureGateCommand implements Command
 
     private function formatMarkdown(PredictViolationsDTO $dto): string
     {
-        $status = $dto->shouldFail ? '❌ GATE FAILED' : '✅ GATE PASSED';
+        $status = match (true) {
+            $dto->shouldFail                  => '❌ GATE FAILED',
+            $dto->notEvaluatedReason !== null => '⚠️ GATE NOT EVALUATED',
+            default                           => '✅ GATE PASSED',
+        };
         $md     = "# Architecture Gate — {$status}\n\n";
 
         $md .= "| Metric | Value |\n|---|---|\n";
@@ -98,6 +107,11 @@ final class ArchitectureGateCommand implements Command
         }
 
         $md .= "\n";
+
+        if ($dto->notEvaluatedReason !== null) {
+            $md .= "Architecture not evaluated: {$dto->notEvaluatedReason}\n\n";
+            return $md;
+        }
 
         if ($dto->isClean) {
             $md .= "No architecture violations detected.\n\n";

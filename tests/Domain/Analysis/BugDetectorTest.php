@@ -158,7 +158,7 @@ final class BugDetectorTest extends TestCase
         // 0.9*20=18 → LOW, 0.5*20=10 → LOW, 0.9*20=18 → LOW
         $findings = [
             $this->rawFinding('A::a', 'exception_swallowing', 0.9),
-            $this->rawFinding('B::b', 'missing_return_type', 0.5),
+            $this->rawFinding('B::b', 'resource_leak', 0.5),
             $this->rawFinding('C::c', 'exception_swallowing', 0.9),
         ];
 
@@ -167,7 +167,7 @@ final class BugDetectorTest extends TestCase
 
         $this->assertSame(3, $stats['totalBugs']);
         $this->assertSame(2, $stats['byType']['exception_swallowing']);
-        $this->assertSame(1, $stats['byType']['missing_return_type']);
+        $this->assertSame(1, $stats['byType']['resource_leak']);
         $this->assertArrayHasKey('bySeverity', $stats);
     }
 
@@ -201,6 +201,23 @@ final class BugDetectorTest extends TestCase
         $this->assertSame(1, $stats['totalBugs'], 'Only exception_swallowing counts as bug');
         $this->assertSame(2, $stats['bySeverity']['INFO']);
         $this->assertSame(2, $stats['byType']['graceful_degradation']);
+    }
+
+    public function test_missing_return_types_get_info_severity_keep_score_and_do_not_count(): void
+    {
+        $flow     = $this->makeFlow();
+        $detector = new BugDetector($flow, new MetricsAnalyzer($flow));
+
+        $bugs  = $detector->detectBugs([
+            $this->rawFinding('A::a', Bug::TYPE_MISSING_RETURN_TYPE, 0.5),
+            $this->rawFinding('python:m::b', Bug::TYPE_PYTHON_MISSING_RETURN_TYPE, 0.4),
+        ]);
+        $stats = $detector->stats($bugs);
+
+        $this->assertSame(['INFO', 'INFO'], array_map(fn(Bug $b) => $b->severity, $bugs));
+        $this->assertSame([10, 8], array_map(fn(Bug $b) => $b->bugScore, $bugs));
+        $this->assertSame(0, $stats['totalBugs']);
+        $this->assertSame(2, $stats['bySeverity']['INFO']);
     }
 
     public function test_bugs_are_sorted_descending_by_score(): void

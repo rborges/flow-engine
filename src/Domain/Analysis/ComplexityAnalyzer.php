@@ -3,6 +3,7 @@
 namespace FlowEngine\Domain\Analysis;
 
 use FlowEngine\Domain\Contracts\Flow;
+use FlowEngine\Domain\Flow\Node as FlowNode;
 use PhpParser\Node;
 use PhpParser\NodeFinder;
 use PhpParser\ParserFactory;
@@ -66,6 +67,20 @@ final class ComplexityAnalyzer
         }
 
         return 1;
+    }
+
+    /**
+     * Complexidade de um nó do grafo; fora do PHP, o parser da linguagem grava o valor em metadata.
+     */
+    public function complexityOf(FlowNode $node): int
+    {
+        if ($node->language() !== 'php') {
+            $complexity = $node->metadata()['complexity'] ?? 1;
+
+            return is_int($complexity) ? $complexity : 1;
+        }
+
+        return $this->calculateMethodComplexity($node->file(), $node->class(), $node->method());
     }
 
     /**
@@ -147,11 +162,7 @@ final class ComplexityAnalyzer
         $results = [];
 
         foreach ($this->flow->nodes() as $node) {
-            $complexity = $this->calculateMethodComplexity(
-                $node->file(),
-                $node->class(),
-                $node->method()
-            );
+            $complexity = $this->complexityOf($node);
 
             $results[$node->id()] = [
                 'complexity' => $complexity,

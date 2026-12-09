@@ -55,6 +55,37 @@ php bin/engine.php orphans <project> --audit
 
 Audit mode adds classification and evidence so candidates can be reviewed safely.
 
+A route or method called only by another system has no incoming edge in this project's graph. Declare
+such callers and the matching candidates move from `orphans` to `suppressedOrphans`, each with
+`suppressedBy: [{source, caller, target}]` (`callerNode` too when it comes from an appmap):
+
+- `entrypoints.externalCallers` in `flow-engine.json` (source `config`): `"METHOD /path"`, `"/path"` or a
+  node id, or `{"target": "...", "caller": "erp"}`. Routes resolve to their handler the same way the
+  appmap resolves `toNode` (see [appmap](appmap.md)).
+- `--appmap=<appmap.json>` (CLI) or `?appmap=<file>` (`GET /api/v1/orphans`), source `appmap`: every
+  `integrationEdges[].toNode` whose `toService` is this project (the service whose `root` is this
+  project, else the one named after its folder). Asset edges and commented `.env` lines are ignored.
+  An appmap with no such service is rejected (CLI error, HTTP 400) instead of suppressing nothing.
+
+```json
+{
+  "version": "1.0",
+  "context": { "type": "composer" },
+  "scan": { "include": ["app"] },
+  "entrypoints": {
+    "externalCallers": ["POST /webhooks/pix", { "target": "App\Jobs\SyncLedger::run", "caller": "erp" }]
+  }
+}
+```
+
+A target that matches no node is listed in `unresolvedExternalCallers` instead of being ignored.
+`totalOrphans`, `highConfidenceOrphans` and `percentageOrphans` count only what is left in `orphans`;
+suppressed entries have `safeToRemove: false`. Only `orphans` is filtered, not `suspiciousLeaves`.
+
+`entrypointsDetected` counts the actionable entrypoints (`flow_map` uses the same rule). When it is `0`
+in a project with nodes and neither `entrypoints.patterns` nor a resolved external caller is declared,
+`warnings` says the result is unreliable: with no known root, most of the code base shows up as orphan.
+
 Benefits:
 
 - Find code with no detected incoming path.

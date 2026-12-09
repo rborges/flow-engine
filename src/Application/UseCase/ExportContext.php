@@ -120,9 +120,10 @@ final class ExportContext
                     fn($v) => isset($subgraphIds[$v['from'] ?? '']) || isset($subgraphIds[$v['to'] ?? ''])
                 ));
                 $reports['architecture'] = new ArchitectureReportDTO(
-                    isClean: empty($vl), totalViolations: count($vl),
+                    isClean: empty($vl) && $r->notEvaluatedReason === null, totalViolations: count($vl),
                     bySeverity: $r->bySeverity, byType: $r->byType,
-                    layerDistribution: $r->layerDistribution, violations: $vl
+                    layerDistribution: $r->layerDistribution, violations: $vl,
+                    notEvaluatedReason: $r->notEvaluatedReason
                 );
             }
             $sections[] = 'architecture';
@@ -138,7 +139,10 @@ final class ExportContext
                 $reports['orphans'] = new OrphanReportDTO(
                     totalOrphans: count($or), highConfidenceOrphans: $hc,
                     suspiciousLeafNodes: count($sl), percentageOrphans: $r->percentageOrphans,
-                    orphans: $or, suspiciousLeaves: $sl
+                    orphans: $or, suspiciousLeaves: $sl,
+                    suppressedOrphans: array_values(array_filter($r->suppressedOrphans, fn($o) => isset($subgraphIds[$o['nodeId'] ?? '']))),
+                    unresolvedExternalCallers: $r->unresolvedExternalCallers,
+                    entrypointsDetected: $r->entrypointsDetected, warnings: $r->warnings
                 );
             }
             $sections[] = 'orphans';
