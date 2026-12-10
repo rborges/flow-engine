@@ -40,6 +40,22 @@ final readonly class ChangeRiskDTO
             'metrics' => $this->metrics,
         ];
 
+        // Two scales share the word "risk": `level` is the weighted change-risk score, while
+        // metrics.riskLevel only looks at fan-in/fan-out thresholds. Name the second one and say
+        // so when they disagree, instead of leaving LOW next to HIGH unexplained.
+        $couplingLevel = $this->metrics['riskLevel'] ?? null;
+        if (is_string($couplingLevel)) {
+            $payload['couplingLevel'] = $couplingLevel;
+            if ($couplingLevel !== $this->level) {
+                $payload['levelNote'] = sprintf(
+                    'level (%s) is the weighted change-risk score; couplingLevel (%s, same as metrics.riskLevel) '
+                    . 'comes from fan-in/fan-out thresholds alone.',
+                    $this->level,
+                    $couplingLevel
+                );
+            }
+        }
+
         if ($this->metadata !== []) {
             $payload['metadata'] = $this->metadata;
         }
