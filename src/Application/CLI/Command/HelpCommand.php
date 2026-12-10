@@ -619,6 +619,8 @@ Arguments:
 
 Options:
   --catalog=<path>     Load services from flow-services.json catalog
+  --portable           Paths relative to each service root; HTTP targets without credentials,
+                       query values and fragment. Accepts a single project path
 
 Example:
   php bin/engine.php appmap ./api ./frontend ./worker
@@ -951,12 +953,15 @@ Example:
 HELP,
 
             'nodes' => <<<'HELP'
-flow nodes <project_path>
+flow nodes <project_path> [--portable]
 
 List all analyzed nodes.
 
 Arguments:
   <project_path>    Path to the project
+
+Options:
+  --portable        File paths relative to the project root, without snippets
 
 Returns JSON array with all node IDs.
 
