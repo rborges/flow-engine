@@ -20,7 +20,7 @@ final class CallResolution
 {
     /** Tipos de aresta que representam uma chamada. */
     private const CALL_EDGE_TYPES = [
-        'method_call', 'static_call', 'function_call', 'via_callable',
+        'method_call', 'static_call', 'function_call', 'via_callable', 'event_listener',
         'ts_call', 'go_call', 'py_call', 'py_method_call',
         'import_call', 'py_import_call',
     ];

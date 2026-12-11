@@ -4,6 +4,7 @@ namespace FlowEngine\Application\CLI\Command;
 
 use FlowEngine\Bootstrap\ProjectProfileDetector;
 use FlowEngine\Domain\Contracts\BundledLibraryScanner;
+use FlowEngine\Domain\Project\ComposerAutoloadRoots;
 
 final class InitCommand implements Command
 {
@@ -16,10 +17,15 @@ final class InitCommand implements Command
     // Saída de build, assets públicos e dados: arquivos .js/.py ali não são código do projeto.
     private const NON_SOURCE_DIRS = ['public', 'storage', 'bootstrap', 'database', 'docs'];
 
+    // Pastas de framework que carregam código mesmo sem constar no autoload do composer.json
+    // (rotas, config, `application/` do CodeIgniter).
+    private const PHP_FRAMEWORK_DIRS = ['app', 'application', 'routes', 'config'];
+
     public function __construct(
         private \FlowEngine\Console\ConsoleIO $io,
         private BundledLibraryScanner $libraryScanner,
-        private ProjectProfileDetector $profileDetector = new ProjectProfileDetector()
+        private ProjectProfileDetector $profileDetector = new ProjectProfileDetector(),
+        private ComposerAutoloadRoots $autoloadRoots = new ComposerAutoloadRoots()
     ) {
     }
 
@@ -85,12 +91,7 @@ final class InitCommand implements Command
      */
     private function buildPhpConfig(string $projectPath, array $detected): array
     {
-        $include = ['src'];
-        if (is_dir($projectPath . DIRECTORY_SEPARATOR . 'app')) {
-            $include = ['app'];
-        } elseif (!is_dir($projectPath . DIRECTORY_SEPARATOR . 'src')) {
-            $include = ['.'];
-        }
+        $include = $this->phpIncludeRoots($projectPath);
 
         $exclude = array_values(array_unique(array_merge(
             ['vendor', 'tests'],
@@ -110,6 +111,60 @@ final class InitCommand implements Command
                 'extensions' => ['php'],
             ],
         ];
+    }
+
+    /**
+     * Raízes do `composer.json` (`autoload.psr-4` e `classmap`) mais as pastas de framework que
+     * têm PHP. Sem nenhuma das duas, `src` se existir, senão a raiz do projeto.
+     *
+     * @return string[]
+     */
+    private function phpIncludeRoots(string $projectPath): array
+    {
+        $roots = $this->autoloadRoots->roots($projectPath);
+
+        foreach (self::PHP_FRAMEWORK_DIRS as $dir) {
+            if (is_dir($projectPath . DIRECTORY_SEPARATOR . $dir)
+                && in_array('php', $this->profileDetector->detectExtensions($projectPath, [$dir], ['vendor', 'node_modules']), true)
+            ) {
+                $roots[] = $dir;
+            }
+        }
+
+        $roots = $this->withoutNestedRoots($roots);
+
+        if ($roots === []) {
+            return is_dir($projectPath . DIRECTORY_SEPARATOR . 'src') ? ['src'] : ['.'];
+        }
+
+        return $roots;
+    }
+
+    /**
+     * Sem repetição e sem pasta que já está dentro de outra da lista (`.` engloba tudo).
+     *
+     * @param string[] $roots
+     * @return string[]
+     */
+    private function withoutNestedRoots(array $roots): array
+    {
+        $roots = array_values(array_unique($roots));
+        if (in_array('.', $roots, true)) {
+            return ['.'];
+        }
+
+        return array_values(array_filter(
+            $roots,
+            static function (string $root) use ($roots): bool {
+                foreach ($roots as $other) {
+                    if ($other !== $root && str_starts_with($root, $other . '/')) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+        ));
     }
 
     /**

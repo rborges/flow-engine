@@ -18,6 +18,15 @@ confidence (`resolved` for `expected-callers.json`, `inferred` for `expected-inf
 divided by the number of expected ones (2 decimals). An `inferred` edge never satisfies
 `expected-callers.json`, and the `unresolvedCalls` count for nothing. A forbidden edge counts at any confidence.
 
+### Inferred callers
+
+`expected-inferred-callers.json` is the only mechanism for callers the engine can only infer from a
+convention: CodeIgniter `load->library`, union types, and Laravel event dispatch reaching its listener.
+Its pairs count in the same `expected`, `found` and `recall` as `expected-callers.json`, and only an
+edge with `confidence` `inferred` satisfies them. `composer recall` also prints the `inferred
+(found/expected)` column, which counts just the pairs of this file; it is informational and has no
+baseline of its own.
+
 ## Ratchet
 
 `tests/fixtures/recall/baseline.json` stores, per fixture, the minimum `recall` and the maximum number
@@ -29,7 +38,7 @@ good direction:
 - A forbidden edge removed: lower `forbidden`.
 - Never lower `recall` or raise `forbidden` to make a test pass; fix the regression.
 
-Low numbers today are expected (framework events and TypeScript `this.method()` are not resolved yet). The
+Low numbers today are expected (TypeScript `this.method()` is not resolved yet). The
 `typescript-plain` baseline allows one forbidden edge, a known defect: the TypeScript parser attributes
 every imported function call of a file to the first node of that file (`TypeScriptParser`, post-pass
 emitting `import_call` edges).
@@ -37,7 +46,7 @@ emitting `import_call` edges).
 ## Commands
 
 ```bash
-composer recall                              # table: fixture, expected, found, recall, baseline, forbidden, status
+composer recall                              # table: fixture, expected, found, recall, baseline, inferred (found/expected), forbidden, status
 vendor/bin/phpunit tests/Recall              # the ratchet; also part of composer test
 ```
 

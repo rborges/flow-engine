@@ -9,6 +9,11 @@ use FlowEngine\Domain\Flow\Edge;
  * Measures how many hand-written caller expectations the engine finds as
  * `resolved` edges, and which forbidden edges it invents.
  *
+ * Callers the engine can only infer from a convention (CodeIgniter `load->library`, an event
+ * dispatch reaching its listener) go in the optional `expected-inferred-callers.json`: they count
+ * toward `recall` like any other expectation, but only an `inferred` edge satisfies them. The
+ * `inferredExpected`/`inferredFound` counts report that subset separately (informational).
+ *
  * Fixtures live in tests/fixtures/recall/<name>/ (see docs/maintainers/recall-benchmark.md).
  */
 final class CallerRecallBenchmark
@@ -42,7 +47,7 @@ final class CallerRecallBenchmark
     }
 
     /**
-     * @return array{expected: int, found: int, recall: float, missing: string[], forbidden: string[], nodeCount: int, targetCount: int, unknownIds: string[]}
+     * @return array{expected: int, found: int, recall: float, missing: string[], forbidden: string[], nodeCount: int, targetCount: int, unknownIds: string[], inferredExpected: int, inferredFound: int}
      */
     public static function measure(string $fixture): array
     {
@@ -111,12 +116,16 @@ final class CallerRecallBenchmark
             }
         }
 
+        $inferredExpected = 0;
+        $inferredFound = 0;
         foreach ($expectedInferredCallers as $target => $callers) {
             foreach ($callers as $caller) {
                 $expected++;
+                $inferredExpected++;
                 $key = $caller . ' -> ' . $target;
                 if (isset($inferred[$key])) {
                     $found++;
+                    $inferredFound++;
                 } else {
                     $missing[] = $key . ' (inferred)';
                 }
@@ -140,6 +149,8 @@ final class CallerRecallBenchmark
             'nodeCount' => $nodeCount,
             'targetCount' => count($expectedCallers) + count($expectedInferredCallers),
             'unknownIds' => $unknownIds,
+            'inferredExpected' => $inferredExpected,
+            'inferredFound' => $inferredFound,
         ];
     }
 

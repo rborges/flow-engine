@@ -3,8 +3,5 @@
     "App\\Jobs\\ProcessReport::handle",
     "App\\Http\\Controllers\\ReportController::show",
     "App\\Jobs\\SendInvoice::handle"
-  ],
-  "App\\Listeners\\SendReceipt::handle": [
-    "App\\Services\\OrderService::pay"
   ]
 }

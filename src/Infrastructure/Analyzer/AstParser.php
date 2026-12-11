@@ -6,6 +6,7 @@ use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;
 use FlowEngine\Infrastructure\Analyzer\Visitors\ClassVisitor;
+use FlowEngine\Infrastructure\Analyzer\Visitors\EventFlowVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\CallableCallbackVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\CodeIgniterLoaderVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\FreeFunctionVisitor;
@@ -55,10 +56,14 @@ final class AstParser implements FileParser
     /** @var NodeVisitor[] */
     private array $visitors = [];
 
+    private readonly EventFlowVisitor $eventVisitor;
+
     public function __construct(
         private readonly NodeFactory $nodeFactory,
         private readonly ?string $projectRoot = null
     ) {
+        $this->eventVisitor = new EventFlowVisitor();
+
         // Registrar visitors padrão
         // ORDEM IMPORTANTE: Structural primeiro, depois call detection
         $this->visitors = [
@@ -97,6 +102,9 @@ final class AstParser implements FileParser
 
             // 7. Top-level identifier collection (functions, consts — emits SymbolDTOs)
             new TopLevelIdentifierVisitor(),
+
+            // 8. Event registrations and dispatch sites (joined into edges after all files are parsed)
+            $this->eventVisitor,
         ];
     }
 
@@ -168,12 +176,19 @@ final class AstParser implements FileParser
         $traverser->traverse($ast);
 
         // Retornar resultados coletados
-        return [
+        $result = [
             'nodes'   => $context->getNodes(),
             'edges'   => $context->getEdges(),
             'symbols' => $context->getSymbols(),
             'unresolved' => $context->getUnresolvedCalls(),
         ];
+
+        $events = $this->eventVisitor->collect($context);
+        if ($events !== []) {
+            $result['events'] = $events;
+        }
+
+        return $result;
     }
 
     /**

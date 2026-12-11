@@ -165,6 +165,10 @@ final class PerFileCacheTest extends TestCase
             ['/file.php' => array_replace($validEntry, ['nodes' => [['class' => 'OnlyClass']]])],
             ['/file.php' => array_replace($validEntry, ['edges' => [['from' => 'A']]])],
             ['/file.php' => array_replace($validEntry, ['symbols' => [['id' => 'symbol']]])],
+            ['/file.php' => array_replace($validEntry, ['events' => 'broken'])],
+            ['/file.php' => array_replace($validEntry, ['events' => ['unknown' => []]])],
+            ['/file.php' => array_replace($validEntry, ['events' => ['dispatches' => [['from' => 'A::b']]]])],
+            ['/file.php' => array_replace($validEntry, ['events' => ['registrations' => [['event' => 'E', 'listener' => 'L', 'kind' => 'listen']]]])],
         ];
 
         foreach ($invalidMaps as $invalidMap) {
@@ -175,5 +179,18 @@ final class PerFileCacheTest extends TestCase
         }
 
         self::assertStringContainsString('invalid structure', implode("\n", $this->cache->warnings()));
+    }
+
+    public function test_valid_event_facts_survive_the_roundtrip(): void
+    {
+        $events = [
+            'registrations' => [['event' => 'E', 'listener' => 'L', 'method' => null, 'kind' => 'listen', 'seq' => 0]],
+            'handlers' => [['event' => 'E', 'listener' => 'L', 'method' => 'handle', 'seq' => 1]],
+            'dispatches' => [['from' => 'S::run', 'event' => 'E', 'line' => 4]],
+        ];
+        $this->cache->save(['/file.php' => ['fp' => 'x', 'nodes' => [], 'edges' => [], 'events' => $events]]);
+
+        self::assertSame($events, $this->cache->load()['/file.php']['events']);
+        self::assertSame([], $this->cache->warnings());
     }
 }

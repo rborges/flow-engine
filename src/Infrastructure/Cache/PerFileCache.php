@@ -117,6 +117,7 @@ final class PerFileCache
                 || !is_array($entry['edges'] ?? null)
                 || (isset($entry['symbols']) && !is_array($entry['symbols']))
                 || (isset($entry['unresolved']) && !is_array($entry['unresolved']))
+                || (isset($entry['events']) && !$this->isValidEvents($entry['events']))
             ) {
                 return false;
             }
@@ -144,6 +145,41 @@ final class PerFileCache
                     !$this->hasStringFields($symbol, ['id', 'name', 'kind', 'file'])
                     || !is_int($symbol['line'] ?? null)
                     || (isset($symbol['sourceModule']) && !is_string($symbol['sourceModule']))
+                ) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * `events` is the registration/handler/dispatch data joined across files after parsing;
+     * a malformed entry would silently drop event edges, so it invalidates the cache instead.
+     */
+    private function isValidEvents(mixed $events): bool
+    {
+        if (!is_array($events)) {
+            return false;
+        }
+
+        $required = [
+            'registrations' => ['event', 'listener', 'kind'],
+            'handlers' => ['event', 'listener', 'method'],
+            'dispatches' => ['from', 'event'],
+        ];
+
+        foreach ($events as $group => $items) {
+            if (!isset($required[$group]) || !is_array($items)) {
+                return false;
+            }
+            foreach ($items as $item) {
+                if (
+                    !$this->hasStringFields($item, $required[$group])
+                    || (isset($item['method']) && !is_string($item['method']))
+                    || ($group !== 'dispatches' && !is_int($item['seq'] ?? null))
+                    || ($group === 'dispatches' && !is_int($item['line'] ?? null))
                 ) {
                     return false;
                 }

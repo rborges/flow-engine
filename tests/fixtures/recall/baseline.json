@@ -4,7 +4,7 @@
         "forbidden": 0
     },
     "php-laravel": {
-        "recall": 0.75,
+        "recall": 1.0,
         "forbidden": 0
     },
     "php-plain": {

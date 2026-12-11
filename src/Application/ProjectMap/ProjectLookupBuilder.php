@@ -1073,7 +1073,7 @@ final class ProjectLookupBuilder
     {
         return in_array(
             $edge->type(),
-            ['method_call', 'static_call', 'instantiation', 'direct_instantiation', 'http_call', 'wp_hook', 'import_call', 'via_callable'],
+            ['method_call', 'static_call', 'instantiation', 'direct_instantiation', 'http_call', 'wp_hook', 'import_call', 'via_callable', 'event_listener'],
             true
         );
     }
