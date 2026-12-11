@@ -200,6 +200,188 @@ class Builder {
         $this->assertContains('App\Builder::step2', $edgeIds);
     }
 
+    public function test_detects_method_reference_passed_as_callable_array(): void
+    {
+        $file = $this->createTempFile('<?php
+namespace App;
+class Mapper {
+    public function map(array $items): array {
+        return array_map([$this, "normalize"], $items);
+    }
+    private function normalize(string $item): string {
+        return trim($item);
+    }
+}
+');
+
+        $result = $this->parser->parse($file);
+
+        $edgeTargets = array_map(fn($e) => $e->to(), $result['edges']);
+        $this->assertContains('App\Mapper::normalize', $edgeTargets);
+
+        $callbackEdge = array_values(array_filter(
+            $result['edges'],
+            fn($edge) => $edge->to() === 'App\Mapper::normalize'
+        ))[0];
+
+        $this->assertEquals('App\Mapper::map', $callbackEdge->from());
+        $this->assertEquals('via_callable', $callbackEdge->type());
+    }
+
+    public function test_detects_closure_from_callable_method_reference(): void
+    {
+        $file = $this->createTempFile('<?php
+namespace App;
+class Mapper {
+    public function callback(): \Closure {
+        return \Closure::fromCallable([$this, "normalize"]);
+    }
+    private function normalize(string $item): string {
+        return trim($item);
+    }
+}
+');
+
+        $result = $this->parser->parse($file);
+
+        $callbackEdge = array_values(array_filter(
+            $result['edges'],
+            fn($edge) => $edge->to() === 'App\Mapper::normalize'
+        ))[0] ?? null;
+
+        $this->assertNotNull($callbackEdge);
+        $this->assertEquals('App\Mapper::callback', $callbackEdge->from());
+        $this->assertEquals('via_callable', $callbackEdge->type());
+    }
+
+    public function test_detects_callable_array_with_inferable_variable_class(): void
+    {
+        $file = $this->createTempFile('<?php
+namespace App;
+class Controller {
+    public function handle(array $items): array {
+        $mapper = new Mapper();
+        return array_map([$mapper, "normalize"], $items);
+    }
+}
+class Mapper {
+    public function normalize(string $item): string {
+        return trim($item);
+    }
+}
+');
+
+        $result = $this->parser->parse($file);
+
+        $callbackEdge = array_values(array_filter(
+            $result['edges'],
+            fn($edge) => $edge->to() === 'App\Mapper::normalize'
+        ))[0] ?? null;
+
+        $this->assertNotNull($callbackEdge);
+        $this->assertEquals('App\Controller::handle', $callbackEdge->from());
+        $this->assertEquals('via_callable', $callbackEdge->type());
+    }
+
+    /**
+     * @return array<int, array{from: string, to: string, type: string}>
+     */
+    private function callableEdges(string $code): array
+    {
+        $result = $this->parser->parse($this->createTempFile($code));
+
+        return array_values(array_map(
+            fn($e) => ['from' => $e->from(), 'to' => $e->to(), 'type' => $e->type()],
+            array_filter($result['edges'], fn($e) => $e->type() === 'via_callable')
+        ));
+    }
+
+    public function test_callable_callback_in_free_function_generates_edge(): void
+    {
+        $edges = $this->callableEdges('<?php
+namespace App;
+class A { public static function inner($x) { return $x; } }
+function free($xs) { return array_map([A::class, "inner"], $xs); }
+');
+
+        $this->assertCount(1, $edges);
+        $this->assertSame('App\A::inner', $edges[0]['to']);
+        $this->assertStringStartsWith('func:', $edges[0]['from']);
+    }
+
+    public function test_callable_callback_at_file_top_level_generates_edge(): void
+    {
+        $edges = $this->callableEdges('<?php
+namespace App;
+spl_autoload_register([Loader::class, "load"]);
+');
+
+        $this->assertCount(1, $edges);
+        $this->assertSame('App\Loader::load', $edges[0]['to']);
+        $this->assertStringStartsWith('file:', $edges[0]['from']);
+    }
+
+    public function test_callable_string_class_is_fully_qualified_and_ignores_namespace(): void
+    {
+        $edges = $this->callableEdges('<?php
+namespace App;
+class Runner {
+    public function go() {
+        call_user_func("Helper::run");
+        call_user_func(["Helper", "other"]);
+        call_user_func(["\\\\Lib\\\\Tool", "x"]);
+    }
+}
+');
+
+        $targets = array_column($edges, 'to');
+        $this->assertContains('Helper::run', $targets);
+        $this->assertContains('Helper::other', $targets);
+        $this->assertContains('Lib\Tool::x', $targets);
+        $this->assertNotContains('App\Helper::run', $targets);
+        $this->assertNotContains('App\Helper::other', $targets);
+    }
+
+    public function test_callable_callback_is_last_argument_for_u_variants(): void
+    {
+        $edges = $this->callableEdges('<?php
+namespace App;
+class Cmp {
+    public function go($a, $b, $c) {
+        array_udiff($a, $b, $c, [$this, "cmp"]);
+        array_diff_ukey($a, $b, [$this, "keyCmp"]);
+    }
+}
+');
+
+        $targets = array_column($edges, 'to');
+        $this->assertContains('App\Cmp::cmp', $targets);
+        $this->assertContains('App\Cmp::keyCmp', $targets);
+    }
+
+    public function test_callable_method_name_with_scope_operator_never_produces_double_colon_id(): void
+    {
+        $edges = $this->callableEdges('<?php
+namespace App;
+class Base { }
+class Child extends Base {
+    public function go($xs) {
+        array_map([$this, "parent::inner"], $xs);
+    }
+}
+class Orphan {
+    public function go($xs) {
+        array_map([$this, "parent::inner"], $xs);
+    }
+}
+');
+
+        foreach ($edges as $edge) {
+            $this->assertSame(1, substr_count($edge['to'], '::'), $edge['to']);
+        }
+        $this->assertSame(['App\Base::inner'], array_column($edges, 'to'));
+    }
+
     public function test_handles_file_without_method_calls(): void
     {
         $file = $this->createTempFile('<?php

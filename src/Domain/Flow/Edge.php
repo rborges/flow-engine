@@ -17,6 +17,7 @@ namespace FlowEngine\Domain\Flow;
  * - direct_instantiation: Instanciação direta (new Class())
  * - inherits / trait_usage / interface_implementation: relações estruturais
  * - http_call, model_relationship: relações de framework
+ * - via_callable: Referência de método passada como callable
  */
 final class Edge
 {
@@ -113,5 +114,13 @@ final class Edge
     public function isInterfaceImplementation(): bool
     {
         return $this->type === 'interface_implementation';
+    }
+
+    /**
+     * Verifica se é referência de método passada como callable.
+     */
+    public function isViaCallable(): bool
+    {
+        return $this->type === 'via_callable';
     }
 }
