@@ -3,6 +3,8 @@
 namespace FlowEngine\Infrastructure\Cache;
 
 use FlowEngine\Domain\Contracts\ProjectContext;
+use FlowEngine\Domain\Flow\Edge;
+use FlowEngine\Domain\Flow\UnresolvedCall;
 use FlowEngine\Infrastructure\Paths\StateDirectory;
 use RuntimeException;
 
@@ -114,6 +116,7 @@ final class PerFileCache
                 || !is_array($entry['nodes'] ?? null)
                 || !is_array($entry['edges'] ?? null)
                 || (isset($entry['symbols']) && !is_array($entry['symbols']))
+                || (isset($entry['unresolved']) && !is_array($entry['unresolved']))
             ) {
                 return false;
             }
@@ -124,7 +127,15 @@ final class PerFileCache
                 }
             }
             foreach ($entry['edges'] as $edge) {
-                if (!$this->hasStringFields($edge, ['from', 'to', 'method', 'type'])) {
+                if (
+                    !$this->hasStringFields($edge, ['from', 'to', 'method', 'type'])
+                    || (isset($edge['confidence']) && !in_array($edge['confidence'], [Edge::RESOLVED, Edge::INFERRED], true))
+                ) {
+                    return false;
+                }
+            }
+            foreach ($entry['unresolved'] ?? [] as $call) {
+                if (!UnresolvedCall::isValidArray($call)) {
                     return false;
                 }
             }

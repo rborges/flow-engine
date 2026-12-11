@@ -29,7 +29,9 @@ final class LookupNodesBySymbol
             $from = $edge->from();
             $to   = $edge->to();
             $fanOutMap[$from] = ($fanOutMap[$from] ?? 0) + 1;
-            $fanInMap[$to]    = ($fanInMap[$to] ?? 0) + 1;
+            if (!$edge->isInferred()) { // fan-in = só arestas resolved
+                $fanInMap[$to] = ($fanInMap[$to] ?? 0) + 1;
+            }
         }
 
         $matches = [];

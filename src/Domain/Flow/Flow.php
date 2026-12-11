@@ -14,11 +14,21 @@ final class Flow implements FlowContract
 
     private SymbolIndex $symbolIndex;
 
-    public function __construct(array $nodes, array $edges, ?SymbolIndex $symbols = null)
+    /** @var UnresolvedCall[] */
+    private array $unresolvedCalls;
+
+    /** @var array<string, UnresolvedCall[]>|null nome de método em minúsculas => chamadas */
+    private ?array $unresolvedByMethod = null;
+
+    /**
+     * @param UnresolvedCall[] $unresolvedCalls
+     */
+    public function __construct(array $nodes, array $edges, ?SymbolIndex $symbols = null, array $unresolvedCalls = [])
     {
-        $this->nodes       = $nodes;
-        $this->edges       = $edges;
-        $this->symbolIndex = $symbols ?? new SymbolIndex();
+        $this->nodes           = $nodes;
+        $this->edges           = $edges;
+        $this->symbolIndex     = $symbols ?? new SymbolIndex();
+        $this->unresolvedCalls = $unresolvedCalls;
     }
 
     /**
@@ -100,5 +110,38 @@ final class Flow implements FlowContract
     public function symbols(): SymbolIndex
     {
         return $this->symbolIndex;
+    }
+
+    /**
+     * Chamadas cujo receptor não pôde ser tipado. Não são arestas.
+     *
+     * @api
+     * @return UnresolvedCall[]
+     */
+    public function unresolvedCalls(): array
+    {
+        return $this->unresolvedCalls;
+    }
+
+    /**
+     * Chamadas não resolvidas a um método de determinado nome (sem distinguir
+     * maiúsculas, como o PHP). Chamadas de nome dinâmico nunca casam.
+     *
+     * @api
+     * @return UnresolvedCall[]
+     */
+    public function unresolvedCallsByMethod(string $method): array
+    {
+        if ($this->unresolvedByMethod === null) {
+            $this->unresolvedByMethod = [];
+
+            foreach ($this->unresolvedCalls as $call) {
+                if ($call->method !== null) {
+                    $this->unresolvedByMethod[strtolower($call->method)][] = $call;
+                }
+            }
+        }
+
+        return $this->unresolvedByMethod[strtolower($method)] ?? [];
     }
 }

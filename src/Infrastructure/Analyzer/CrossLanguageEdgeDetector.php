@@ -43,7 +43,7 @@ final class CrossLanguageEdgeDetector
                     $key           = substr($to, strlen('http:'));
                     $matchedNodeId = $this->matchRoute($key, $routeIndex);
                     if ($matchedNodeId !== null && $matchedNodeId !== $edge->from()) {
-                        $resolved[] = new Edge($edge->from(), $matchedNodeId, $edge->method(), 'http_call');
+                        $resolved[] = new Edge($edge->from(), $matchedNodeId, $edge->method(), 'http_call', $edge->confidence());
                     }
                 }
             }
@@ -55,7 +55,7 @@ final class CrossLanguageEdgeDetector
                     $key           = substr($to, strlen('ts_import:'));
                     $matchedNodeId = $importIndex[$key] ?? null;
                     if ($matchedNodeId !== null && $matchedNodeId !== $edge->from()) {
-                        $resolved[] = new Edge($edge->from(), $matchedNodeId, $edge->method(), 'import_call');
+                        $resolved[] = new Edge($edge->from(), $matchedNodeId, $edge->method(), 'import_call', $edge->confidence());
                     }
                 }
             }

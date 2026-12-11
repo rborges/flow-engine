@@ -106,4 +106,26 @@ final class AssessNodeImpactTest extends TestCase
         $this->assertSame('App\\Service::handle', $decoded['nodeId']);
         $this->assertArrayHasKey('riskSummary', $decoded);
     }
+
+    public function test_inferred_caller_is_reported_as_inferred_not_as_upstream(): void
+    {
+        $repo = new InMemoryFlowRepository(
+            [
+                new Node('App\\Impl', 'run', __FILE__, 1),
+                new Node('App\\Guess', 'go', __FILE__, 2),
+                new Node('App\\Sure', 'go', __FILE__, 3),
+            ],
+            [
+                new Edge('App\\Guess::go', 'App\\Impl::run', 'run', 'method_call', Edge::INFERRED),
+                new Edge('App\\Sure::go', 'App\\Impl::run', 'run', 'method_call'),
+            ]
+        );
+
+        $result = (new AssessNodeImpact(new AnalyzeImpact($repo), new RiskScorer(), $repo))->execute('App\\Impl::run');
+        $payload = $result->toArray();
+
+        $this->assertSame(['App\\Sure::go'], $result->upstream);
+        $this->assertSame(['App\\Guess::go'], $payload['inferredCallers']);
+        $this->assertTrue($payload['fanInIsLowerBound']);
+    }
 }

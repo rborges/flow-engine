@@ -7,6 +7,7 @@ namespace FlowEngine\Infrastructure\Analyzer;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\ProjectRelativePath;
+use FlowEngine\Domain\Flow\UnresolvedCall;
 
 /**
  * Separa símbolos globais homônimos declarados em arquivos diferentes.
@@ -36,12 +37,17 @@ final class NodeIdDisambiguator
     /**
      * @param array<string, Node[]> $nodesByFile Arquivo absoluto => nós declarados nele
      * @param array<string, Edge[]> $edgesByFile Arquivo absoluto => arestas emitidas nele
-     * @return array{nodes: Node[], edges: Edge[], warnings: string[]}
+     * @param array<string, UnresolvedCall[]> $unresolvedByFile Arquivo absoluto => chamadas não resolvidas nele
+     * @return array{nodes: Node[], edges: Edge[], unresolved: UnresolvedCall[], warnings: string[]}
      */
-    public function apply(array $nodesByFile, array $edgesByFile, string $projectRoot): array
-    {
+    public function apply(
+        array $nodesByFile,
+        array $edgesByFile,
+        string $projectRoot,
+        array $unresolvedByFile = []
+    ): array {
         $relativeOf = [];
-        foreach (array_keys($nodesByFile + $edgesByFile) as $file) {
+        foreach (array_keys($nodesByFile + $edgesByFile + $unresolvedByFile) as $file) {
             $relativeOf[$file] = ProjectRelativePath::for($file, $projectRoot);
         }
 
@@ -51,6 +57,7 @@ final class NodeIdDisambiguator
             return [
                 'nodes'    => $this->flatten($nodesByFile),
                 'edges'    => $this->flatten($edgesByFile),
+                'unresolved' => $this->flatten($unresolvedByFile),
                 'warnings' => [],
             ];
         }
@@ -87,8 +94,22 @@ final class NodeIdDisambiguator
 
                 foreach ($sources as $source) {
                     foreach ($targets as $target) {
-                        $edges[] = new Edge($source, $target, $edge->method(), $edge->type());
+                        $edges[] = $edge->withEndpoints($source, $target);
                     }
+                }
+            }
+        }
+
+        // A origem de uma chamada não resolvida segue a mesma regra do extremo
+        // `from` de uma aresta; se resolver para N origens, a chamada é replicada.
+        $unresolved = [];
+
+        foreach ($unresolvedByFile as $file => $fileCalls) {
+            $from = $relativeOf[$file];
+
+            foreach ($fileCalls as $call) {
+                foreach ($this->resolve($call->fromNodeId, $from, $qualifiedIds, $includes, $ambiguous) as $source) {
+                    $unresolved[] = $source === $call->fromNodeId ? $call : $call->withFromNodeId($source);
                 }
             }
         }
@@ -96,6 +117,7 @@ final class NodeIdDisambiguator
         return [
             'nodes'    => $nodes,
             'edges'    => $edges,
+            'unresolved' => $unresolved,
             'warnings' => $this->warnings($collisions, $ambiguous),
         ];
     }

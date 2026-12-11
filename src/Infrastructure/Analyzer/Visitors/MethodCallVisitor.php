@@ -2,7 +2,9 @@
 
 namespace FlowEngine\Infrastructure\Analyzer\Visitors;
 
+use FlowEngine\Domain\Flow\UnresolvedCall;
 use PhpParser\Node;
+use PhpParser\PrettyPrinter\Standard as PrettyPrinter;
 
 /**
  * Detecta chamadas de métodos: $obj->method()
@@ -18,6 +20,10 @@ use PhpParser\Node;
  * - To: CalledClass::calledMethod
  * - Type: method_call
  * 
+ * Quando o receptor não pode ser tipado ($var->method() sem tipo conhecido,
+ * $this->prop sem tipo declarado) ou o nome é dinâmico ($obj->$method()), não
+ * há aresta: a chamada é registrada como UnresolvedCall.
+ * 
  * Limitações:
  * - Não resolve tipo de variáveis arbitrárias ($var->method())
  * - Requer análise estática simples (new, $this, encadeamento)
@@ -26,6 +32,10 @@ use PhpParser\Node;
  */
 final class MethodCallVisitor implements NodeVisitor
 {
+    private const RECEIVER_MAX_LENGTH = 80;
+
+    private ?PrettyPrinter $printer = null;
+
     /**
      * @internal
      */
@@ -47,7 +57,9 @@ final class MethodCallVisitor implements NodeVisitor
 
         // Extrair nome do método chamado
         if (!$node->name instanceof Node\Identifier) {
-            return; // Método dinâmico ($obj->$method()), ignorar
+            // Método dinâmico ($obj->$method()): não casa com nenhum alvo.
+            $this->recordUnresolved($node, null, $context);
+            return;
         }
 
         $calledMethod = $node->name->toString();
@@ -56,7 +68,8 @@ final class MethodCallVisitor implements NodeVisitor
         $calledClass = $this->inferClass($node->var, $context, $calledMethod);
 
         if (!$calledClass) {
-            return; // Não conseguimos inferir, ignorar
+            $this->recordUnresolved($node, $calledMethod, $context);
+            return;
         }
 
         // Criar edge
@@ -69,6 +82,31 @@ final class MethodCallVisitor implements NodeVisitor
             $calledMethod,
             'method_call'
         ));
+    }
+
+    private function recordUnresolved(Node\Expr\MethodCall $node, ?string $method, VisitorContext $context): void
+    {
+        $context->addUnresolvedCall(new UnresolvedCall(
+            fromNodeId: $context->currentNodeId(),
+            method: $method,
+            file: $context->file(),
+            line: $node->getStartLine() > 0 ? $node->getStartLine() : null,
+            receiver: $this->receiverText($node->var),
+            language: 'php'
+        ));
+    }
+
+    /**
+     * Texto curto do receptor ($m, $this->mailer), truncado.
+     */
+    private function receiverText(Node\Expr $receiver): string
+    {
+        $this->printer ??= new PrettyPrinter();
+        $text = preg_replace('/\s+/', ' ', $this->printer->prettyPrintExpr($receiver)) ?? '';
+
+        return mb_strlen($text) > self::RECEIVER_MAX_LENGTH
+            ? mb_substr($text, 0, self::RECEIVER_MAX_LENGTH - 3) . '...'
+            : $text;
     }
 
     /**
@@ -86,7 +124,7 @@ final class MethodCallVisitor implements NodeVisitor
      * - $this->method() → classe atual
      * - new Class() → Class
      * - self/static → classe atual
-     * - Encadeamento: $obj->foo()->bar()
+     * - Encadeamento: $obj->foo()->bar() (só com retorno fluente conhecido)
      * - Property: $this->property->method()
      * 
      * Limitações:
@@ -112,19 +150,25 @@ final class MethodCallVisitor implements NodeVisitor
 
         // Caso 3: Método encadeado ($obj->foo()->bar())
         if ($expr instanceof Node\Expr\MethodCall) {
+            // O tipo de retorno de `$a->foo()` so e conhecido pelo padrao de
+            // container-dispatch. Fora dele, assumir o tipo do receptor
+            // (`$this->repo()->save()` => `ClasseAtual::save`) inventaria uma
+            // aresta resolved; a chamada vira UnresolvedCall.
             if ($expr->name instanceof Node\Identifier) {
                 $factoryMethod = $expr->name->toString();
                 $baseClass = $this->inferClass($expr->var, $context, $factoryMethod);
 
                 if ($baseClass !== null) {
-                    $resolvedFluentReturn = $this->resolveFluentReturnClass($baseClass, $factoryMethod, $targetMethod);
-                    if ($resolvedFluentReturn !== null) {
-                        return $resolvedFluentReturn;
+                    // Builder fluente da propria classe: `return $this` / retorno self|static.
+                    if ($baseClass === $context->currentClass() && $context->isSelfReturningMethod($factoryMethod)) {
+                        return $baseClass;
                     }
+
+                    return $this->resolveFluentReturnClass($baseClass, $factoryMethod, $targetMethod);
                 }
             }
 
-            return $this->inferClass($expr->var, $context, $targetMethod);
+            return null;
         }
 
         // Caso 4: Property encadeada ($this->property->method())
@@ -134,13 +178,10 @@ final class MethodCallVisitor implements NodeVisitor
                 $expr->var->name === 'this' &&
                 $expr->name instanceof Node\Identifier
             ) {
-                // Try to resolve the property to its declared type (via __construct params).
-                $propType = $context->getPropertyType($expr->name->toString());
-                if ($propType !== null) {
-                    return $propType;
-                }
-                // Fallback: assume same class (e.g. $this->helper() calling a sibling method)
-                return $context->currentClass();
+                // Tipo declarado da propriedade (via parâmetros do __construct).
+                // Sem tipo: não adivinhar. A chamada vira UnresolvedCall; assumir
+                // "mesma classe" inventaria arestas para métodos homônimos.
+                return $context->getPropertyType($expr->name->toString());
             }
 
             // Tentar resolver recursivamente

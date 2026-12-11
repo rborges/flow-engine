@@ -33,8 +33,9 @@ final class FlowBuilder
      * @api
      * @param Node[] $nodes
      * @param \FlowEngine\Domain\Flow\Edge[] $edges
+     * @param \FlowEngine\Domain\Flow\UnresolvedCall[] $unresolvedCalls
      */
-    public function build(array $nodes, array $edges, ?SymbolIndex $symbols = null): Flow
+    public function build(array $nodes, array $edges, ?SymbolIndex $symbols = null, array $unresolvedCalls = []): Flow
     {
         $nodes = array_map(
             fn(Node $node) => $node->withVisibility(
@@ -49,7 +50,18 @@ final class FlowBuilder
 
         $deduped = $this->dedupeById($nodes);
 
-        return new Flow($deduped, $this->resolveEdges($deduped, $edges), $symbols);
+        $ids = [];
+        foreach ($deduped as $node) {
+            $ids[$node->id()] = true;
+        }
+
+        // Origem que não virou nó (ex.: classe anônima descartada) não tem a quem atribuir a chamada.
+        $unresolvedCalls = array_values(array_filter(
+            $unresolvedCalls,
+            static fn($call) => isset($ids[$call->fromNodeId])
+        ));
+
+        return new Flow($deduped, $this->resolveEdges($deduped, $edges), $symbols, $unresolvedCalls);
     }
 
     /**
@@ -105,12 +117,7 @@ final class FlowBuilder
             $global = $this->globalFunctionId($edge->to());
 
             if ($global !== null && isset($ids[$global])) {
-                $resolved[] = new \FlowEngine\Domain\Flow\Edge(
-                    $edge->from(),
-                    $global,
-                    $edge->method(),
-                    $edge->type()
-                );
+                $resolved[] = $edge->withEndpoints($edge->from(), $global);
             }
         }
 

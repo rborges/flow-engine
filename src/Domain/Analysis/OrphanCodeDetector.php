@@ -115,12 +115,15 @@ final class OrphanCodeDetector
      */
     private array $classHasExternalCallers = [];
 
+    private CallerEvidence $callerEvidence;
+
     public function __construct(
         private Flow $flow,
         private MetricsAnalyzer $metricsAnalyzer,
         /** @var string[] Custom patterns from flow-engine.json entrypoints.patterns */
         private array $entrypointPatterns = []
     ) {
+        $this->callerEvidence = new CallerEvidence($flow);
         $this->buildClassMaps();
     }
 
@@ -146,11 +149,11 @@ final class OrphanCodeDetector
 
             // Nunca chamado E não é entry point legítimo E não é utility legítimo
             if ($metrics->fanIn === 0 && !$this->isLegitimateEntryPoint($node) && !$this->isLegitimateUtility($node)) {
-                $orphans[] = new OrphanMethod(
+                $orphans[] = $this->withCallerEvidence(new OrphanMethod(
                     nodeId: $node->id(),
                     reason: $this->determineReason($node->id(), $metrics),
                     confidence: $this->calculateConfidence($node, $metrics)
-                );
+                ), $node);
             }
         }
 
@@ -158,6 +161,45 @@ final class OrphanCodeDetector
         usort($orphans, fn($a, $b) => $b->confidence <=> $a->confidence);
 
         return $orphans;
+    }
+
+    /**
+     * Fan-in zero só prova "nenhuma chamada resolvida". Se existem chamadas ao mesmo
+     * nome de método com receptor não tipado, ou arestas inferred, o nó pode estar em
+     * uso: a confiança cai abaixo do limite de safeToRemove e o motivo cita a evidência.
+     */
+    private function withCallerEvidence(OrphanMethod $orphan, Node $node): OrphanMethod
+    {
+        $possible = $this->callerEvidence->possibleCallers($node->id());
+        $inferred = $this->callerEvidence->inferredCallers($node->id());
+
+        if ($possible === [] && $inferred === []) {
+            return $orphan;
+        }
+
+        $evidence = [];
+
+        if ($possible !== []) {
+            $first = $possible[0];
+            $evidence[] = sprintf(
+                '%d unresolved call(s) named %s, e.g. %s:%s',
+                count($possible),
+                $node->method(),
+                $first->file,
+                $first->line ?? '?'
+            );
+        }
+
+        if ($inferred !== []) {
+            $evidence[] = sprintf('%d inferred caller(s), e.g. %s', count($inferred), $inferred[0]);
+        }
+
+        return new OrphanMethod(
+            nodeId: $orphan->nodeId,
+            reason: $orphan->reason . '; ' . implode('; ', $evidence),
+            confidence: min($orphan->confidence, OrphanMethod::SAFE_TO_REMOVE_THRESHOLD - 0.01),
+            possibleCallersTotal: count($possible)
+        );
     }
 
     /**
@@ -202,7 +244,14 @@ final class OrphanCodeDetector
 
         return [
             'totalOrphans' => count($orphans),
-            'highConfidenceOrphans' => count(array_filter($orphans, fn($o) => $o->confidence > 0.7)),
+            // Orfao com chamador possivel/inferred nao e "alta confianca": o teto
+            // (SAFE_TO_REMOVE_THRESHOLD - 0.01) ainda passaria de 0.7.
+            'highConfidenceOrphans' => count(array_filter(
+                $orphans,
+                fn($o) => $o->confidence > 0.7
+                    && $o->possibleCallersTotal === 0
+                    && $this->callerEvidence->inferredCallers($o->nodeId) === []
+            )),
             'suspiciousLeafNodes' => count($suspicious),
             'percentageOrphans' => $this->flow->nodeCount() > 0
                 ? round((count($orphans) / $this->flow->nodeCount()) * 100, 2)

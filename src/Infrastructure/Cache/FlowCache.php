@@ -10,7 +10,8 @@ final class FlowCache
 {
     // O hash não cobre o formato dos nós: mudança nele exige bump manual.
     // v4.49.0: via_callable edge type (CallableCallbackVisitor).
-    private const SCHEMA_VERSION = 'v4.49.0';
+    // v4.50.0: Edge confidence e Flow::unresolvedCalls (T39/T40).
+    private const SCHEMA_VERSION = 'v4.50.0';
 
     private string $cacheDir;
     private string $flowFile;

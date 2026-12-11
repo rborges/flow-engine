@@ -28,7 +28,8 @@ final class FlowVisibilityMaterializer
 
         return new Flow(
             $nodes,
-            $flow->edges() // preserva grafo
+            $flow->edges(), // preserva grafo
+            unresolvedCalls: $flow->unresolvedCalls()
         );
     }
 }

@@ -13,7 +13,8 @@ final readonly class EdgeDTO
         public string $from,
         public string $to,
         public string $type = 'method_call',
-        public string $method = ''
+        public string $method = '',
+        public string $confidence = 'resolved'
     ) {
     }
 
@@ -29,7 +30,8 @@ final readonly class EdgeDTO
             from: $edge->from(),
             to: $edge->to(),
             type: $edge->type(),
-            method: $edge->method()
+            method: $edge->method(),
+            confidence: $edge->confidence()
         );
     }
 
@@ -45,6 +47,7 @@ final readonly class EdgeDTO
             'to' => $this->to,
             'type' => $this->type,
             'method' => $this->method,
+            'confidence' => $this->confidence,
         ];
     }
 
