@@ -36,7 +36,8 @@ Milestones run in order; each one closes with the test suite, the architecture g
    the unresolved calls that may reach a node; never mark a node `safeToRemove` while such calls exist.
    Snapshots record the node-id format version, so an old baseline fails loudly instead of reporting
    every node as removed. Add a caller-recall benchmark: fixtures with known callers per language and
-   framework, measured in CI.
+   framework, measured in CI. Done in engine `4.46.0`; first benchmark: PHP plain 0.67, Python plain 0.83,
+   Laravel 0.00, CodeIgniter 0.00, TypeScript plain 0.00 (see 2026-12-10).
 3. **Honest reports.** Analysis warnings in every CLI output, not only MCP; `architecture` reports
    "not evaluated" when no node maps to a layer; the orphan report says so when no entrypoint was found;
    each file reports declarations the parser could not turn into nodes; Python complexity counts
@@ -229,6 +230,15 @@ Read while comparing the engine with other code-graph tools and checked on a two
 - **The Python reader is line-based.** Classes and `def` are matched by regular expressions on one
   line, so a signature that spans lines, has spaces in its return annotation or parentheses in a
   default drops the node (see 2026-12-02). Reading up to the final `:` fixes the reported cases; a real parser would close the class of bugs.
+
+## Found By The Recall Benchmark (2026-12-10)
+
+- **TypeScript misses calls through `this` and misattributes imported calls.** In a two-file fixture,
+  `this.normalize()` inside `getUser` gives no edge, `normalize → formatName` gives none either, and
+  the imported `formatName` call is attributed to `getUser`, the first function of the file, which
+  never calls it. The same call also produces an edge to a `ts_import:` id that is not a node.
+- **`orphans` is slow on a mid-size repository.** About 78 seconds on this repository with a warm
+  cache, the same before and after the call-resolution changes. Not profiled yet.
 
 ## Longer-Term Public Work
 
