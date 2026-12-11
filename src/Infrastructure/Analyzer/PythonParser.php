@@ -29,7 +29,8 @@ use FlowEngine\Domain\Flow\NodeFactory;
  *   classes: array<string, array{methods: array<string, string>, parents: string[], attrs: array<string, string>}>,
  *   imports: array<string, array{module: string, name: ?string}>,
  *   signatureEnd: array<int, int>,
- *   paramTypes: array<int, array<string, string>>
+ *   paramTypes: array<int, array<string, string>>,
+ *   diagnostics: array<int, array{line: int, text: string}>
  * }
  * @phpstan-type PyContext array{file: string, index: PyIndex}
  */
@@ -50,13 +51,16 @@ final class PythonParser implements FileParser
     }
 
     /**
-     * @return array{nodes: Node[], edges: Edge[]}
+     * `diagnostics` lists declarations (`def`/`async def`/`class`) the parser saw by
+     * prefix but could not model, so a silent gap in the graph becomes a visible one.
+     *
+     * @return array{nodes: Node[], edges: Edge[], diagnostics: array<int, array{line: int, text: string}>}
      */
     public function parse(string $file): array
     {
         $lines = $this->readLines($file);
         if ($lines === null) {
-            return ['nodes' => [], 'edges' => []];
+            return ['nodes' => [], 'edges' => [], 'diagnostics' => []];
         }
 
         $context = ['file' => $file, 'index' => $this->buildIndex($file, $lines)];
@@ -64,6 +68,7 @@ final class PythonParser implements FileParser
         return [
             'nodes' => $context['index']['nodes'],
             'edges' => $this->collectEdges($lines, $context),
+            'diagnostics' => $context['index']['diagnostics'],
         ];
     }
 
@@ -107,6 +112,7 @@ final class PythonParser implements FileParser
         $pendingDecorator = null;
         $pendingPropertyAccessor = null;
         $skipUntil = -1;
+        $diagnostics = [];
 
         foreach ($lines as $idx => $line) {
             if ($idx <= $skipUntil) {
@@ -131,6 +137,10 @@ final class PythonParser implements FileParser
                 $currentClassParents = '';
                 $classIndent = null;
                 $classMethodIndent = null;
+            }
+
+            if ($this->isUnmodeledDeclaration($trim)) {
+                $diagnostics[] = ['line' => $lineNo, 'text' => $this->diagnosticText($trim)];
             }
 
             // `self.repo = Repo()` types the attribute for later `self.repo.save()` calls.
@@ -278,7 +288,28 @@ final class PythonParser implements FileParser
             'imports' => $this->collectImportAliases($lines),
             'signatureEnd' => $signatureEnd,
             'paramTypes' => $paramTypes,
+            'diagnostics' => $diagnostics,
         ];
+    }
+
+    /**
+     * A line that opens a declaration by prefix (`def name`, `async def name`, `class Name`)
+     * but is not in a shape buildIndex() understands, e.g. PEP 695 generics
+     * (`def f[T](x)`) or a class header split across lines (`class A(` ... `):`).
+     */
+    private function isUnmodeledDeclaration(string $trim): bool
+    {
+        if (!preg_match('/^(?:async\s+def|def|class)\s+[A-Za-z_]\w*\s*(?:[(\[:]|$)/', $trim)) {
+            return false;
+        }
+
+        return !preg_match('/^(?:async\s+)?def\s+[A-Za-z_][A-Za-z0-9_]*\s*\(/', $trim)
+            && !preg_match('/^class\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:\([^)]*\))?\s*:/', $trim);
+    }
+
+    private function diagnosticText(string $trim): string
+    {
+        return strlen($trim) > 120 ? substr($trim, 0, 117) . '...' : $trim;
     }
 
     /**

@@ -34,25 +34,29 @@ final class TypeScriptParser implements FileParser
     }
 
     /**
-     * @return array{nodes: Node[], edges: Edge[]}
+     * `diagnostics` lists declarations (`function`/`class`, exported or not) seen by prefix at
+     * module or namespace level that did not become a node, so the gap is visible.
+     *
+     * @return array{nodes: Node[], edges: Edge[], symbols: array<int, mixed>, diagnostics: array<int, array{line: int, text: string}>}
      */
     public function parse(string $file): array
     {
         $this->jsxSyntax = in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), ['jsx', 'tsx'], true);
         $content = @file_get_contents($file);
         if ($content === false) {
-            return ['nodes' => [], 'edges' => [], 'symbols' => []];
+            return ['nodes' => [], 'edges' => [], 'symbols' => [], 'diagnostics' => []];
         }
 
         $lines = preg_split("/\r\n|\n|\r/", $content);
         if (!is_array($lines)) {
-            return ['nodes' => [], 'edges' => [], 'symbols' => []];
+            return ['nodes' => [], 'edges' => [], 'symbols' => [], 'diagnostics' => []];
         }
 
         $module = $this->moduleNameFromPath($file);
 
         $nodes = [];
         $edges = [];
+        $diagnostics = [];
 
         /** @var array<string, string> functionName => nodeId */
         $topLevel = [];
@@ -196,6 +200,10 @@ final class TypeScriptParser implements FileParser
                     }
                 }
                 continue;
+            }
+
+            if (in_array($depthBefore, $classDeclarationDepths, true) && $this->isUnmodeledDeclaration($trim, $depthBefore)) {
+                $diagnostics[] = ['line' => $lineNo, 'text' => strlen($trim) > 120 ? substr($trim, 0, 117) . '...' : $trim];
             }
 
             // Class declaration
@@ -722,7 +730,25 @@ final class TypeScriptParser implements FileParser
             }
         }
 
-        return ['nodes' => $nodes, 'edges' => $edges, 'symbols' => $symbols];
+        return ['nodes' => $nodes, 'edges' => $edges, 'symbols' => $symbols, 'diagnostics' => $diagnostics];
+    }
+
+    /**
+     * A `function`/`class` declaration (optionally `export`, `export default`, `abstract`,
+     * `async`) that none of the node-producing patterns in parse() accepts. Known cases:
+     * `export default class Foo {}`, anonymous `export default function () {}`, generators
+     * (`function* name`).
+     */
+    private function isUnmodeledDeclaration(string $trim, int $depthBefore): bool
+    {
+        if (!preg_match('/^(?:export\s+(?:default\s+)?)?(?:abstract\s+)?(?:async\s+)?(?:function|class)\b/', $trim)) {
+            return false;
+        }
+
+        return !preg_match('/^(?:export\s+)?(?:abstract\s+)?class\s+[A-Za-z_$][\w$]*/', $trim)
+            && !preg_match('/^export\s+default\s+(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*[(<]/', $trim)
+            && !preg_match('/^export\s+(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*[(<]/', $trim)
+            && !($depthBefore === 0 && preg_match('/^(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*[(<]/', $trim));
     }
 
     /**

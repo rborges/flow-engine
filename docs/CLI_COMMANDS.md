@@ -23,7 +23,8 @@ a local baseline, or integration with AI tooling.
 
 - `init <path>`: create `flow-engine.json`.
 - `doctor <path>`: validate configuration.
-- `analyze <path>`: build the dependency graph.
+- `analyze <path>`: build the dependency graph. The JSON carries `parseDiagnostics` (see
+  [Parse coverage](#parse-coverage)).
 
 ## Analysis
 
@@ -97,7 +98,8 @@ For work on Flow Engine itself, `composer gate:baseline` saves `baseline-main` b
 
 - `api <path> [--host=127.0.0.1] [--port=8080]`: start the local read-only HTTP API.
 - `mcp`: start the MCP stdio server.
-- `watch <path>`: rerun analysis on file changes.
+- `watch <path> [analysis] [--interval=2] [--watcher=auto|polling|native]`: rerun the analysis
+  on file changes and print one JSON event per line (see [Watch events](#watch-events)).
 
 ## Windows Examples
 
@@ -128,6 +130,33 @@ php bin/engine.php context <path> --minimal > flow-context.md
 php bin/engine.php diagram <path> --view=class > class-diagram.md
 ```
 
+## Warnings
+
+Every command that analyzes a project reports the same analysis warnings the MCP tools return
+(corrupt cache rebuilt, skipped or unreadable files, duplicate node IDs, a graph with zero
+nodes). JSON output gains a `warnings` array, present only when there is at least one. Text and
+markdown output keeps stdout untouched and writes one `WARNING: ...` line per warning to stderr.
+`bugs` prints its report through its own formatter, so its warnings go to stderr as well. The
+`mcp` server is not affected; it attaches warnings per call.
+
+A scan that finds no source file in the configured scope but sees code elsewhere in the project
+says so, instead of returning an empty graph:
+`0 nodes from 1 source files (found outside the scan scope: 1 .py); check context.type/scan.include.`
+The usual cause is a project without `flow-engine.json` (`init` creates one) or with the wrong
+`context.type`, `scan.include` or `scan.extensions`.
+
+## Parse coverage
+
+`analyze` and `nodes` (and `flow_map` over MCP) add `parseDiagnostics`:
+`{"total": N, "items": [{"file", "line", "text"}, ...]}`, with the first 20 items. Each item is a
+line that starts a declaration (`def`/`async def`/`class` in Python; `function`/`class`, also
+`export`, `export default`, `abstract`, `async`, in TypeScript and JavaScript) that the parser
+saw but did not turn into a node, so the graph has a hole there. Known cases: Python PEP 695
+generics (`def f[T](x)`) and class headers split across lines; TypeScript `export default class`,
+anonymous `export default function` and generators (`function* name`). `total: 0` means every
+declaration the parser looked at became a node. Nested declarations inside functions and methods
+are not nodes by design and are not reported. Go, Dart and PHP do not report diagnostics yet.
+
 ## Other Commands
 
 - `help`: list available commands.
@@ -136,3 +165,21 @@ Native `watch` recursively monitors configured source roots, adds newly created 
 periodically checks content fingerprints so missed filesystem events do not become silent gaps.
 
 The router also registers commands meant for interactive or experimental use — `interactive` (guided menu), `compare`, `simulate`, and `appmap-diff`. They are not part of this stable reference yet and may change.
+
+## Watch events
+
+`watch` analyzes once at boot (a failure there is fatal and the process exits 1) and then prints
+one JSON object per line. After boot nothing ends the process: a failure becomes an event and
+the watch keeps observing.
+
+| `event` | Meaning |
+|---|---|
+| `watcher` | Watcher selected: `mode` (as requested) and `selected` (`native` or `polling`). When the native watcher could not be used it carries `reason` (`inotify_add_watch_failed`, `inotify_init_failed` or `watcher_init_failed`) and, when known, `directory` and `detail`; `selected` is then `polling`. Printed again if the native watcher degrades during the session. |
+| `change` | A change was analyzed: `timestamp`, `analysis`, `hash`, `report` and `warnings` (only when present). |
+| `retry` | The sources changed while the analysis was running, so the graph would have been stale. `{"reason": "sources_changed", "attempt": k}`; the reanalysis starts immediately, with no wait. At most 3 attempts in total per change. |
+| `error` | Either `{"reason": "sources_changed", "attempts": 3, "message"}` (every attempt saw the sources change; the next change triggers a new analysis) or `{"message", "class"}` for any other failure in the loop. |
+| `warning` | A directory disappeared between the scan and the watch registration and was dropped: `{"reason": "directory_removed_before_watch", "directory"}`. The native watcher keeps running. |
+
+The native watcher degrades to polling, with a visible `watcher` event and an immediate
+reanalysis (events may have been lost), when a directory that still exists cannot be watched
+(inotify watch limit, `ENOSPC`, permissions) or the inotify instance cannot be recreated.

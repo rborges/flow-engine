@@ -2,6 +2,7 @@
 
 namespace FlowEngine\Application\CLI\Command;
 
+use FlowEngine\Bootstrap\AnalysisWarningRegistry;
 use FlowEngine\Bootstrap\Container;
 
 final class WatchCommand implements Command
@@ -28,6 +29,8 @@ final class WatchCommand implements Command
             return;
         }
 
+        // Boot: falha aqui é fatal (config inválida, projeto ilegível). Depois do primeiro
+        // waitForChange nada derruba o watch; falha vira evento e a observação continua.
         $container = new Container($projectPath);
         $container->analyzeProject()->execute();
 
@@ -35,40 +38,44 @@ final class WatchCommand implements Command
             return !(new Container($projectPath))->areFlowCacheInputsCurrent();
         };
 
-        $configResolution = $container->configResolution();
+        $loop = $container->watchLoop(
+            $watcherMode,
+            $interval,
+            $hasChanged,
+            $this->watchPaths($projectPath, $container->configResolution()->includePaths),
+            $projectPath,
+            fn(): array => $this->analyzeOnce($projectPath, $analysis),
+            fn(array $event) => $this->io->json($event),
+        );
 
-        $watcher = $container->watcherFactory()
-            ->create(
-                $watcherMode,
-                $hasChanged,
-                $this->watchPaths($projectPath, $configResolution->includePaths),
-                $container->effectiveIgnoredPaths(),
-                $projectPath,
-            );
+        $loop->run();
+    }
 
-        $this->io->json([
-            'event' => 'watcher',
-            'mode' => $watcherMode,
-            'selected' => $watcher->type(),
-        ]);
+    /**
+     * @return array<string, mixed> evento `change`
+     */
+    private function analyzeOnce(string $projectPath, string $analysis): array
+    {
+        // Cada ciclo carrega só os warnings da própria análise.
+        AnalysisWarningRegistry::reset();
+        $container = new Container($projectPath);
+        $container->analyzeProject()->execute();
+        $payload = $this->runAnalysis($container, $analysis);
 
-        while (true) {
-            if (!$watcher->waitForChange($interval)) {
-                continue;
-            }
+        $event = [
+            'event' => 'change',
+            'timestamp' => date('c'),
+            'analysis' => $analysis,
+            'hash' => $container->cacheHash(),
+            'report' => $payload,
+        ];
 
-            $container = new Container($projectPath);
-            $container->analyzeProject()->execute();
-            $payload = $this->runAnalysis($container, $analysis);
-
-            $this->io->json([
-                'event' => 'change',
-                'timestamp' => date('c'),
-                'analysis' => $analysis,
-                'hash' => $container->cacheHash(),
-                'report' => $payload,
-            ]);
+        $warnings = $container->analysisWarnings();
+        if ($warnings !== []) {
+            $event['warnings'] = $warnings;
         }
+
+        return $event;
     }
 
     private function parseInterval(array $argv): ?int
