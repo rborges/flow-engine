@@ -28,11 +28,11 @@ a local baseline, or integration with AI tooling.
 ## Analysis
 
 - `metrics <path>`: coupling, fan-in, fan-out, and hotspots.
-- `complexity <path>`: complexity findings.
+- `complexity <path>`: complexity findings (PHP and Python; other languages are listed in `notComputed`).
 - `cycles <path>`: dependency cycles.
-- `architecture <path>`: layer classification and cross-layer dependency findings.
-- `orphans <path> [--audit]`: orphan candidates and evidence.
-- `bugs <path> [--min-score=N] [--type=TYPE]`: static bug patterns.
+- `architecture <path>`: layer classification and cross-layer dependency findings (`status: not_evaluated` when no node maps to a layer).
+- `orphans <path> [--audit]`: orphan candidates and evidence (`status: no_entrypoints` when no entrypoint is detected).
+- `bugs <path> [--min-score=N] [--type=TYPE] [--include-info] [--format=json|text]`: static bug patterns. JSON by default; INFO findings only with `--include-info` or `--type`.
 - `solid <path>`: SOLID findings.
 - `patterns <path>`: design pattern detection.
 - `entrypoints <path>`: framework and application entrypoints.
@@ -88,7 +88,7 @@ See [System diagrams](system-diagrams.md) for diagram views, multi-project maps,
 - `drift <path> --baseline=<label>`: detect drift from a baseline.
 - `cleanup <path> --older-than=<days>`: delete old snapshots.
 - `cleanup <path> --keep-last=<N>`: keep the newest snapshots.
-- `architecture-gate <path> --baseline=<label> --fail-on=new`: CI-friendly local gate.
+- `architecture-gate <path> --baseline=<label> --fail-on=new`: CI-friendly local gate. Exits `1` when the architecture is not evaluated (no node maps to a layer).
 
 For work on Flow Engine itself, `composer gate:baseline` saves `baseline-main` before changes and
 `composer gate:pr` compares the finished tree against it.

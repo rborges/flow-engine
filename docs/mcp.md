@@ -64,6 +64,10 @@ analysis configuration so Docker, proxy, web, scripts, and file inventory stay a
 configuration is invalid or a source root is unreadable. Invalid source configuration is reported as
 a non-blocking warning in the infrastructure response.
 
+## Reports That Were Not Evaluated
+
+The architecture section of `flow_context` says `Status: NOT EVALUATED (<reason>)` when no node maps to a layer, instead of "Clean", and adds coverage and warnings when many nodes are `Unknown`. The orphan section shows `Status: no_entrypoints` with a next step when no entrypoint was detected (nothing is `safeToRemove`) and an atypical-rate warning when more than 30% of the nodes are candidates. The complexity section prints `not computed` for averages and extremes when no node was measured and lists the unmeasured nodes per language. The same fields (`status`, `reason`, `coverage`, `warnings`, `notComputed`) appear in the CLI and HTTP JSON; see [analysis tools](analysis-tools.md).
+
 ## Caller Evidence
 
 `fanIn` is the number of `resolved` callers, a proven minimum. `flow_impact`, `flow_risk` and `flow_lookup` (node and entrypoint targets) add `fanInIsLowerBound` (boolean), `inferredCallers` (node IDs) and `possibleCallers` (up to 20 items with `fromNodeId`, `file`, `line` and `receiver`) with `possibleCallersTotal`. Treat a `true` `fanInIsLowerBound` as "do not conclude this method is unused or safe to change". `flow_map` adds `project.callResolution` with `resolved`, `inferred`, `unresolved`, `unresolvedTracked`, `unresolvedRatio` and, for multi-language projects, `byLanguage` (catalog maps carry one `callResolution` per entry of `structure.services`). Only PHP records unresolved calls today: for other languages `unresolvedTracked` is `false` and `unresolvedRatio` is `null` (not `0`), meaning "unknown", not "all resolved". See [concepts](concepts.md#edge).

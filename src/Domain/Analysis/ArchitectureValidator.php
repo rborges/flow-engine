@@ -24,6 +24,8 @@ use FlowEngine\Domain\Contracts\Flow;
  */
 final class ArchitectureValidator
 {
+    public const DEFAULT_UNKNOWN_THRESHOLD = 0.5;
+
     /** @var array<string, string> Mapa de node -> layer */
     private array $nodeLayerMap = [];
 
@@ -35,7 +37,8 @@ final class ArchitectureValidator
      */
     public function __construct(
         private Flow $flow,
-        array $customLayers = []
+        array $customLayers = [],
+        private float $unknownThreshold = self::DEFAULT_UNKNOWN_THRESHOLD
     ) {
         $this->customLayers = $customLayers;
         $this->buildLayerMap();
@@ -233,6 +236,60 @@ final class ArchitectureValidator
     public function isClean(): bool
     {
         return count($this->detectViolations()) === 0;
+    }
+
+    /**
+     * Diz se a arquitetura foi de fato avaliada e quanto do grafo foi classificado.
+     *
+     * Sem nenhum nó mapeado para uma camada, zero violações não significa "limpo":
+     * significa que nada foi avaliado.
+     *
+     * @return array{
+     *   status: string,
+     *   reason: ?string,
+     *   coverage: array{classified: int, unknown: int, ratio: float},
+     *   warnings: string[]
+     * }
+     */
+    public function evaluation(): array
+    {
+        $total = count($this->nodeLayerMap);
+        $unknown = count(array_filter($this->nodeLayerMap, static fn (string $layer): bool => $layer === 'Unknown'));
+        $classified = $total - $unknown;
+        $ratio = $total === 0 ? 0.0 : round($unknown / $total, 4);
+
+        $coverage = ['classified' => $classified, 'unknown' => $unknown, 'ratio' => $ratio];
+
+        if ($classified === 0) {
+            $reason = match (true) {
+                $total === 0 => 'no nodes analyzed',
+                $this->customLayers === [] => 'no layers configured',
+                default => 'no node matched a layer',
+            };
+
+            return [
+                'status' => 'not_evaluated',
+                'reason' => $reason,
+                'coverage' => $coverage,
+                'warnings' => [
+                    "Architecture was not evaluated ({$reason}): {$unknown} of {$total} nodes are Unknown. "
+                    . 'Configure architecture.layers in flow-engine.json.',
+                ],
+            ];
+        }
+
+        $warnings = [];
+        if ($ratio > $this->unknownThreshold) {
+            $warnings[] = sprintf(
+                'Low architecture coverage: %d of %d nodes (%.0f%%) are Unknown; the result covers only the classified part. '
+                . 'Configure architecture.layers in flow-engine.json.',
+                $unknown,
+                $total,
+                $ratio * 100
+            );
+        }
+
+        return ['status' => 'evaluated', 'reason' => null, 'coverage' => $coverage, 'warnings' => $warnings];
     }
 
     /**

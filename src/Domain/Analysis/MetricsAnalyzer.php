@@ -27,6 +27,14 @@ final class MetricsAnalyzer
         $this->buildCaches();
     }
 
+    private function complexityComputedFor(string $nodeId): bool
+    {
+        $node = $this->flow->node($nodeId);
+
+        // Id sem nó no grafo: sem linguagem para julgar, mantém o comportamento anterior.
+        return $node === null || ComplexityAnalyzer::isComputedFor($node->language());
+    }
+
     /**
      * Calcula métricas para um node específico.
      */
@@ -42,7 +50,8 @@ final class MetricsAnalyzer
             fanIn: $fanIn,
             fanOut: $fanOut,
             blastRadius: $blastRadius,
-            riskLevel: $riskLevel
+            riskLevel: $riskLevel,
+            complexityComputed: $this->complexityComputedFor($nodeId)
         );
     }
 

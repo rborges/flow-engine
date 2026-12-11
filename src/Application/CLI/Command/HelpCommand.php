@@ -48,7 +48,7 @@ ANALYSIS COMMANDS
   orphans <path> [--context] [--audit]            Find orphan nodes (unreferenced code)
   solid <path> [--format=text|json] [--principle] Detect SOLID violations
   patterns <path> [--format=text|json] [--pattern] Detect design patterns
-  bugs <path> [--min-score=N] [--type=TYPE]       Static bug detection
+  bugs <path> [--min-score=N] [--type=TYPE] [--include-info]  Static bug detection (JSON by default)
   entrypoints <path> [--mode=actionable|raw]      List entry points (controllers, CLI, etc.)
 
 NODE INSPECTION
@@ -243,6 +243,9 @@ Analysis includes:
   - High-complexity hotspots
   - Complexity distribution
 
+PHP and Python nodes are measured. Nodes of any other language have complexity null,
+stay out of averages, maximums and levels, and are counted in "notComputed" by language.
+
 Example:
   php bin/engine.php complexity .
 
@@ -284,6 +287,10 @@ Detects violations of:
   - Domain isolation rules
   - Infrastructure dependencies
 
+When no node maps to a layer the report has status "not_evaluated" and isClean null
+(not "clean"). A high share of Unknown nodes adds "coverage" and a warning.
+Configure architecture.layers in flow-engine.json.
+
 Example:
   php bin/engine.php architecture .
 
@@ -304,6 +311,10 @@ Options:
 Description:
   Identifies nodes that have no incoming edges (not called by anyone).
   Useful for finding dead code or unused methods.
+
+  With no entrypoint detected the report has status "no_entrypoints" and nothing is
+  safeToRemove; declare entrypoints in flow-engine.json (entrypoints.patterns). A candidate
+  rate above 30% of the nodes adds a warning with the unresolved-call rate.
 
 Example:
   php bin/engine.php orphans .
@@ -363,9 +374,9 @@ Example:
 HELP,
 
             'bugs' => <<<'HELP'
-flow bugs <project_path> [--min-score=N] [--type=TYPE] [--format=text|json]
+flow bugs <project_path> [--min-score=N] [--type=TYPE] [--include-info] [--format=json|text]
 
-Static bug detection.
+Static bug detection. JSON is the default output, like every other analysis command.
 
 Arguments:
   <project_path>    Path to the project
@@ -373,7 +384,9 @@ Arguments:
 Options:
   --min-score=<N>   Minimum bug score to report (default: 0)
   --type=<TYPE>     Filter by bug type
-  --format=<fmt>    Output format: text (default) or json
+  --include-info    Include INFO findings (python_missing_return_type, graceful_degradation)
+                    in the list; they never count in totalBugs. --type=<TYPE> includes them too
+  --format=<fmt>    Output format: json (default) or text
 
 Example:
   php bin/engine.php bugs .
@@ -570,7 +583,7 @@ Options:
 
 Exit codes:
   0 - Gate passed
-  1 - Gate failed
+  1 - Gate failed, or architecture NOT EVALUATED (no node mapped to a layer)
 
 Example:
   php bin/engine.php architecture-gate .

@@ -27,6 +27,16 @@ final class InterpretViolations
     {
         $report = $this->analyzeArchitecture->execute();
 
+        if ($report->status === 'not_evaluated') {
+            return new InterpretationResultDTO(
+                type: 'violations',
+                interpretation: 'Architecture was not evaluated (' . ($report->reason ?? 'unknown reason') . '). '
+                    . 'No layer rule was applied, so this is not a clean result. Configure architecture.layers in flow-engine.json.',
+                tokensUsed: 0,
+                context: $report->toArray()
+            );
+        }
+
         if ($report->isClean) {
             return new InterpretationResultDTO(
                 type: 'violations',

@@ -15,7 +15,8 @@ final readonly class NodeMetrics
         public int $fanIn,
         public int $fanOut,
         public int $blastRadius,
-        public string $riskLevel
+        public string $riskLevel,
+        public bool $complexityComputed = true
     ) {
     }
 
@@ -68,9 +69,16 @@ final readonly class NodeMetrics
      *
      * Fórmula: (fan-in * 2) + (fan-out * 3) + (blast-radius * 0.5)
      * Normalizado para máximo 100.
+     *
+     * Null quando a linguagem do nó não tem complexidade calculada: o score não é
+     * inventado a partir do fan-out onde não há complexidade.
      */
-    public function complexityScore(): int
+    public function complexityScore(): ?int
     {
+        if (!$this->complexityComputed) {
+            return null;
+        }
+
         $score = ($this->fanIn * 2) + ($this->fanOut * 3) + ($this->blastRadius * 0.5);
         return min(100, (int) $score);
     }

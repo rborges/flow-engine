@@ -39,6 +39,7 @@ use FlowEngine\Domain\Framework\Framework;
 use FlowEngine\Infrastructure\Config\SchemaValidator;
 use FlowEngine\Infrastructure\Analyzer\FilesystemProjectScanner;
 use FlowEngine\Infrastructure\Analyzer\MultiLanguageParser;
+use FlowEngine\Infrastructure\Analyzer\PythonBranchCounter;
 use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use FlowEngine\Infrastructure\Analyzer\CrossLanguageEdgeDetector;
 use FlowEngine\Infrastructure\Cache\FlowCache;
@@ -295,7 +296,7 @@ final class Container
 
     public function analyzeComplexity(): AnalyzeComplexity
     {
-        return new AnalyzeComplexity($this->flowRepository);
+        return new AnalyzeComplexity($this->flowRepository, [new PythonBranchCounter()]);
     }
 
     public function analyzeCycles(): AnalyzeCycles
@@ -307,7 +308,8 @@ final class Container
     {
         return new AnalyzeArchitecture(
             $this->flowRepository,
-            $this->config->architectureLayers()
+            $this->config->architectureLayers(),
+            $this->config->architectureUnknownThreshold()
         );
     }
 

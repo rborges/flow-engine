@@ -2,6 +2,7 @@
 
 namespace FlowEngine\Domain\Analysis;
 
+use FlowEngine\Domain\Contracts\BranchComplexityCounter;
 use FlowEngine\Domain\Contracts\Flow;
 use PhpParser\Node;
 use PhpParser\NodeFinder;
@@ -28,9 +29,34 @@ use PhpParser\ParserFactory;
  */
 final class ComplexityAnalyzer
 {
+    /**
+     * Linguagens com complexidade calculada: PHP pela AST do nikic e as demais
+     * por um BranchComplexityCounter registrado. Qualquer outra tem complexidade null.
+     */
+    public const LANGUAGES_WITH_COMPLEXITY = ['php', 'python'];
+
+    /** @var array<string, BranchComplexityCounter> language => counter */
+    private array $counters = [];
+
+    /**
+     * @param BranchComplexityCounter[] $counters Contadores de ramos para linguagens nao-PHP
+     */
     public function __construct(
-        private Flow $flow
+        private Flow $flow,
+        array $counters = []
     ) {
+        foreach ($counters as $counter) {
+            $this->counters[$counter->language()] = $counter;
+        }
+    }
+
+    /**
+     * A linguagem do no tem complexidade calculada? (Usado tambem para nao derivar
+     * um score de complexidade de fan-out onde nao ha complexidade.)
+     */
+    public static function isComputedFor(string $language): bool
+    {
+        return in_array($language, self::LANGUAGES_WITH_COMPLEXITY, true);
     }
 
     /**
@@ -139,29 +165,38 @@ final class ComplexityAnalyzer
 
     /**
      * Retorna todos os métodos com sua complexidade.
-     * 
-     * @return array<string, array{complexity: int, level: string}>
+     *
+     * Nó de linguagem sem contador (ou cujo corpo não foi localizado) tem
+     * `complexity` e `level` null: "não calculado", nunca o valor base 1.
+     *
+     * @return array<string, array{complexity: int|null, level: string|null, language: string, file: string, line: int|null}>
      */
     public function analyzeAll(): array
     {
         $results = [];
 
         foreach ($this->flow->nodes() as $node) {
-            $complexity = $this->calculateMethodComplexity(
-                $node->file(),
-                $node->class(),
-                $node->method()
-            );
+            $complexity = $this->complexityOfNode($node);
 
             $results[$node->id()] = [
                 'complexity' => $complexity,
-                'level' => self::getComplexityLevel($complexity),
+                'level' => $complexity === null ? null : self::getComplexityLevel($complexity),
+                'language' => $node->language(),
                 'file' => $node->file(),
                 'line' => $node->line(),
             ];
         }
 
         return $results;
+    }
+
+    private function complexityOfNode(\FlowEngine\Domain\Flow\Node $node): ?int
+    {
+        if ($node->language() === 'php') {
+            return $this->calculateMethodComplexity($node->file(), $node->class(), $node->method());
+        }
+
+        return ($this->counters[$node->language()] ?? null)?->complexityOf($node);
     }
 
     /**
@@ -175,7 +210,7 @@ final class ComplexityAnalyzer
         $all = $this->analyzeAll();
 
         return array_filter($all, function ($data) {
-            return in_array($data['level'], ['HIGH', 'CRITICAL']);
+            return in_array($data['level'], ['HIGH', 'CRITICAL'], true);
         });
     }
 
@@ -188,8 +223,8 @@ final class ComplexityAnalyzer
     {
         $all = $this->analyzeAll();
 
-        $complexities = array_column($all, 'complexity');
-
+        $complexities = [];
+        $notComputed = [];
         $byLevel = [
             'LOW' => 0,
             'MEDIUM' => 0,
@@ -198,16 +233,29 @@ final class ComplexityAnalyzer
         ];
 
         foreach ($all as $data) {
+            if ($data['complexity'] === null) {
+                $notComputed[$data['language']] = ($notComputed[$data['language']] ?? 0) + 1;
+                continue;
+            }
+
+            $complexities[] = $data['complexity'];
             $byLevel[$data['level']]++;
         }
 
+        ksort($notComputed);
+
+        // Nada calculado em um grafo nao vazio: media/maximo/minimo sao "sem dado" (null), nao 0.
+        $hasNoData = $complexities === [] && $all !== [];
+
         return [
             'total' => count($all),
-            'avgComplexity' => count($complexities) > 0
+            'computed' => count($complexities),
+            'notComputed' => $notComputed,
+            'avgComplexity' => $hasNoData ? null : (count($complexities) > 0
                 ? round(array_sum($complexities) / count($complexities), 2)
-                : 0,
-            'maxComplexity' => count($complexities) > 0 ? max($complexities) : 0,
-            'minComplexity' => count($complexities) > 0 ? min($complexities) : 0,
+                : 0),
+            'maxComplexity' => $hasNoData ? null : (count($complexities) > 0 ? max($complexities) : 0),
+            'minComplexity' => $hasNoData ? null : (count($complexities) > 0 ? min($complexities) : 0),
             'byLevel' => $byLevel,
         ];
     }

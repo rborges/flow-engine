@@ -92,7 +92,10 @@ class Svc {
 
     public function test_orphan_without_evidence_keeps_its_confidence(): void
     {
-        $flow = new Flow([new Node('App\Dead', 'unused', __FILE__, 1)], []);
+        $flow = new Flow([
+            new Node('App\Dead', 'unused', __FILE__, 1),
+            new Node('App\HomeController', 'index', __FILE__, 1),
+        ], []);
         $orphans = (new OrphanCodeDetector($flow, new MetricsAnalyzer($flow)))->orphanMethods();
 
         $this->assertTrue($orphans[0]->isSafeToRemove());

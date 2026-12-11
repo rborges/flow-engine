@@ -236,4 +236,25 @@ final class BugDetectorTest extends TestCase
         $this->assertCount(2, $bugs);
         $this->assertGreaterThanOrEqual($bugs[1]->bugScore, $bugs[0]->bugScore);
     }
+
+    public function test_python_missing_return_type_is_info_with_zero_score_outside_the_total(): void
+    {
+        $flow     = $this->makeFlow();
+        $detector = new BugDetector($flow, new MetricsAnalyzer($flow));
+
+        $bugs = $detector->detectBugs([
+            $this->rawFinding('python:m::f', Bug::TYPE_PYTHON_MISSING_RETURN_TYPE, 0.9),
+            $this->rawFinding('python:m::g', Bug::TYPE_PYTHON_MUTABLE_DEFAULT, 0.9),
+        ], 5);
+
+        $byType = [];
+        foreach ($bugs as $bug) {
+            $byType[$bug->type] = $bug;
+        }
+
+        $this->assertSame('INFO', $byType[Bug::TYPE_PYTHON_MISSING_RETURN_TYPE]->severity);
+        $this->assertSame(0, $byType[Bug::TYPE_PYTHON_MISSING_RETURN_TYPE]->bugScore);
+        $this->assertSame(1, $detector->stats($bugs)['totalBugs']);
+        $this->assertSame(1, $detector->stats($bugs)['bySeverity']['INFO']);
+    }
 }

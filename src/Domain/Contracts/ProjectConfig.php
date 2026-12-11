@@ -23,6 +23,9 @@ interface ProjectConfig
     /** @return array<string, string[]> Layer name => namespace prefixes */
     public function architectureLayers(): array;
 
+    /** @return float Fraction (0-1) of Unknown nodes above which architecture coverage is flagged; default 0.5 */
+    public function architectureUnknownThreshold(): float;
+
     public function livewireNamespace(): string;
 
     /** @return string[] Custom class/method name patterns that are never orphans */
