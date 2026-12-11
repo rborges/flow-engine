@@ -6,6 +6,8 @@ use FlowEngine\Domain\Flow\SymbolDTO;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;
+use FlowEngine\Domain\Flow\NodeIdCodec;
+use FlowEngine\Domain\Flow\UnresolvedCall;
 
 /**
  * TypeScriptParser (prototype)
@@ -20,6 +22,9 @@ use FlowEngine\Domain\Flow\NodeFactory;
 final class TypeScriptParser implements FileParser
 {
     private const NAMESPACE_PATTERN = '/^(?:(?:(?:export|declare)\s+)*(?:namespace|module)\s+(?<name>[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*|["\'][^"\']+["\'])|declare\s+(?<global>global))\s*(?<open>\{)?\s*(?<trivia>(?:\/\/.*|\/\*.*)?)$/';
+
+    /** `class X`, `abstract class X`, `export [default] [abstract] class X`; `class extends Base` has no name. */
+    private const CLASS_DECLARATION = '/^(?:export\s+(?:default\s+)?)?(?:abstract\s+)?class\s+(?!(?:extends|implements)\b)([A-Za-z_$][\w$]*)/';
 
     /** Bytes of preceding code that the per-character heuristics may inspect. */
     private const LOOKBEHIND_BYTES = 4096;
@@ -37,19 +42,21 @@ final class TypeScriptParser implements FileParser
      * `diagnostics` lists declarations (`function`/`class`, exported or not) seen by prefix at
      * module or namespace level that did not become a node, so the gap is visible.
      *
-     * @return array{nodes: Node[], edges: Edge[], symbols: array<int, mixed>, diagnostics: array<int, array{line: int, text: string}>}
+     * `unresolved` lists the method calls whose receiver has no declared type (never an edge).
+     *
+     * @return array{nodes: Node[], edges: Edge[], symbols: array<int, mixed>, diagnostics: array<int, array{line: int, text: string}>, unresolved: UnresolvedCall[]}
      */
     public function parse(string $file): array
     {
         $this->jsxSyntax = in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), ['jsx', 'tsx'], true);
         $content = @file_get_contents($file);
         if ($content === false) {
-            return ['nodes' => [], 'edges' => [], 'symbols' => [], 'diagnostics' => []];
+            return ['nodes' => [], 'edges' => [], 'symbols' => [], 'diagnostics' => [], 'unresolved' => []];
         }
 
         $lines = preg_split("/\r\n|\n|\r/", $content);
         if (!is_array($lines)) {
-            return ['nodes' => [], 'edges' => [], 'symbols' => [], 'diagnostics' => []];
+            return ['nodes' => [], 'edges' => [], 'symbols' => [], 'diagnostics' => [], 'unresolved' => []];
         }
 
         $module = $this->moduleNameFromPath($file);
@@ -82,10 +89,19 @@ final class TypeScriptParser implements FileParser
         /** @var array<int, array{startDepth: int, endLine: int|null, bodyOpened: bool, expressionBody: bool, expressionNesting: int, arrowLine: int|null}> */
         $nodeTracking = [];
 
+        /** @var array<int, string> line number => structural code, for the type scans after pass 1 */
+        $structuralByLine = [];
+        /** @var array<string, array<string, string>> qualified class => method => node id */
+        $classMembers = [];
+        /** @var array<string, string[]> qualified class => structural lines at member level */
+        $classMemberLines = [];
+        /** @var array<string, array<string, true>> short class name => qualified names */
+        $classShortNames = [];
+
         $arrowDeclarationStarts = $this->arrowDeclarationStarts($lines);
 
-        // Pre-pass: collect local import statements for edge emission after node collection.
-        $localImports = $this->parseImports($lines, $file, $arrowDeclarationStarts);
+        // Pre-pass: every import binding (local name => origin), to resolve imported calls and receiver types.
+        $bindings = $this->parseImports($lines, $file, $arrowDeclarationStarts);
 
         // Pre-pass: collect all symbols (imports including npm, exports, top-level identifiers).
         $symbols = $this->collectSymbols($lines, $file, $arrowDeclarationStarts);
@@ -143,6 +159,7 @@ final class TypeScriptParser implements FileParser
                 isset($arrowDeclarationStarts[$lineNo]),
             );
             $structuralLine = $this->withTemplateMarker($structuralLine, $lexicalState);
+            $structuralByLine[$lineNo] = $structuralLine;
             $templateOpen = $lexicalState['templateStack'] !== [];
             $depth += substr_count($structuralLine, '{') - substr_count($structuralLine, '}');
             $classDeclarationDepths = array_values(array_filter(
@@ -207,13 +224,16 @@ final class TypeScriptParser implements FileParser
             }
 
             // Class declaration
-            if (preg_match('/^(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/', $trim, $m)) {
+            if (preg_match(self::CLASS_DECLARATION, $trim, $m)) {
                 if (!in_array($depthBefore, $classDeclarationDepths, true)) {
                     $suppressedClassDepth = $depthBefore;
                     $pendingDecorators = [];
                     continue;
                 }
                 $currentClass = $m[1];
+                $qualifiedClass = $this->namespacedModule($module, $namespaceStack) . '.' . $currentClass;
+                $classShortNames[$currentClass][$qualifiedClass] = true;
+                $classMembers[$qualifiedClass] ??= [];
                 $classDepth       = $depthBefore;
                 $classDecorators  = $pendingDecorators;
                 $pendingDecorators = [];
@@ -327,6 +347,7 @@ final class TypeScriptParser implements FileParser
                 && $suppressedClassDepth === null
             ) {
                 $className = $this->namespacedModule($module, $namespaceStack) . '.' . $currentClass;
+                $classMemberLines[$className][] = $structuralLine;
 
                 // Class method: [modifiers] methodName( or [modifiers] methodName<
                 if (preg_match(
@@ -342,6 +363,7 @@ final class TypeScriptParser implements FileParser
                         $metadata = $this->buildMethodMetadata($pendingDecorators, $classDecorators);
                         $node     = $this->nodeFactory->create($className, $name, $file, $lineNo, $this->language, $metadata ?: null);
                         $nodes[]  = $node;
+                        $classMembers[$className][$name] = $node->id();
                         $nodeTracking[count($nodes) - 1] = $this->initialTracking($trim, $depthBefore, $lineNo, $lexicalState['lastOpenedBraceIsBody']);
                         $pendingDecorators = [];
                         continue;
@@ -357,6 +379,7 @@ final class TypeScriptParser implements FileParser
                         $metadata = $this->buildMethodMetadata($pendingDecorators, $classDecorators);
                         $node     = $this->nodeFactory->create($className, $name, $file, $lineNo, $this->language, $metadata ?: null);
                         $nodes[]  = $node;
+                        $classMembers[$className][$name] = $node->id();
                         $nodeTracking[count($nodes) - 1] = $this->initialTracking(
                             $trim,
                             $depthBefore,
@@ -447,9 +470,33 @@ final class TypeScriptParser implements FileParser
             }
         }
 
+        $classByShortName = [];
+        foreach ($classShortNames as $shortName => $qualifiedNames) {
+            if (count($qualifiedNames) === 1) {
+                $classByShortName[$shortName] = (string) array_key_first($qualifiedNames);
+            }
+        }
+        $localTypes = [];
+        foreach ($nodes as $node) {
+            $localTypes[$node->id()] = $this->localTypesOf($node, $structuralByLine);
+        }
+        $callResolver = new TypeScriptCallResolver(
+            $this->language,
+            $file,
+            $bindings,
+            $classMembers,
+            $this->classPropertyTypes($classMemberLines),
+            $classByShortName,
+            $this->nonClassTypeNames($structuralByLine),
+            $localTypes
+        );
+        /** @var UnresolvedCall[] $unresolved */
+        $unresolved = [];
+
         // Pass 2: collect edges.
         $currentNodeId = null;
         $currentClass  = null;
+        $classQualified = null;
         $classDepth    = null;
         $depth         = 0;
         $classDeclarationDepths = [0];
@@ -560,6 +607,7 @@ final class TypeScriptParser implements FileParser
 
             if ($currentClass !== null && $classDepth !== null && $depth <= $classDepth) {
                 $currentClass = null;
+                $classQualified = null;
                 $classDepth   = null;
             }
 
@@ -581,7 +629,7 @@ final class TypeScriptParser implements FileParser
             }
 
             // Class declaration
-            if (preg_match('/^(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/', $trim, $m)) {
+            if (preg_match(self::CLASS_DECLARATION, $trim, $m)) {
                 if (!in_array($depthBefore, $classDeclarationDepths, true)) {
                     $suppressedClassDepth = $depthBefore;
                     $suppressedParentNodeId = $currentNodeId;
@@ -589,6 +637,7 @@ final class TypeScriptParser implements FileParser
                     continue;
                 }
                 $currentClass = $m[1];
+                $classQualified = $this->namespacedModule($module, $namespaceStack) . '.' . $currentClass;
                 $classDepth   = $depthBefore;
                 $currentNodeId = null;
                 continue;
@@ -693,50 +742,145 @@ final class TypeScriptParser implements FileParser
                 }
             }
 
-            // Intra-file call to known top-level functions
-            if (preg_match_all('/\b([A-Za-z_$][\w$]*)\s*\(/', $edgeMask, $allM)) {
+            // Calls to top-level functions of this file or to symbols imported from another file.
+            // A name preceded by `.` is a method call, handled by the receiver resolver below.
+            if (preg_match_all('/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/', $edgeMask, $allM)) {
                 foreach ($allM[1] as $called) {
-                    $targetNodeId = $this->resolveTopLevelCall($topLevel, $namespaceStack, $called);
-                    if ($targetNodeId !== null && $targetNodeId !== $currentNodeId) {
-                        $edges[] = new Edge($currentNodeId, $targetNodeId, $called, 'ts_call');
-                    }
+                    $this->appendBareCall($edges, $callResolver, $topLevel, $namespaceStack, $called, $currentNodeId);
                 }
             }
 
             // A call may continue on the next structural line: `invoke\n(args)`.
-            if (preg_match('/\b([A-Za-z_$][\w$]*)\s*$/', $edgeMask, $continuedCall)
+            if (preg_match('/(?<![\w$.])([A-Za-z_$][\w$]*)\s*$/', $edgeMask, $continuedCall)
                 && preg_match('/^(?:\(|\?\.\s*\()/', $this->nextStructuralLine($lines, $idx + 1, $lexicalState) ?? '')
             ) {
-                $targetNodeId = $this->resolveTopLevelCall($topLevel, $namespaceStack, $continuedCall[1]);
-                if ($targetNodeId !== null && $targetNodeId !== $currentNodeId) {
-                    $edges[] = new Edge($currentNodeId, $targetNodeId, $continuedCall[1], 'ts_call');
-                }
+                $this->appendBareCall($edges, $callResolver, $topLevel, $namespaceStack, $continuedCall[1], $currentNodeId);
             }
+
+            $memberCalls = $callResolver->memberCalls($edgeMask, $lineNo, $currentNodeId, $classQualified);
+            array_push($edges, ...$memberCalls['edges']);
+            array_push($unresolved, ...$memberCalls['unresolved']);
         }
 
-        // Post-pass: emit virtual import_call edges from the first node in this file.
-        // CrossLanguageEdgeDetector resolves ts_import:{module}::{symbol} targets to real node IDs.
-        if ($localImports !== [] && $nodes !== []) {
-            $fromNodeId = $nodes[0]->id();
-            foreach ($localImports as $import) {
-                foreach ($import['symbols'] as $symbol) {
-                    $edges[] = new Edge(
-                        $fromNodeId,
-                        'ts_import:' . $import['resolvedModule'] . '::' . $symbol,
-                        $symbol,
-                        'import_call'
-                    );
-                }
+        return ['nodes' => $nodes, 'edges' => $edges, 'symbols' => $symbols, 'diagnostics' => $diagnostics, 'unresolved' => $unresolved];
+    }
+
+    /**
+     * Calls `name(...)`: a top-level function of this file (edge to its node) or a symbol imported
+     * from another file of the project (virtual `ts_import:` edge, resolved to the real node by
+     * CrossLanguageEdgeDetector). Calls to anything else are not edges.
+     *
+     * @param Edge[] $edges
+     * @param array<string, string> $topLevel
+     * @param array<int, array{name: string, depth: int}> $namespaceStack
+     */
+    private function appendBareCall(
+        array &$edges,
+        TypeScriptCallResolver $callResolver,
+        array $topLevel,
+        array $namespaceStack,
+        string $called,
+        string $currentNodeId
+    ): void {
+        $targetNodeId = $this->resolveTopLevelCall($topLevel, $namespaceStack, $called);
+
+        if ($targetNodeId !== null) {
+            if ($targetNodeId !== $currentNodeId) {
+                $edges[] = new Edge($currentNodeId, $targetNodeId, $called, 'ts_call');
             }
+
+            return;
         }
 
-        return ['nodes' => $nodes, 'edges' => $edges, 'symbols' => $symbols, 'diagnostics' => $diagnostics];
+        $importedCall = $callResolver->importedCall($called, $currentNodeId);
+        if ($importedCall !== null) {
+            $edges[] = $importedCall;
+        }
+    }
+
+    /**
+     * Declared types visible inside a node: its parameters and the typed locals of its body.
+     *
+     * @param array<int, string> $structuralByLine
+     * @return array<string, ?string>
+     */
+    private function localTypesOf(Node $node, array $structuralByLine): array
+    {
+        $from = $node->line() ?? 1;
+        $endLine = $node->metadata()['endLine'] ?? $from;
+        $to = is_int($endLine) ? max($from, $endLine) : $from;
+
+        $types = [];
+        foreach (TypeScriptTypeScanner::parameters(TypeScriptTypeScanner::signatureText($structuralByLine, $from, $to)) as $parameter) {
+            $types[$parameter['name']] = $parameter['type'];
+        }
+
+        $body = '';
+        for ($line = $from; $line <= $to; $line++) {
+            $body .= ($structuralByLine[$line] ?? '') . "\n";
+        }
+
+        return TypeScriptTypeScanner::localVariables($body) + $types;
+    }
+
+    /**
+     * Declared property types of each class: typed members and constructor parameter properties.
+     *
+     * @param array<string, string[]> $classMemberLines
+     * @return array<string, array<string, ?string>>
+     */
+    private function classPropertyTypes(array $classMemberLines): array
+    {
+        $byClass = [];
+        foreach ($classMemberLines as $class => $memberLines) {
+            $types = [];
+            $parenDepth = 0;
+            foreach ($memberLines as $memberLine) {
+                // Lines inside a parameter list are parameters, not properties.
+                $property = $parenDepth === 0 ? TypeScriptTypeScanner::typedProperty($memberLine) : null;
+                if ($property !== null) {
+                    $types[$property['name']] = $property['type'];
+                }
+                $parenDepth = max(0, $parenDepth + substr_count($memberLine, '(') - substr_count($memberLine, ')'));
+            }
+
+            $members = implode("\n", $memberLines);
+            if (preg_match('/\bconstructor\s*\(/', $members, $constructor, PREG_OFFSET_CAPTURE)) {
+                foreach (TypeScriptTypeScanner::parameters(substr($members, $constructor[0][1])) as $parameter) {
+                    if ($parameter['promoted']) {
+                        $types[$parameter['name']] = $parameter['type'];
+                    }
+                }
+            }
+
+            $byClass[$class] = $types;
+        }
+
+        return $byClass;
+    }
+
+    /**
+     * Names of the `interface`/`type`/`enum` declared in the file: a call through one of them is
+     * dynamic dispatch, not a call to a class that is simply outside the project.
+     *
+     * @param array<int, string> $structuralByLine
+     * @return array<string, true>
+     */
+    private function nonClassTypeNames(array $structuralByLine): array
+    {
+        preg_match_all(
+            '/^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:const\s+)?(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)/m',
+            implode("\n", $structuralByLine),
+            $matches
+        );
+
+        return array_fill_keys($matches[1], true);
     }
 
     /**
      * A `function`/`class` declaration (optionally `export`, `export default`, `abstract`,
      * `async`) that none of the node-producing patterns in parse() accepts. Known cases:
-     * `export default class Foo {}`, anonymous `export default function () {}`, generators
+     * anonymous `export default class {}` / `export default function () {}`, generators
      * (`function* name`).
      */
     private function isUnmodeledDeclaration(string $trim, int $depthBefore): bool
@@ -745,22 +889,25 @@ final class TypeScriptParser implements FileParser
             return false;
         }
 
-        return !preg_match('/^(?:export\s+)?(?:abstract\s+)?class\s+[A-Za-z_$][\w$]*/', $trim)
+        return !preg_match(self::CLASS_DECLARATION, $trim)
             && !preg_match('/^export\s+default\s+(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*[(<]/', $trim)
             && !preg_match('/^export\s+(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*[(<]/', $trim)
             && !($depthBefore === 0 && preg_match('/^(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*[(<]/', $trim));
     }
 
     /**
-     * Pre-pass: collect local import statements from the file.
-     * Skips type-only imports, side-effect imports, and npm package specifiers.
+     * Pre-pass: every import binding of the file (local name => origin).
+     *
+     * `module` is the dot-notation module of a relative or `@/` import that resolves inside the
+     * project, null for npm packages and anything outside it. `exported` is the name the module
+     * exports (the alias is only the local name). Side-effect imports and asset imports bind nothing.
      *
      * @param string[] $lines
-     * @return array<int, array{symbols: string[], resolvedModule: string}>
+     * @return array<string, array{module: ?string, exported: string, kind: string}>
      */
     private function parseImports(array $lines, string $file, array $arrowDeclarationStarts): array
     {
-        $imports  = [];
+        $bindings = [];
         $buffer   = '';
         $buffering = false;
         $lexicalState = $this->newLexicalState();
@@ -780,7 +927,7 @@ final class TypeScriptParser implements FileParser
                 $buffer .= ' ' . $trim;
                 if (str_contains($trim, '}')) {
                     $buffering = false;
-                    $this->processImportLine($buffer, $file, $imports);
+                    $this->processImportLine($buffer, $file, $bindings);
                     $buffer = '';
                 }
                 continue;
@@ -790,13 +937,8 @@ final class TypeScriptParser implements FileParser
                 continue;
             }
 
-            // Skip type-only imports: import type { ... }
-            if (preg_match('/^import\s+type\b/', $trim)) {
-                continue;
-            }
-
             if (str_contains($trim, 'from')) {
-                $this->processImportLine($trim, $file, $imports);
+                $this->processImportLine($trim, $file, $bindings);
             } elseif (str_contains($trim, '{') && !str_contains($trim, '}')) {
                 // Multi-line named import starts here
                 $buffering = true;
@@ -804,71 +946,61 @@ final class TypeScriptParser implements FileParser
             }
         }
 
-        return $imports;
+        return $bindings;
     }
 
     /**
-     * Parse one (possibly assembled multi-line) import statement and append to $imports.
+     * Parse one (possibly assembled multi-line) import statement and add its bindings.
      *
-     * @param array<int, array{symbols: string[], resolvedModule: string}> $imports
+     * @param array<string, array{module: ?string, exported: string, kind: string}> $bindings
      */
-    private function processImportLine(string $line, string $file, array &$imports): void
+    private function processImportLine(string $line, string $file, array &$bindings): void
     {
-        if (!preg_match('/from\s+[\'"]([^\'"]+)[\'"]/', $line, $fromMatch)) {
+        if (!preg_match('/^import\s+(?:type\s+)?(.+?)\s*\bfrom\s*[\'"]([^\'"]+)[\'"]/s', $line, $match)) {
             return;
         }
 
-        $specifier = $fromMatch[1];
-
-        // Skip npm packages (no relative prefix and not the @/ project alias)
-        if (!str_starts_with($specifier, '.') && !str_starts_with($specifier, '@/')) {
-            return;
-        }
+        [, $clause, $specifier] = $match;
 
         // Skip non-code asset imports
         if (preg_match('/\.(css|scss|sass|less|json|svg|png|jpg|gif|woff|ttf|eot)$/', $specifier)) {
             return;
         }
 
-        $resolvedModule = $this->resolveModulePath($file, $specifier);
-        if ($resolvedModule === null) {
-            return;
+        $module = str_starts_with($specifier, '.') || str_starts_with($specifier, '@/')
+            ? $this->resolveModulePath($file, $specifier)
+            : null;
+
+        // Namespace import: import * as X from '...'
+        if (preg_match('/\*\s*as\s+([A-Za-z_$][\w$]*)/', $clause, $namespace)) {
+            $bindings[$namespace[1]] = ['module' => $module, 'exported' => '__namespace', 'kind' => 'namespace'];
         }
 
-        $symbols = [];
-
-        // Named import: import { X, Y as Z } from '...'
-        if (preg_match('/import\s+\{([^}]+)\}/', $line, $namedMatch)) {
-            foreach (preg_split('/\s*,\s*/', trim($namedMatch[1])) as $sym) {
-                $sym = trim($sym);
-                // Skip inline type-only members: { type Foo, Bar }
-                if (str_starts_with($sym, 'type ')) {
+        // Named import: import { X, Y as Z, type T } from '...'
+        if (preg_match('/\{([^}]*)\}/', $clause, $named)) {
+            foreach (explode(',', $named[1]) as $member) {
+                $member = trim((string) preg_replace('/^type\s+/', '', trim($member)));
+                if (preg_match('/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/', $member, $aliased)) {
+                    [, $exported, $local] = $aliased;
+                } elseif (preg_match('/^[A-Za-z_$][\w$]*$/', $member)) {
+                    $exported = $local = $member;
+                } else {
                     continue;
                 }
-                // Strip alias "X as localName" → keep the exported name X
-                $sym = trim((string) preg_replace('/\s+as\s+\S+.*/', '', $sym));
-                if ($sym !== '') {
-                    $symbols[] = $sym;
-                }
+                $isDefault = $exported === 'default';
+                $bindings[$local] = [
+                    'module'   => $module,
+                    'exported' => $isDefault ? $local : $exported,
+                    'kind'     => $isDefault ? 'default' : 'named',
+                ];
             }
         }
 
-        // Default import: import X from '...' (no braces, no *)
-        if ($symbols === [] && preg_match('/^import\s+([A-Za-z_$][\w$]*)\s+from/', $line, $defMatch)) {
-            $symbols[] = $defMatch[1];
+        // Default import: import X from '...' / import X, { Y } from '...'
+        $withoutOthers = (string) preg_replace(['/\{[^}]*\}/', '/\*\s*as\s+\S+/'], '', $clause);
+        if (preg_match('/^\s*([A-Za-z_$][\w$]*)\s*,?\s*$/', $withoutOthers, $default)) {
+            $bindings[$default[1]] = ['module' => $module, 'exported' => $default[1], 'kind' => 'default'];
         }
-
-        // Namespace import: import * as X from '...'
-        if ($symbols === [] && preg_match('/import\s+\*\s+as\s+([A-Za-z_$][\w$]*)/', $line, $nsMatch)) {
-            // Wildcard: resolver will pick the first exported symbol from the target module
-            $symbols[] = '__namespace';
-        }
-
-        if ($symbols === []) {
-            return;
-        }
-
-        $imports[] = ['symbols' => $symbols, 'resolvedModule' => $resolvedModule];
     }
 
     /**
@@ -1062,7 +1194,7 @@ final class TypeScriptParser implements FileParser
         }
 
         return implode('.', array_map(
-            $this->encodeIdentitySegment(...),
+            NodeIdCodec::encodeTypeScriptSegment(...),
             explode('/', $relative),
         ));
     }
@@ -1224,7 +1356,7 @@ final class TypeScriptParser implements FileParser
         }
 
         return implode('.', array_map(
-            $this->encodeIdentitySegment(...),
+            NodeIdCodec::encodeTypeScriptSegment(...),
             explode('/', $relative),
         ));
     }
@@ -1239,7 +1371,7 @@ final class TypeScriptParser implements FileParser
         }
 
         $encodedNamespace = implode('.', array_map(
-            $this->encodeIdentitySegment(...),
+            NodeIdCodec::encodeTypeScriptSegment(...),
             array_column($namespaceStack, 'name'),
         ));
 
@@ -1272,15 +1404,6 @@ final class TypeScriptParser implements FileParser
         }
 
         return null;
-    }
-
-    private function encodeIdentitySegment(string $segment): string
-    {
-        return str_replace(
-            ['%', '.', '~', '/'],
-            ['%25', '%2E', '%7E', '%2F'],
-            $segment,
-        );
     }
 
     /** @return string[] */

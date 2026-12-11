@@ -44,7 +44,7 @@ The repository includes `.mcp.json`:
 | Tool | Purpose |
 | --- | --- |
 | `flow_map` | Structural map of the project: areas, entrypoints, languages. Single-project maps also carry `parseDiagnostics` (declarations the parser saw and did not turn into nodes). |
-| `flow_find` | Find nodes by name substring when the exact ID is unknown. |
+| `flow_find` | Find nodes by name substring when the exact ID is unknown. The match is tolerant: it also tries the decoded ID and ignores separators and case. |
 | `flow_lookup` | Focused details for a node, area, or entrypoint. |
 | `flow_context` | Compact, AI-ready context for the project or an area. |
 | `flow_impact` | Change impact (affected nodes) for a target node. |
@@ -81,7 +81,7 @@ The architecture section of `flow_context` says `Status: NOT EVALUATED (<reason>
 `flow_map` over a single project returns `parseDiagnostics`: `{"total": N, "items": [{"file", "line", "text"}, ...]}`
 with the first 20 items. Each item is a line that starts a declaration (`def`/`async def`/`class` in Python,
 `function`/`class` in TypeScript and JavaScript) which the parser saw but did not turn into a node, for example
-`export default class Foo {}`. The graph has no node there, so a missing symbol in `flow_find` or `flow_lookup`
+an anonymous `export default class {}` or a generator `function* gen() {}`. The graph has no node there, so a missing symbol in `flow_find` or `flow_lookup`
 may be a parser gap, not an absent symbol. `total: 0` means every declaration the parser looked at became a node.
 Go, Dart and PHP do not report diagnostics yet, and catalog maps do not carry the field. A graph with zero nodes
 over a project that has source files adds the warning `0 nodes from N source files; check context.type/scan.include`.
@@ -125,6 +125,10 @@ Workflow:
   proxy config, or other infrastructure rather than application code.
 - Use flow_find when you need the exact node ID for a class, method, function,
   route, command, or module.
+- `flow_find` matches the readable name as well as the encoded ID, and ignores
+  separators and case: `user.service` finds `typescript:src.user%2Eservice.UserService::getUser`,
+  and `verify-integrity`, `verify_integrity` and `verifyIntegrity` find the same node. The ID it
+  returns is always the encoded one; pass that to the other tools.
 - `flow_find` returns `didYouMean` suggestions when a valid `type` filter hides
   matches from another searchable type. For example, `type=method` with a class
   name can suggest the class result instead of returning only an empty list.

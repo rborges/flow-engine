@@ -16,6 +16,12 @@ use FlowEngine\Domain\Flow\Node;
  * 1. Build a route index from all nodes that have `http_path` metadata.
  * 2. For each `http_call` edge, extract the METHOD:path key and look up the index.
  * 3. If a match is found, append a new resolved edge (original virtual edge is kept).
+ *
+ * `ts_import:` edges are the exception: they are placeholders for a symbol of another file,
+ * never a node. The placeholder is replaced by the real edge, or dropped when the target is
+ * not in the project (an edge to an id that is not a node would be a lie in the graph).
+ * A target found through the class (`{module}::{Class}` -> first method) is only a guess at
+ * which method the caller means, so that edge is `inferred`.
  */
 final class CrossLanguageEdgeDetector
 {
@@ -29,13 +35,19 @@ final class CrossLanguageEdgeDetector
         $routeIndex  = $this->buildRouteIndex($nodes);
         $importIndex = $this->buildImportIndex($nodes);
 
-        if ($routeIndex === [] && $importIndex === []) {
+        if ($routeIndex === [] && $importIndex['exact'] === [] && $importIndex['firstMethod'] === []) {
             return $edges;
         }
 
         $resolved = [];
+        $kept = [];
 
         foreach ($edges as $edge) {
+            $isImportPlaceholder = $edge->type() === 'import_call' && str_starts_with($edge->to(), 'ts_import:');
+            if (!$isImportPlaceholder) {
+                $kept[] = $edge;
+            }
+
             // HTTP call resolution (existing behaviour)
             if ($routeIndex !== [] && $edge->type() === 'http_call') {
                 $to = $edge->to();
@@ -49,19 +61,21 @@ final class CrossLanguageEdgeDetector
             }
 
             // TypeScript/JavaScript import resolution
-            if ($importIndex !== [] && $edge->type() === 'import_call') {
-                $to = $edge->to();
-                if (str_starts_with($to, 'ts_import:')) {
-                    $key           = substr($to, strlen('ts_import:'));
-                    $matchedNodeId = $importIndex[$key] ?? null;
-                    if ($matchedNodeId !== null && $matchedNodeId !== $edge->from()) {
-                        $resolved[] = new Edge($edge->from(), $matchedNodeId, $edge->method(), 'import_call', $edge->confidence());
-                    }
+            if ($isImportPlaceholder) {
+                $key = substr($edge->to(), strlen('ts_import:'));
+                $matchedNodeId = $importIndex['exact'][$key] ?? null;
+                $confidence = $edge->confidence();
+                if ($matchedNodeId === null) {
+                    $matchedNodeId = $importIndex['firstMethod'][$key] ?? null;
+                    $confidence = Edge::INFERRED;
+                }
+                if ($matchedNodeId !== null && $matchedNodeId !== $edge->from()) {
+                    $resolved[] = new Edge($edge->from(), $matchedNodeId, $edge->method(), 'import_call', $confidence);
                 }
             }
         }
 
-        return array_merge($edges, $resolved);
+        return array_merge($kept, $resolved);
     }
 
     /**
@@ -97,18 +111,19 @@ final class CrossLanguageEdgeDetector
     /**
      * Build import index for TypeScript/JavaScript nodes.
      *
-     * For top-level exported functions/constants:
+     * `exact`, for top-level exported functions/constants and for each method of a class:
      *   key = "{modulePath}::{symbolName}"  →  nodeId
+     *   (a method's modulePath ends with the class: "src.services.UserService::getUser")
      *
-     * For class methods (modulePart ends with an UpperCase segment = class name):
+     * `firstMethod`, for a class imported by name (`import { UserService }`):
      *   key = "{parentModule}::{ClassName}"  →  first method's nodeId
      *
      * @param Node[] $nodes
-     * @return array<string, string>
+     * @return array{exact: array<string, string>, firstMethod: array<string, string>}
      */
     private function buildImportIndex(array $nodes): array
     {
-        $index = [];
+        $index = ['exact' => [], 'firstMethod' => []];
 
         foreach ($nodes as $node) {
             if (!in_array($node->language(), ['typescript', 'javascript'], true)) {
@@ -140,15 +155,16 @@ final class CrossLanguageEdgeDetector
                     // Class: index by "{parentModule}::{ClassName}" → first method encountered
                     $parentModule = substr($modulePart, 0, $dotPos);
                     $classKey     = $parentModule . '::' . $lastSegment;
-                    if (!isset($index[$classKey])) {
-                        $index[$classKey] = $id;
+                    if (!isset($index['firstMethod'][$classKey])) {
+                        $index['firstMethod'][$classKey] = $id;
                     }
+                    $index['exact'][$modulePart . '::' . $methodName] ??= $id;
                     continue;
                 }
             }
 
             // Top-level function/const: index by "{modulePart}::{methodName}"
-            $index[$modulePart . '::' . $methodName] = $id;
+            $index['exact'][$modulePart . '::' . $methodName] = $id;
         }
 
         return $index;

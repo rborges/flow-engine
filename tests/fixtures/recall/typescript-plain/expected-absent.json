@@ -1,3 +1,4 @@
 [
-  { "from": "typescript:src.user%2Eservice.UserService::getUser", "to": "typescript:src.helpers::formatName" }
+  { "from": "typescript:src.user%2Eservice.UserService::getUser", "to": "typescript:src.helpers::formatName" },
+  { "from": "typescript:src.report.ReportService::loose", "to": "typescript:src.user%2Eservice.UserService::getUser" }
 ]

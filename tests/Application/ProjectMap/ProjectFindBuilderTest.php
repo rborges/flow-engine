@@ -378,4 +378,46 @@ final class ProjectFindBuilderTest extends TestCase
         $this->assertSame(['FlowEngine\\Bootstrap\\Container'], array_column($result['matches'], 'id'));
         $this->assertSame([], $result['didYouMean']);
     }
+
+    // -------------------------------------------------------------------------
+    // Encoded ids and naming styles (T30, T16)
+    // -------------------------------------------------------------------------
+
+    public function test_decoded_typescript_name_finds_the_encoded_class_and_returns_the_encoded_id(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('user%2Eservice.UserService', 'getUser', __FILE__, 3, 'typescript'),
+            new Node('App\\Other', 'run', __FILE__, 1),
+        ]);
+
+        foreach (['user.service', 'user%2Eservice', 'user%2eservice', 'UserService'] as $query) {
+            $result = $this->builder->findInProject('/project', $flow, $query, null, 10);
+
+            $this->assertSame(['user%2Eservice.UserService'], array_column($result['matches'], 'id'), $query);
+        }
+    }
+
+    public function test_decoded_go_path_finds_the_encoded_module(): void
+    {
+        $flow = $this->buildFlow([new Node('~path~.cmd.my_2Dapp', 'main', __FILE__, 1, 'go')]);
+
+        $result = $this->builder->findInProject('/project', $flow, 'my-app', null, 10);
+
+        $this->assertSame(['~path~.cmd.my_2Dapp'], array_column($result['matches'], 'id'));
+    }
+
+    public function test_method_query_ignores_separators_and_case(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('src.integrity', 'verifyIntegrity', __FILE__, 1, 'typescript'),
+            new Node('src.other', 'verify_integrity_batch', __FILE__, 1, 'python'),
+            new Node('src.unrelated', 'save', __FILE__, 1, 'typescript'),
+        ]);
+
+        foreach (['verify-integrity', 'verify_integrity', 'verifyIntegrity'] as $query) {
+            $result = $this->builder->findInProject('/project', $flow, $query, 'method', 10);
+
+            $this->assertEqualsCanonicalizing(['src.integrity', 'src.other'], array_column($result['matches'], 'id'), $query);
+        }
+    }
 }

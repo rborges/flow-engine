@@ -104,10 +104,10 @@ PY);
         self::assertSame([], $result['diagnostics']);
     }
 
-    public function test_typescript_reports_export_default_class_and_other_unmodeled_declarations(): void
+    public function test_typescript_reports_anonymous_default_class_and_other_unmodeled_declarations(): void
     {
         $file = $this->write('a.ts', <<<'TS'
-export default class Foo {
+export default class {
   bar() { return 1; }
 }
 export class Modeled {
@@ -122,7 +122,7 @@ TS);
 
         self::assertSame(
             [
-                ['line' => 1, 'text' => 'export default class Foo {'],
+                ['line' => 1, 'text' => 'export default class {'],
                 ['line' => 8, 'text' => 'export default function () {}'],
                 ['line' => 9, 'text' => 'function* gen() {}'],
             ],

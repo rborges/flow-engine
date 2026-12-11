@@ -307,20 +307,20 @@ class Svc {
         $this->assertSame(0.5, $resolution['byLanguage']['php']['unresolvedRatio']);
         $this->assertSame(1, $resolution['byLanguage']['typescript']['resolved']);
         $this->assertTrue($resolution['byLanguage']['php']['unresolvedTracked']);
-        // TypeScript parser does not emit UnresolvedCall yet: "0" would read as "all resolved".
-        $this->assertFalse($resolution['byLanguage']['typescript']['unresolvedTracked']);
-        $this->assertNull($resolution['byLanguage']['typescript']['unresolvedRatio']);
+        // TypeScript/JavaScript parsers emit UnresolvedCall: 0 unresolved is a real "all resolved".
+        $this->assertTrue($resolution['byLanguage']['typescript']['unresolvedTracked']);
+        $this->assertSame(0.0, $resolution['byLanguage']['typescript']['unresolvedRatio']);
         $this->assertTrue($resolution['unresolvedTracked']);
     }
 
     public function test_call_resolution_counts_import_calls_and_flags_untracked_projects(): void
     {
         $flow = new Flow(
-            [new Node('mod.A', 'a', __FILE__, 1, 'typescript'), new Node('mod.py', 'p', __FILE__, 2, 'python')],
+            [new Node('mod.A', 'a', __FILE__, 1, 'go'), new Node('mod.py', 'p', __FILE__, 2, 'python')],
             [
-                new Edge('typescript:mod.A::a', 'typescript:mod.B::b', 'b', 'import_call'),
+                new Edge('go:mod.A::a', 'go:mod.B::b', 'b', 'go_call'),
                 new Edge('python:mod.py::p', 'python:mod.q::q', 'q', 'py_import_call'),
-                new Edge('typescript:mod.A::a', 'http:GET:/x', 'fetch', 'http_call'),
+                new Edge('go:mod.A::a', 'http:GET:/x', 'fetch', 'http_call'),
             ]
         );
 
@@ -329,7 +329,7 @@ class Svc {
         $this->assertSame(2, $resolution['resolved']);
         $this->assertFalse($resolution['unresolvedTracked']);
         $this->assertNull($resolution['unresolvedRatio']);
-        $this->assertSame(1, $resolution['byLanguage']['typescript']['resolved']);
+        $this->assertSame(1, $resolution['byLanguage']['go']['resolved']);
         $this->assertSame(1, $resolution['byLanguage']['python']['resolved']);
         $this->assertNull($resolution['byLanguage']['python']['unresolvedRatio']);
     }

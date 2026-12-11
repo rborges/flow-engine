@@ -177,8 +177,8 @@ final class CrossLanguageEdgeDetectorTest extends TestCase
         $detector = new CrossLanguageEdgeDetector();
         $result   = $detector->detect([$targetNode, $callerNode], [$virtualEdge]);
 
-        // Original virtual edge + resolved real edge
-        self::assertCount(2, $result);
+        // The placeholder is replaced by the real edge (no edge to an id that is not a node)
+        self::assertCount(1, $result);
 
         $resolvedEdge = null;
         foreach ($result as $edge) {
@@ -190,6 +190,7 @@ final class CrossLanguageEdgeDetectorTest extends TestCase
         self::assertNotNull($resolvedEdge, 'Resolved edge to target function node not found');
         self::assertSame($callerNode->id(), $resolvedEdge->from());
         self::assertSame('import_call', $resolvedEdge->type());
+        self::assertFalse($resolvedEdge->isInferred());
     }
 
     public function test_resolves_ts_import_virtual_edge_for_class(): void
@@ -209,7 +210,7 @@ final class CrossLanguageEdgeDetectorTest extends TestCase
         $detector = new CrossLanguageEdgeDetector();
         $result   = $detector->detect([$classMethodNode, $callerNode], [$virtualEdge]);
 
-        self::assertCount(2, $result);
+        self::assertCount(1, $result);
 
         $resolvedEdge = null;
         foreach ($result as $edge) {
@@ -220,9 +221,27 @@ final class CrossLanguageEdgeDetectorTest extends TestCase
 
         self::assertNotNull($resolvedEdge, 'Resolved edge to class method node not found');
         self::assertSame('import_call', $resolvedEdge->type());
+        // Importing the class says nothing about which method is meant: first method is a guess.
+        self::assertTrue($resolvedEdge->isInferred());
     }
 
-    public function test_keeps_virtual_edge_when_import_target_not_found(): void
+    public function test_resolves_ts_import_of_a_specific_class_method_as_resolved(): void
+    {
+        $first  = $this->makeNode('src.services.UserService', 'getUser', 'typescript');
+        $second = $this->makeNode('src.services.UserService', 'saveUser', 'typescript');
+        $caller = $this->makeNode('src.app.page', 'Page', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detect(
+            [$first, $second, $caller],
+            [new Edge($caller->id(), 'ts_import:src.services.UserService::saveUser', 'saveUser', 'import_call')]
+        );
+
+        self::assertCount(1, $result);
+        self::assertSame($second->id(), $result[0]->to());
+        self::assertFalse($result[0]->isInferred());
+    }
+
+    public function test_drops_import_placeholder_when_target_not_found(): void
     {
         $callerNode  = $this->makeNode('src.app.page', 'Page', 'typescript');
         $virtualEdge = new Edge(
@@ -235,9 +254,8 @@ final class CrossLanguageEdgeDetectorTest extends TestCase
         $detector = new CrossLanguageEdgeDetector();
         $result   = $detector->detect([$callerNode], [$virtualEdge]);
 
-        // Only the original virtual edge — no resolved edge added
-        self::assertCount(1, $result);
-        self::assertSame('ts_import:src.unknown.module::missingFn', $result[0]->to());
+        // The target is not a node: no edge at all, not an edge to a made-up id
+        self::assertSame([], $result);
     }
 
     public function test_php_nodes_are_excluded_from_import_index(): void
@@ -256,7 +274,7 @@ final class CrossLanguageEdgeDetectorTest extends TestCase
         $detector = new CrossLanguageEdgeDetector();
         $result   = $detector->detect([$phpNode, $callerNode], [$virtualEdge]);
 
-        // No resolution because PHP nodes are not in the import index
-        self::assertCount(1, $result);
+        // No resolution because PHP nodes are not in the import index; the placeholder is dropped
+        self::assertSame([], $result);
     }
 }

@@ -19,6 +19,10 @@ TypeScript namespaces use an explicit identity boundary, for example
 distinct from file and directory segments. Literal `.`, `~`, and `%` characters inside a path
 segment are encoded as `%2E`, `%7E`, and `%25`; this also distinguishes `a.b/c.ts` from
 `a/b.c.ts`. TypeScript IDs containing dotted filenames therefore change after this release.
+Go escapes every non-alphanumeric byte of a path segment as `_XX` (`my-app` is `my_2Dapp`). The encoding
+lives in one place, `NodeIdCodec`, with the inverse for both languages (`decode(encode(x)) === x`); the ID
+format itself does not change. `flow_find` matches the decoded form too, so `user.service` finds
+`typescript:src.user%2Eservice.UserService::getUser`, which is still the ID returned.
 
 ## Edge
 
@@ -50,7 +54,20 @@ One edge is created per dispatching method and listener, in registration order: 
 
 ### Unresolved calls
 
-A method call whose receiver the analyzer cannot type (`$m->send()` with an untyped `$m`, `$this->mailer->send()` with an untyped property) is not an edge. It is recorded as an unresolved call with the calling node, method name, file, line and receiver text. A dynamic name (`$obj->$name()`) is recorded with a `null` method name and matches no target. Unresolved calls never enter cycles, paths, `fanOut` or the appmap. Flow Engine no longer links an untyped `$this->prop->m()` to a method of the same class.
+A method call whose receiver the analyzer cannot type (`$m->send()` with an untyped `$m`, `$this->mailer->send()` with an untyped property, `client.send()` with an untyped TypeScript or JavaScript parameter) is not an edge. It is recorded as an unresolved call with the calling node, method name, file, line and receiver text. A dynamic name (`$obj->$name()`) is recorded with a `null` method name and matches no target. Unresolved calls never enter cycles, paths, `fanOut` or the appmap. Flow Engine no longer links an untyped `$this->prop->m()` to a method of the same class.
+
+### How the TypeScript and JavaScript analyzer resolves a call
+
+A call belongs to the method, function or arrow property whose body contains it (by the line range of the node), never to the first node of the file. What becomes an edge:
+
+- `this.method()` links to the method of the class that contains the call (`resolved`). A method the class does not declare (inherited) is an unresolved call with receiver `this`; `super.method()` is unresolved too.
+- `this.prop.method()`, `param.method()` and `local.method()` link to the method of the declared class of the receiver when it is a class of the same file, or a class imported from another file of the project (`resolved`, once the target method is a node). The type comes from a constructor parameter with a modifier (`constructor(private repo: Repo)`), a typed property (`private repo: Repo;`, `repo!: Repo`), a typed parameter, `const x: Repo` or `const x = new Repo()`. A union of classes, a function or object type, an `any` or a missing type has no class: the call is unresolved.
+- `fn()` of a symbol imported from a relative or `@/` module links to the node it exports (`resolved`); `ns.fn()` of `import * as ns` too; `Repo.create()` on an imported class links to its method `create` (`resolved`), while `new Repo()` links to the first method of the class (`inferred`: the import does not say which method is meant). A parameter or local with the same name hides the import.
+- Calls on a global or a library type (`console.log`, `JSON.stringify`, `string`, `Array<T>`, a receiver typed by an npm import) are outside the application: they are neither an edge nor an unresolved call. A call on the result of another call (`build().then(...)`) is not counted.
+
+An edge is never created to an id that is not a node: an import of a module the project does not contain, or of a method the class does not have, produces nothing. `callResolution` reports `unresolvedTracked: true` for `typescript` and `javascript`; the language of an unresolved call is `typescript` for `.ts`/`.tsx` and `javascript` for `.js`/`.jsx`. Not resolved: inheritance (`this.inherited()`), a receiver typed by an interface (reported unresolved when the interface is declared in the same file), JSX component usage, and `this.x = new Foo()` assignments without a declared type.
+
+`export default class Foo` and `export default abstract class Foo` are nodes with their methods like `export class`; `export { Foo as Bar } from './x'` creates no node; `satisfies` does not affect detection. An anonymous `export default class {}` stays a parse diagnostic.
 
 ## Flow
 

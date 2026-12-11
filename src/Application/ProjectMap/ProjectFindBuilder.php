@@ -7,9 +7,12 @@ namespace FlowEngine\Application\ProjectMap;
 use FlowEngine\Domain\Analysis\MetricsAnalyzer;
 use FlowEngine\Domain\Contracts\Flow as FlowContract;
 use FlowEngine\Domain\Flow\Node;
+use FlowEngine\Domain\Flow\SymbolQueryMatcher;
 
 /**
- * Finds nodes by substring query or query batch.
+ * Finds nodes by substring query or query batch. The match also accepts the decoded ID
+ * (`user.service` finds `user%2Eservice.UserService`) and ignores separators and case
+ * (`verify-integrity` = `verifyIntegrity`); see SymbolQueryMatcher.
  *
  * Designed for the flow_find MCP tool: the caller knows an approximate
  * class/method name and wants to locate it without a full project map.
@@ -265,25 +268,24 @@ final class ProjectFindBuilder
             return false;
         }
 
-        $class  = strtolower($node->class());
-        $method = strtolower($node->method());
+        $language = $node->language();
 
         if ($type === null || $type === 'class') {
-            if (str_contains($class, $query)) {
+            if (SymbolQueryMatcher::matches($query, $node->class(), $language)) {
                 return true;
             }
         }
 
         if ($type === null || $type === 'method') {
-            if (str_contains($method, $query)) {
+            if (SymbolQueryMatcher::matches($query, $node->method(), $language)) {
                 return true;
             }
         }
 
         if ($type === null || $type === 'namespace') {
             // Namespace = everything before the last backslash in the class name
-            $nsLower = strtolower($this->extractNamespace($node->class()));
-            if ($nsLower !== '' && str_contains($nsLower, $query)) {
+            $namespace = $this->extractNamespace($node->class());
+            if ($namespace !== '' && SymbolQueryMatcher::matches($query, $namespace, $language)) {
                 return true;
             }
         }

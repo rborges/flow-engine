@@ -16,7 +16,7 @@
         "forbidden": 0
     },
     "typescript-plain": {
-        "recall": 0,
-        "forbidden": 1
+        "recall": 1.0,
+        "forbidden": 0
     }
 }

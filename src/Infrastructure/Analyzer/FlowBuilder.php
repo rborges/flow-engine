@@ -96,6 +96,12 @@ final class FlowBuilder
         $idsByLowercase = null;
 
         foreach ($edges as $edge) {
+            // Placeholder de import TS que o CrossLanguageEdgeDetector não trocou pelo nó real
+            // (detector ausente ou alvo fora do projeto): não há nó, então não há aresta.
+            if ($edge->type() === 'import_call' && str_starts_with($edge->to(), 'ts_import:')) {
+                continue;
+            }
+
             // Aresta `inferred` de method_call/via_callable vem de tipo incerto (union/intersection) ou de
             // convenção de framework (CodeIgniter), e o visitor não sabe se a classe candidata
             // é do projeto. Só fica quando o alvo virou nó; a convenção não diferencia
