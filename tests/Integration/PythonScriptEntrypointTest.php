@@ -78,6 +78,46 @@ final class PythonScriptEntrypointTest extends TestCase
         self::assertNotNull($second->node('python:nightly::__main__'));
     }
 
+    public function test_command_that_cannot_be_placed_in_the_project_is_an_analysis_warning_not_silence(): void
+    {
+        $this->write('jobs/other.py', "print('x')\n");
+        $this->write('Dockerfile', "FROM python:3.12\nCOPY --from=build /out /app\nWORKDIR /app\nCMD [\"python\", \"worker.py\"]\n");
+
+        $container = new Container($this->root, useCache: false);
+        $container->analyzeProject()->execute();
+
+        self::assertNull($container->getFlow()->node('python:worker::__main__'));
+        $warnings = implode("\n", $container->analysisWarnings());
+        self::assertStringContainsString('python worker.py', $warnings);
+        self::assertStringContainsString('COPY --from=build', $warnings);
+    }
+
+    public function test_workdir_decides_which_script_a_container_runs(): void
+    {
+        $this->write('jobs/worker.py', "from service import register\n\nregister('job')\n");
+        $this->write('Dockerfile', "FROM python:3.12\nCOPY . /app\nWORKDIR /app/jobs\nCMD [\"python\", \"worker.py\"]\n");
+
+        $flow = $this->analyze();
+
+        self::assertNotNull($flow->node('python:jobs.worker::__main__'));
+        self::assertNull($flow->node('python:worker::__main__'));
+    }
+
+    public function test_a_scan_without_python_does_not_read_dockerfiles(): void
+    {
+        $this->write('flow-engine.json', '{"version":"1.0","context":{"type":"typescript"},"scan":{"include":["."],"exclude":["state"],"extensions":["ts"]}}');
+        $this->write('app.ts', "export function run(): void {}\n");
+        $this->write('Dockerfile', "FROM python:3.12\nWORKDIR /app\nCMD [\"python\", \"worker.py\"]\n");
+
+        $container = new Container($this->root, useCache: false);
+        $container->analyzeProject()->execute();
+
+        self::assertSame([], array_values(array_filter(
+            $container->analysisWarnings(),
+            static fn(string $warning): bool => str_starts_with($warning, 'Docker:')
+        )));
+    }
+
     private function analyze(bool $useCache = false): \FlowEngine\Domain\Contracts\Flow
     {
         $container = new Container($this->root, useCache: $useCache);

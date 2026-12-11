@@ -129,6 +129,9 @@ Workflow:
   separators and case: `user.service` finds `typescript:src.user%2Eservice.UserService::getUser`,
   and `verify-integrity`, `verify_integrity` and `verifyIntegrity` find the same node. The ID it
   returns is always the encoded one; pass that to the other tools.
+  Matches come best first, so `limit` cuts the worst: an exact ID or name, then a prefix, then
+  a substring of the raw or decoded text, and last the match that ignores separators and case
+  (`a.b` finds `a.b` before `a.b.c`, `x.a.b.thing` and `xab`). Within the same quality the order is the graph's.
 - `flow_find` returns `didYouMean` suggestions when a valid `type` filter hides
   matches from another searchable type. For example, `type=method` with a class
   name can suggest the class result instead of returning only an empty list.

@@ -164,6 +164,7 @@ final class AstFlowRepository implements FlowRepository
                     'method' => $e->method(),
                     'type'   => $e->type(),
                     'confidence' => $e->confidence(),
+                    'line'   => $e->line(),
                 ], $ast['edges'] ?? []);
                 $rawUnresolved = array_map(
                     fn(UnresolvedCall $c) => $c->toArray(),
@@ -218,7 +219,8 @@ final class AstFlowRepository implements FlowRepository
                     $ed['to'],
                     $ed['method'],
                     $ed['type'],
-                    $ed['confidence'] ?? Edge::RESOLVED
+                    $ed['confidence'] ?? Edge::RESOLVED,
+                    isset($ed['line']) ? (int) $ed['line'] : null
                 );
             }
             foreach ($entry['unresolved'] ?? [] as $ud) {
@@ -260,12 +262,15 @@ final class AstFlowRepository implements FlowRepository
             $edges = array_merge($edges, (new EventListenerEdgeResolver())->resolve($eventsByFile, $nodes));
         }
 
+        $unresolvedCalls = $disambiguated['unresolved'];
         if ($this->crossLanguageDetector !== null) {
-            $edges = $this->crossLanguageDetector->detect($nodes, $edges);
+            $detected = $this->crossLanguageDetector->detectWithUnresolved($nodes, $edges);
+            $edges = $detected['edges'];
+            array_push($unresolvedCalls, ...$detected['unresolved']);
         }
 
         $symbolIndex = new SymbolIndex($symbols);
-        $flow = $this->builder->build($nodes, $edges, $symbolIndex, $disambiguated['unresolved']);
+        $flow = $this->builder->build($nodes, $edges, $symbolIndex, $unresolvedCalls);
         $duplicateIds = $this->builder->lastDuplicateIds();
 
         $analysisWarnings = array_merge($analysisWarnings, $this->emptyGraphWarning($flow->nodeCount(), count($files)));

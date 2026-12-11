@@ -150,6 +150,10 @@ final class ProjectFindBuilder
     }
 
     /**
+     * Matches grouped by class, best match first: exact (ID or name), prefix, raw/decoded substring and,
+     * last, the collapsed match (no separators). The limit cuts the worst, not whatever came last in
+     * the graph. Within a quality, graph order.
+     *
      * @return array{matches: array<int, array<string, mixed>>, truncated: bool}
      */
     private function collectNodeMatches(
@@ -159,50 +163,59 @@ final class ProjectFindBuilder
         ?string $type,
         int $limit
     ): array {
-        /** @var array<string, array{type: string, id: string, file: string, methods: string[], fan_in: int, signature: ?string}> $groups */
+        /** @var array<string, array{rank: int, position: int, nodeIds: string[], group: array{type: string, id: string, file: string, line: ?int, methods: string[], fan_in: int}}> $groups */
         $groups = [];
-        $matchCount = 0;
-        $truncated = false;
 
         foreach ($flow->nodes() as $node) {
-            $matched = $this->nodeMatchesQuery($node, $query, $type);
-            if (!$matched) {
+            $rank = $this->nodeMatchRank($node, $query, $type);
+            if ($rank === null) {
                 continue;
             }
 
             $classKey = $node->class();
 
             if (!isset($groups[$classKey])) {
-                if ($matchCount >= $limit) {
-                    $truncated = true;
-                    break;
-                }
                 $groups[$classKey] = [
-                    'type'      => 'class',
-                    'id'        => $node->class(),
-                    'file'      => $node->file(),
-                    'methods'   => [],
-                    'fan_in'    => 0,
-                    'signature' => $this->extractSignature($node->file(), $node->line()),
+                    'rank'     => $rank,
+                    'position' => count($groups),
+                    'nodeIds'  => [],
+                    'group'    => [
+                        'type'    => 'class',
+                        'id'      => $node->class(),
+                        'file'    => $node->file(),
+                        'line'    => $node->line(),
+                        'methods' => [],
+                        'fan_in'  => 0,
+                    ],
                 ];
-                $matchCount++;
             }
+            $groups[$classKey]['rank'] = min($groups[$classKey]['rank'], $rank);
 
             $method = $node->method();
-            if (!in_array($method, $groups[$classKey]['methods'], true)) {
-                $groups[$classKey]['methods'][] = $method;
+            if (!in_array($method, $groups[$classKey]['group']['methods'], true)) {
+                $groups[$classKey]['group']['methods'][] = $method;
             }
 
-            $fanIn = $metricsAnalyzer->metricsFor($node->id())->fanIn;
-            if ($fanIn > $groups[$classKey]['fan_in']) {
-                $groups[$classKey]['fan_in'] = $fanIn;
-            }
+            $groups[$classKey]['nodeIds'][] = $node->id();
         }
 
-        return [
-            'matches' => array_values($groups),
-            'truncated' => $truncated,
-        ];
+        $ordered = array_values($groups);
+        usort($ordered, static fn(array $a, array $b): int => [$a['rank'], $a['position']] <=> [$b['rank'], $b['position']]);
+
+        $truncated = count($ordered) > $limit;
+        $matches = [];
+        foreach (array_slice($ordered, 0, $limit) as $entry) {
+            $group = $entry['group'];
+            // fan_in only for the groups that survive the cut: a broad query matches thousands of nodes.
+            foreach ($entry['nodeIds'] as $nodeId) {
+                $group['fan_in'] = max($group['fan_in'], $metricsAnalyzer->metricsFor($nodeId)->fanIn);
+            }
+            $line = $group['line'];
+            unset($group['line']);
+            $matches[] = $group + ['signature' => $this->extractSignature($group['file'], $line)];
+        }
+
+        return ['matches' => $matches, 'truncated' => $truncated];
     }
 
     /**
@@ -257,40 +270,47 @@ final class ProjectFindBuilder
         return $suggestions;
     }
 
-    private function nodeMatchesQuery(Node $node, string $query, ?string $type): bool
+    /**
+     * Best SymbolQueryMatcher rank of the node's class, method and namespace (as the type filter allows);
+     * a node whose full ID is the query is exact. Null when nothing matches.
+     */
+    private function nodeMatchRank(Node $node, string $query, ?string $type): ?int
     {
         if ($type !== null && !in_array($type, self::VALID_TYPES, true)) {
-            return false;
+            return null;
         }
 
         // Symbol-only search: nodes are not relevant
         if ($type === 'symbol') {
-            return false;
+            return null;
         }
 
         $language = $node->language();
+        $ranks = [];
+
+        if ($type === null && strtolower($node->id()) === $query) {
+            $ranks[] = SymbolQueryMatcher::RANK_EXACT;
+        }
 
         if ($type === null || $type === 'class') {
-            if (SymbolQueryMatcher::matches($query, $node->class(), $language)) {
-                return true;
-            }
+            $ranks[] = SymbolQueryMatcher::rank($query, $node->class(), $language);
         }
 
         if ($type === null || $type === 'method') {
-            if (SymbolQueryMatcher::matches($query, $node->method(), $language)) {
-                return true;
-            }
+            $ranks[] = SymbolQueryMatcher::rank($query, $node->method(), $language);
         }
 
         if ($type === null || $type === 'namespace') {
             // Namespace = everything before the last backslash in the class name
             $namespace = $this->extractNamespace($node->class());
-            if ($namespace !== '' && SymbolQueryMatcher::matches($query, $namespace, $language)) {
-                return true;
+            if ($namespace !== '') {
+                $ranks[] = SymbolQueryMatcher::rank($query, $namespace, $language);
             }
         }
 
-        return false;
+        $ranks = array_filter($ranks, static fn(?int $rank): bool => $rank !== null);
+
+        return $ranks === [] ? null : min($ranks);
     }
 
     private function extractSignature(string $file, ?int $line): ?string

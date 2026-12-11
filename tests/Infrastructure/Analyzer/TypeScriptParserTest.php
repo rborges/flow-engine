@@ -2887,7 +2887,34 @@ TS);
 
         self::assertSame(['typescript:barrel.Real::run'], array_map(fn($n) => $n->id(), $result['nodes']));
         self::assertSame([], $result['diagnostics']);
-        self::assertSame([], $result['edges']);
+        // The re-exports are only pseudo-edges for CrossLanguageEdgeDetector, not calls between nodes.
+        self::assertSame(
+            ['ts_reexport'],
+            array_values(array_unique(array_map(fn($e) => $e->type(), $result['edges'])))
+        );
+    }
+
+    public function test_re_exports_are_recorded_for_the_detector_to_follow(): void
+    {
+        $file = $this->createTempFile('barrel.ts', <<<'TS'
+export { Foo as Bar, type Baz, default as Skipped } from './x';
+export {
+  Multi,
+} from './y';
+export * from './z';
+export * as ns from './w';
+export { External } from 'some-package';
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        $tuples = array_map(fn($e) => [$e->from(), $e->to(), $e->type(), $e->line()], $result['edges']);
+        self::assertSame([
+            ['ts_reexport:barrel::Bar', 'ts_reexport:x::Foo', 'ts_reexport', 1],
+            ['ts_reexport:barrel::Baz', 'ts_reexport:x::Baz', 'ts_reexport', 1],
+            ['ts_reexport:barrel::Multi', 'ts_reexport:y::Multi', 'ts_reexport', 2],
+            ['ts_reexport:barrel::*', 'ts_reexport:z::*', 'ts_reexport', 5],
+        ], $tuples);
     }
 
     public function test_satisfies_does_not_break_detection_around_it(): void
@@ -2956,5 +2983,89 @@ TS);
             ['src', '100%', 'a~b', 'user.service.v2'],
             array_map(\FlowEngine\Domain\Flow\NodeIdCodec::decodeTypeScriptSegment(...), $segments)
         );
+    }
+
+    // -------------------------------------------------------------------------
+    // new X() is a call to X::constructor; calls on the declaration line
+    // -------------------------------------------------------------------------
+
+    public function test_new_of_an_imported_class_is_a_constructor_call_not_a_bare_call_to_the_class(): void
+    {
+        $file = $this->createTempFile('src/factory.ts', <<<'TS'
+import { Widget } from './models/widget';
+import * as W from './models/widget';
+
+export function make(): void {
+    const w = new Widget('a');
+    const x = new W.Widget('b');
+    const y = new Widget<string>('c');
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(
+            [
+                ['typescript:src.factory::make', 'ts_import:src.models.widget.Widget::constructor', 'import_call', 'resolved', 5],
+                ['typescript:src.factory::make', 'ts_import:src.models.widget.Widget::constructor', 'import_call', 'resolved', 6],
+                ['typescript:src.factory::make', 'ts_import:src.models.widget.Widget::constructor', 'import_call', 'resolved', 7],
+            ],
+            array_map(
+                static fn($e) => [$e->from(), $e->to(), $e->type(), $e->confidence(), $e->line()],
+                $result['edges']
+            )
+        );
+    }
+
+    public function test_new_of_a_class_of_the_same_file_links_only_a_declared_constructor(): void
+    {
+        $file = $this->createTempFile('same.ts', <<<'TS'
+class WithCtor {
+    constructor(private x: number) {}
+    other(): void {}
+}
+
+class WithoutCtor {
+    first(): void {}
+}
+
+export function run(): void {
+    new WithCtor(1);
+    new WithoutCtor();
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(
+            [['typescript:same::run', 'typescript:same.WithCtor::constructor', 'ts_call', 'resolved']],
+            $this->edgeTuples($result)
+        );
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_calls_on_the_declaration_line_are_extracted_without_reading_the_name_as_a_call(): void
+    {
+        $file = $this->createTempFile('a.ts', <<<'TS'
+function gamma() { return 3; }
+function go() { return 1; }
+
+export function sameLine() { gamma(); }
+
+export class Svc {
+    go() { this.helper(); gamma(); }
+    helper() {}
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        $tuples = $this->edgeTuples($result);
+        self::assertContains(['typescript:a::sameLine', 'typescript:a::gamma', 'ts_call', 'resolved'], $tuples);
+        self::assertContains(['typescript:a.Svc::go', 'typescript:a.Svc::helper', 'ts_call', 'resolved'], $tuples);
+        self::assertContains(['typescript:a.Svc::go', 'typescript:a::gamma', 'ts_call', 'resolved'], $tuples);
+        // `go() {` declares the method: it is not a call to the top-level function `go`
+        self::assertNotContains(['typescript:a.Svc::go', 'typescript:a::go', 'ts_call', 'resolved'], $tuples);
+        self::assertCount(3, $tuples);
     }
 }

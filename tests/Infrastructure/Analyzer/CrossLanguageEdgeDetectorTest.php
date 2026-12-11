@@ -193,13 +193,13 @@ final class CrossLanguageEdgeDetectorTest extends TestCase
         self::assertFalse($resolvedEdge->isInferred());
     }
 
-    public function test_resolves_ts_import_virtual_edge_for_class(): void
+    public function test_class_placeholder_never_links_to_an_arbitrary_first_method(): void
     {
-        // Target: a class method — import { UserService } from './services'
+        // The old `{module}::{Class}` placeholder (a bare `Widget()` call) used to link to the first
+        // method of the class: an arbitrary target. It must now match nothing.
         $classMethodNode = $this->makeNode('src.services.UserService', 'getUser', 'typescript');
         $callerNode      = $this->makeNode('src.app.page', 'Page', 'typescript');
 
-        // The virtual edge uses "{parentModule}::{ClassName}" format
         $virtualEdge = new Edge(
             $callerNode->id(),
             'ts_import:src.services::UserService',
@@ -207,22 +207,41 @@ final class CrossLanguageEdgeDetectorTest extends TestCase
             'import_call'
         );
 
-        $detector = new CrossLanguageEdgeDetector();
-        $result   = $detector->detect([$classMethodNode, $callerNode], [$virtualEdge]);
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved([$classMethodNode, $callerNode], [$virtualEdge]);
 
-        self::assertCount(1, $result);
+        self::assertSame([], $result['edges']);
+        self::assertCount(1, $result['unresolved']);
+    }
 
-        $resolvedEdge = null;
-        foreach ($result as $edge) {
-            if ($edge->to() === $classMethodNode->id()) {
-                $resolvedEdge = $edge;
-            }
-        }
+    public function test_new_of_a_class_resolves_to_its_declared_constructor(): void
+    {
+        $constructor = $this->makeNode('src.models.Widget', 'constructor', 'typescript');
+        $first       = $this->makeNode('src.models.Widget', 'helper', 'typescript');
+        $caller      = $this->makeNode('src.app.page', 'Page', 'typescript');
 
-        self::assertNotNull($resolvedEdge, 'Resolved edge to class method node not found');
-        self::assertSame('import_call', $resolvedEdge->type());
-        // Importing the class says nothing about which method is meant: first method is a guess.
-        self::assertTrue($resolvedEdge->isInferred());
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved(
+            [$first, $constructor, $caller],
+            [new Edge($caller->id(), 'ts_import:src.models.Widget::constructor', 'constructor', 'import_call', Edge::RESOLVED, 4)]
+        );
+
+        self::assertCount(1, $result['edges']);
+        self::assertSame($constructor->id(), $result['edges'][0]->to());
+        self::assertFalse($result['edges'][0]->isInferred());
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_new_of_a_class_without_constructor_leaves_neither_edge_nor_unresolved_call(): void
+    {
+        $method = $this->makeNode('src.models.NoCtor', 'first', 'typescript');
+        $caller = $this->makeNode('src.app.page', 'Page', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved(
+            [$method, $caller],
+            [new Edge($caller->id(), 'ts_import:src.models.NoCtor::constructor', 'constructor', 'import_call', Edge::RESOLVED, 4)]
+        );
+
+        self::assertSame([], $result['edges']);
+        self::assertSame([], $result['unresolved']);
     }
 
     public function test_resolves_ts_import_of_a_specific_class_method_as_resolved(): void
@@ -241,20 +260,175 @@ final class CrossLanguageEdgeDetectorTest extends TestCase
         self::assertFalse($result[0]->isInferred());
     }
 
-    public function test_drops_import_placeholder_when_target_not_found(): void
+    public function test_dropped_import_placeholder_becomes_an_unresolved_call_with_its_line(): void
     {
         $callerNode  = $this->makeNode('src.app.page', 'Page', 'typescript');
         $virtualEdge = new Edge(
             $callerNode->id(),
-            'ts_import:src.unknown.module::missingFn',
-            'missingFn',
-            'import_call'
+            'ts_import:src.svc.Svc::inherited',
+            'inherited',
+            'import_call',
+            Edge::RESOLVED,
+            17
         );
 
-        $detector = new CrossLanguageEdgeDetector();
-        $result   = $detector->detect([$callerNode], [$virtualEdge]);
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved([$callerNode], [$virtualEdge]);
 
-        // The target is not a node: no edge at all, not an edge to a made-up id
+        // The target is not a node: no edge at all, not an edge to a made-up id ...
+        self::assertSame([], $result['edges']);
+        // ... but the call is not lost without a trace.
+        self::assertCount(1, $result['unresolved']);
+        $call = $result['unresolved'][0];
+        self::assertSame($callerNode->id(), $call->fromNodeId);
+        self::assertSame('inherited', $call->method);
+        self::assertSame($callerNode->file(), $call->file);
+        self::assertSame(17, $call->line);
+        self::assertSame('src.svc.Svc', $call->receiver);
+        self::assertSame('typescript', $call->language);
+    }
+
+    public function test_unresolved_receiver_is_the_readable_module_path_not_the_encoded_one(): void
+    {
+        $caller = $this->makeNode('src.app.page', 'Page', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved(
+            [$caller],
+            [new Edge($caller->id(), 'ts_import:src.user%2Eservice.UserService::missing', 'missing', 'import_call', Edge::RESOLVED, 2)]
+        );
+
+        self::assertSame('src.user.service.UserService', $result['unresolved'][0]->receiver);
+    }
+
+    public function test_directory_import_reaches_declarations_made_in_its_index_file(): void
+    {
+        $util   = $this->makeNode('src.sub.index', 'util', 'typescript');
+        $method = $this->makeNode('src.sub.index.Direct', 'hi', 'typescript');
+        $ctor   = $this->makeNode('src.sub.index.Direct', 'constructor', 'typescript');
+        $caller = $this->makeNode('src.app.page', 'Page', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved(
+            [$util, $method, $ctor, $caller],
+            [
+                new Edge($caller->id(), 'ts_import:src.sub::util', 'util', 'import_call', Edge::RESOLVED, 3),
+                new Edge($caller->id(), 'ts_import:src.sub.Direct::hi', 'hi', 'import_call', Edge::RESOLVED, 4),
+                new Edge($caller->id(), 'ts_import:src.sub.Direct::constructor', 'constructor', 'import_call', Edge::RESOLVED, 5),
+            ]
+        );
+
+        self::assertEqualsCanonicalizing([$util->id(), $method->id(), $ctor->id()], array_map(fn(Edge $e) => $e->to(), $result['edges']));
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_a_sibling_file_wins_over_the_index_alias_of_the_same_directory_name(): void
+    {
+        $inIndex = $this->makeNode('src.sub.index', 'util', 'typescript');
+        $sibling = $this->makeNode('src.sub', 'util', 'typescript');
+        $caller  = $this->makeNode('src.app.page', 'Page', 'typescript');
+
+        foreach ([[$inIndex, $sibling], [$sibling, $inIndex]] as $order) {
+            $result = (new CrossLanguageEdgeDetector())->detect(
+                [...$order, $caller],
+                [new Edge($caller->id(), 'ts_import:src.sub::util', 'util', 'import_call', Edge::RESOLVED, 3)]
+            );
+            self::assertSame($sibling->id(), $result[0]->to());
+        }
+    }
+
+    private function reExport(string $barrel, string $public, string $sourceModule, string $name): Edge
+    {
+        return new Edge(
+            'ts_reexport:' . $barrel . '::' . $public,
+            'ts_reexport:' . $sourceModule . '::' . $name,
+            $public,
+            'ts_reexport',
+            Edge::RESOLVED,
+            1
+        );
+    }
+
+    public function test_named_re_export_with_alias_leads_a_class_method_to_its_declaration(): void
+    {
+        $method = $this->makeNode('src.widget.Widget', 'render', 'typescript');
+        $caller = $this->makeNode('src.app.page', 'Page', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved(
+            [$method, $caller],
+            [
+                $this->reExport('src.barrel.index', 'Gadget', 'src.widget', 'Widget'),
+                new Edge($caller->id(), 'ts_import:src.barrel.Gadget::render', 'render', 'import_call', Edge::RESOLVED, 3),
+            ]
+        );
+
+        // The directory (`./barrel`) reaches the `index` module; the pseudo-edge itself is consumed.
+        self::assertCount(1, $result['edges']);
+        self::assertSame($method->id(), $result['edges'][0]->to());
+        self::assertFalse($result['edges'][0]->isInferred());
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_star_re_export_chain_leads_a_function_to_its_declaration(): void
+    {
+        $tool   = $this->makeNode('src.lib.tools', 'tool', 'typescript');
+        $caller = $this->makeNode('src.app.page', 'Page', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detect(
+            [$tool, $caller],
+            [
+                $this->reExport('src.lib.index', '*', 'src.lib.mid', '*'),
+                $this->reExport('src.lib.mid', '*', 'src.lib.tools', '*'),
+                new Edge($caller->id(), 'ts_import:src.lib::tool', 'tool', 'import_call', Edge::RESOLVED, 3),
+            ]
+        );
+
+        self::assertCount(1, $result);
+        self::assertSame($tool->id(), $result[0]->to());
+    }
+
+    public function test_re_export_that_reaches_two_nodes_resolves_to_neither(): void
+    {
+        $first  = $this->makeNode('src.a', 'dup', 'typescript');
+        $second = $this->makeNode('src.b', 'dup', 'typescript');
+        $caller = $this->makeNode('src.app.page', 'Page', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved(
+            [$first, $second, $caller],
+            [
+                $this->reExport('src.lib.index', '*', 'src.a', '*'),
+                $this->reExport('src.lib.index', '*', 'src.b', '*'),
+                new Edge($caller->id(), 'ts_import:src.lib::dup', 'dup', 'import_call', Edge::RESOLVED, 3),
+            ]
+        );
+
+        self::assertSame([], $result['edges']);
+        self::assertCount(1, $result['unresolved']);
+    }
+
+    public function test_circular_re_exports_terminate_without_an_edge(): void
+    {
+        $caller = $this->makeNode('src.app.page', 'Page', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved(
+            [$caller],
+            [
+                $this->reExport('src.a', '*', 'src.b', '*'),
+                $this->reExport('src.b', '*', 'src.a', '*'),
+                new Edge($caller->id(), 'ts_import:src.a::ghost', 'ghost', 'import_call', Edge::RESOLVED, 3),
+            ]
+        );
+
+        self::assertSame([], $result['edges']);
+        self::assertCount(1, $result['unresolved']);
+    }
+
+    public function test_detect_still_returns_only_edges(): void
+    {
+        $callerNode = $this->makeNode('src.app.page', 'Page', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detect(
+            [$callerNode],
+            [new Edge($callerNode->id(), 'ts_import:src.unknown.module::missingFn', 'missingFn', 'import_call')]
+        );
+
         self::assertSame([], $result);
     }
 

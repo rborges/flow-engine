@@ -48,4 +48,15 @@ final class SymbolQueryMatcherTest extends TestCase
         $this->assertFalse(SymbolQueryMatcher::matches('', 'anything'));
         $this->assertFalse(SymbolQueryMatcher::matches('   ', 'anything'));
     }
+
+    public function test_rank_orders_exact_prefix_substring_and_collapsed(): void
+    {
+        $this->assertSame(SymbolQueryMatcher::RANK_EXACT, SymbolQueryMatcher::rank('a.b', 'a.b'));
+        $this->assertSame(SymbolQueryMatcher::RANK_EXACT, SymbolQueryMatcher::rank('userservice', 'src.user.UserService'));
+        $this->assertSame(SymbolQueryMatcher::RANK_PREFIX, SymbolQueryMatcher::rank('a.b', 'a.b.c'));
+        $this->assertSame(SymbolQueryMatcher::RANK_SUBSTRING, SymbolQueryMatcher::rank('a.b', 'x.a.b.thing'));
+        $this->assertSame(SymbolQueryMatcher::RANK_SUBSTRING, SymbolQueryMatcher::rank('report.final', 'src.report%2Efinal', 'typescript'));
+        $this->assertSame(SymbolQueryMatcher::RANK_COLLAPSED, SymbolQueryMatcher::rank('a.b', 'xab'));
+        $this->assertNull(SymbolQueryMatcher::rank('a.b', 'unrelated'));
+    }
 }

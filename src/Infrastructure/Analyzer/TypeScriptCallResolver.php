@@ -16,6 +16,9 @@ use FlowEngine\Domain\Flow\UnresolvedCall;
  *   aplicação vira aresta virtual `ts_import:<módulo>.<Classe>::<método>`, que o
  *   CrossLanguageEdgeDetector troca pelo nó real (ou descarta, se ele não existir);
  * - `fn()` de um import relativo -> aresta virtual `ts_import:<módulo>::<símbolo>`;
+ * - `new X()` -> chamada a `X::constructor`: aresta se o construtor é declarado (no arquivo, ou
+ *   no módulo importado, via `ts_import:<módulo>.<Classe>::constructor`); senão nada, porque
+ *   instanciar classe sem construtor declarado não é chamada perdida;
  * - receptor sem tipo conhecido -> UnresolvedCall, nunca aresta.
  *
  * Receptores que não são da aplicação (globais como `console`, tipos primitivos e de
@@ -35,6 +38,8 @@ final class TypeScriptCallResolver
         'Function', 'Record', 'Partial', 'Readonly', 'Required', 'Pick', 'Omit', 'ReadonlyArray',
         'string', 'number', 'boolean', 'bigint', 'symbol', 'void', 'never', 'object', 'null', 'undefined',
     ];
+
+    private const NEW_PATTERN = '/\bnew\s+([A-Za-z_$][\w$]*)(?:\s*\.\s*([A-Za-z_$][\w$]*))?\s*(?:<[^()]*?>\s*)?\(/';
 
     private const CALL_PATTERN = '/(?<![\w$.\)\]])'
         . '([A-Za-z_$][\w$]*(?:\s*[!?]?\.\s*[A-Za-z_$][\w$]*)*?)'
@@ -63,7 +68,7 @@ final class TypeScriptCallResolver
     /**
      * Chamada simples `name(...)` a um símbolo importado de outro arquivo da aplicação.
      */
-    public function importedCall(string $name, string $nodeId): ?Edge
+    public function importedCall(string $name, string $nodeId, int $lineNo): ?Edge
     {
         if (array_key_exists($name, $this->localTypes[$nodeId] ?? [])) {
             return null; // parâmetro ou variável local com o mesmo nome esconde o import
@@ -74,7 +79,67 @@ final class TypeScriptCallResolver
             return null;
         }
 
-        return new Edge($nodeId, 'ts_import:' . $binding['module'] . '::' . $binding['exported'], $name, 'import_call');
+        return new Edge($nodeId, 'ts_import:' . $binding['module'] . '::' . $binding['exported'], $name, 'import_call', Edge::RESOLVED, $lineNo);
+    }
+
+    /**
+     * Instanciações `new X(...)` / `new ns.X(...)` de uma linha (código já mascarado).
+     *
+     * @return Edge[]
+     */
+    public function constructorCalls(string $mask, int $lineNo, string $nodeId): array
+    {
+        if (!preg_match_all(self::NEW_PATTERN, $mask, $matches, PREG_SET_ORDER)) {
+            return [];
+        }
+
+        $edges = [];
+        foreach ($matches as $match) {
+            $edge = $this->constructorCall($match[1], ($match[2] ?? '') !== '' ? $match[2] : null, $nodeId, $lineNo);
+            if ($edge !== null && $edge->to() !== $nodeId) {
+                $edges[] = $edge;
+            }
+        }
+
+        return $edges;
+    }
+
+    private function constructorCall(string $name, ?string $member, string $nodeId, int $lineNo): ?Edge
+    {
+        if (array_key_exists($name, $this->localTypes[$nodeId] ?? [])) {
+            return null; // variável local com o nome da classe: o alvo não é provado
+        }
+
+        if ($member === null && isset($this->classByShortName[$name])) {
+            $target = $this->classMembers[$this->classByShortName[$name]]['constructor'] ?? null;
+
+            return $target === null ? null : new Edge($nodeId, $target, 'constructor', 'ts_call');
+        }
+
+        $binding = $this->bindings[$name] ?? null;
+        if ($binding === null || $binding['module'] === null) {
+            return null;
+        }
+
+        if ($member !== null) {
+            if ($binding['kind'] !== 'namespace') {
+                return null;
+            }
+            $class = $member;
+        } elseif ($binding['kind'] === 'namespace') {
+            return null;
+        } else {
+            $class = $binding['exported'];
+        }
+
+        return new Edge(
+            $nodeId,
+            'ts_import:' . $binding['module'] . '.' . $class . '::constructor',
+            'constructor',
+            'import_call',
+            Edge::RESOLVED,
+            $lineNo
+        );
     }
 
     /**
@@ -98,7 +163,7 @@ final class TypeScriptCallResolver
             $chain = preg_split('/\s*[!?]?\.\s*/', trim($call[1][0])) ?: [];
             $method = $call[2][0];
 
-            $outcome = $this->resolve($chain, $method, $nodeId, $classQualified);
+            $outcome = $this->resolve($chain, $method, $nodeId, $classQualified, $lineNo);
             if ($outcome instanceof Edge) {
                 if ($outcome->to() !== $nodeId) { // recursão não é aresta, como nas chamadas a funções de topo
                     $result['edges'][] = $outcome;
@@ -122,12 +187,12 @@ final class TypeScriptCallResolver
      * @param string[] $chain receptor, sem o método chamado: ['this', 'svc'] em `this.svc.m()`
      * @return Edge|false|null aresta; false = receptor sem tipo (UnresolvedCall); null = fora da aplicação
      */
-    private function resolve(array $chain, string $method, string $nodeId, ?string $classQualified): Edge|false|null
+    private function resolve(array $chain, string $method, string $nodeId, ?string $classQualified, int $lineNo): Edge|false|null
     {
         $head = $chain[0];
 
         if ($head === 'this') {
-            return $this->resolveThis(array_slice($chain, 1), $method, $nodeId, $classQualified);
+            return $this->resolveThis(array_slice($chain, 1), $method, $nodeId, $classQualified, $lineNo);
         }
         if ($head === 'super') {
             return false;
@@ -135,13 +200,13 @@ final class TypeScriptCallResolver
 
         if (array_key_exists($head, $this->localTypes[$nodeId] ?? [])) {
             return count($chain) === 1
-                ? $this->resolveTyped($this->localTypes[$nodeId][$head], $method, $nodeId)
+                ? $this->resolveTyped($this->localTypes[$nodeId][$head], $method, $nodeId, $lineNo)
                 : false;
         }
 
         $binding = $this->bindings[$head] ?? null;
         if ($binding !== null) {
-            return $this->resolveImportedReceiver($binding, array_slice($chain, 1), $method, $nodeId);
+            return $this->resolveImportedReceiver($binding, array_slice($chain, 1), $method, $nodeId, $lineNo);
         }
 
         if (in_array($head, self::EXTERNAL_NAMES, true)) {
@@ -159,7 +224,7 @@ final class TypeScriptCallResolver
     /**
      * @param string[] $path propriedades entre `this` e o método
      */
-    private function resolveThis(array $path, string $method, string $nodeId, ?string $classQualified): Edge|false|null
+    private function resolveThis(array $path, string $method, string $nodeId, ?string $classQualified, int $lineNo): Edge|false|null
     {
         if ($classQualified === null) {
             return false;
@@ -170,7 +235,7 @@ final class TypeScriptCallResolver
         }
 
         if (count($path) === 1 && array_key_exists($path[0], $this->classPropertyTypes[$classQualified] ?? [])) {
-            return $this->resolveTyped($this->classPropertyTypes[$classQualified][$path[0]], $method, $nodeId);
+            return $this->resolveTyped($this->classPropertyTypes[$classQualified][$path[0]], $method, $nodeId, $lineNo);
         }
 
         return false;
@@ -180,7 +245,7 @@ final class TypeScriptCallResolver
      * @param array{module: ?string, exported: string, kind: string} $binding
      * @param string[] $path
      */
-    private function resolveImportedReceiver(array $binding, array $path, string $method, string $nodeId): Edge|false|null
+    private function resolveImportedReceiver(array $binding, array $path, string $method, string $nodeId, int $lineNo): Edge|false|null
     {
         if ($binding['module'] === null) {
             return null; // pacote npm: fora da aplicação
@@ -190,16 +255,16 @@ final class TypeScriptCallResolver
         }
 
         if ($binding['kind'] === 'namespace') {
-            return new Edge($nodeId, 'ts_import:' . $binding['module'] . '::' . $method, $method, 'import_call');
+            return new Edge($nodeId, 'ts_import:' . $binding['module'] . '::' . $method, $method, 'import_call', Edge::RESOLVED, $lineNo);
         }
 
         // Import nomeado/default com inicial maiúscula é classe (chamada estática); minúscula é valor.
         return ctype_upper($binding['exported'][0])
-            ? $this->importedClassMethod($binding, $method, $nodeId)
+            ? $this->importedClassMethod($binding, $method, $nodeId, $lineNo)
             : false;
     }
 
-    private function resolveTyped(?string $type, string $method, string $nodeId): Edge|false|null
+    private function resolveTyped(?string $type, string $method, string $nodeId, int $lineNo): Edge|false|null
     {
         if ($type === null || $type === 'any' || $type === 'unknown') {
             return false;
@@ -209,7 +274,7 @@ final class TypeScriptCallResolver
         if ($binding !== null) {
             return $binding['module'] === null || $binding['kind'] === 'namespace'
                 ? null
-                : $this->importedClassMethod($binding, $method, $nodeId);
+                : $this->importedClassMethod($binding, $method, $nodeId, $lineNo);
         }
 
         $sameFileClass = $this->classByShortName[$type] ?? null;
@@ -227,13 +292,15 @@ final class TypeScriptCallResolver
     /**
      * @param array{module: ?string, exported: string, kind: string} $binding
      */
-    private function importedClassMethod(array $binding, string $method, string $nodeId): Edge
+    private function importedClassMethod(array $binding, string $method, string $nodeId, int $lineNo): Edge
     {
         return new Edge(
             $nodeId,
             'ts_import:' . $binding['module'] . '.' . $binding['exported'] . '::' . $method,
             $method,
-            'import_call'
+            'import_call',
+            Edge::RESOLVED,
+            $lineNo
         );
     }
 

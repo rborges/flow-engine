@@ -61,6 +61,21 @@ final class FlowBuilder
             static fn($call) => isset($ids[$call->fromNodeId])
         ));
 
+        // Placeholder de import TS que ninguém trocou pelo nó real (detector ausente): a chamada não
+        // vira aresta, mas também não some sem rastro.
+        $nodesById = [];
+        foreach ($deduped as $node) {
+            $nodesById[$node->id()] = $node;
+        }
+        foreach ($edges as $edge) {
+            if ($edge->type() === 'import_call' && str_starts_with($edge->to(), 'ts_import:')) {
+                $call = CrossLanguageEdgeDetector::unresolvedFromPlaceholder($edge, $nodesById[$edge->from()] ?? null);
+                if ($call !== null) {
+                    $unresolvedCalls[] = $call;
+                }
+            }
+        }
+
         return new Flow($deduped, $this->resolveEdges($deduped, $edges), $symbols, $unresolvedCalls);
     }
 
@@ -97,8 +112,13 @@ final class FlowBuilder
 
         foreach ($edges as $edge) {
             // Placeholder de import TS que o CrossLanguageEdgeDetector não trocou pelo nó real
-            // (detector ausente ou alvo fora do projeto): não há nó, então não há aresta.
+            // (detector ausente): não há nó, então não há aresta; build() já o registrou como UnresolvedCall.
             if ($edge->type() === 'import_call' && str_starts_with($edge->to(), 'ts_import:')) {
+                continue;
+            }
+
+            // Re-export de barrel TS (`export { X } from`): só serve ao detector, nunca é aresta do grafo.
+            if ($edge->type() === 'ts_reexport') {
                 continue;
             }
 

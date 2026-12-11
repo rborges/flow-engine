@@ -103,6 +103,9 @@ final class TypeScriptParser implements FileParser
         // Pre-pass: every import binding (local name => origin), to resolve imported calls and receiver types.
         $bindings = $this->parseImports($lines, $file, $arrowDeclarationStarts);
 
+        // Pre-pass: `export { X } from` / `export * from` (barrel files), for CrossLanguageEdgeDetector to follow.
+        array_push($edges, ...$this->parseReExports($lines, $file, $module, $arrowDeclarationStarts));
+
         // Pre-pass: collect all symbols (imports including npm, exports, top-level identifiers).
         $symbols = $this->collectSymbols($lines, $file, $arrowDeclarationStarts);
 
@@ -646,13 +649,13 @@ final class TypeScriptParser implements FileParser
             // Export default function
             if (preg_match('/^export\s+default\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*[(<]/', $trim, $m)) {
                 $currentNodeId = $topLevel[$this->namespacedSymbolKey($namespaceStack, $m[1])] ?? null;
-                continue;
+                $edgeMask = $this->maskDeclaredName($edgeMask, $m[1]);
             }
 
             // Export function
             if (preg_match('/^export\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*[(<]/', $trim, $m)) {
                 $currentNodeId = $topLevel[$this->namespacedSymbolKey($namespaceStack, $m[1])] ?? null;
-                continue;
+                $edgeMask = $this->maskDeclaredName($edgeMask, $m[1]);
             }
 
             // Export arrow const
@@ -666,7 +669,7 @@ final class TypeScriptParser implements FileParser
             if (preg_match('/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*[(<]/', $trim, $m)) {
                 if (isset($topLevel[$m[1]])) {
                     $currentNodeId = $topLevel[$m[1]];
-                    continue;
+                    $edgeMask = $this->maskDeclaredName($edgeMask, $m[1]);
                 }
             }
 
@@ -697,7 +700,7 @@ final class TypeScriptParser implements FileParser
                         $className     = $this->namespacedModule($module, $namespaceStack) . '.' . $currentClass;
                         $tmp           = $this->nodeFactory->create($className, $name, $file, ($idx + 1), $this->language);
                         $currentNodeId = $tmp->id();
-                        continue;
+                        $edgeMask = $this->maskDeclaredName($edgeMask, $name);
                     }
                 }
 
@@ -744,17 +747,22 @@ final class TypeScriptParser implements FileParser
 
             // Calls to top-level functions of this file or to symbols imported from another file.
             // A name preceded by `.` is a method call, handled by the receiver resolver below.
-            if (preg_match_all('/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/', $edgeMask, $allM)) {
-                foreach ($allM[1] as $called) {
-                    $this->appendBareCall($edges, $callResolver, $topLevel, $namespaceStack, $called, $currentNodeId);
+            if (preg_match_all('/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/', $edgeMask, $allM, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+                foreach ($allM as $bareCall) {
+                    if (preg_match('/\bnew\s+$/', substr($edgeMask, 0, $bareCall[1][1]))) {
+                        continue; // `new X()` is a constructor call, handled below
+                    }
+                    $this->appendBareCall($edges, $callResolver, $topLevel, $namespaceStack, $bareCall[1][0], $currentNodeId, $lineNo);
                 }
             }
+
+            array_push($edges, ...$callResolver->constructorCalls($edgeMask, $lineNo, $currentNodeId));
 
             // A call may continue on the next structural line: `invoke\n(args)`.
             if (preg_match('/(?<![\w$.])([A-Za-z_$][\w$]*)\s*$/', $edgeMask, $continuedCall)
                 && preg_match('/^(?:\(|\?\.\s*\()/', $this->nextStructuralLine($lines, $idx + 1, $lexicalState) ?? '')
             ) {
-                $this->appendBareCall($edges, $callResolver, $topLevel, $namespaceStack, $continuedCall[1], $currentNodeId);
+                $this->appendBareCall($edges, $callResolver, $topLevel, $namespaceStack, $continuedCall[1], $currentNodeId, $lineNo);
             }
 
             $memberCalls = $callResolver->memberCalls($edgeMask, $lineNo, $currentNodeId, $classQualified);
@@ -763,6 +771,23 @@ final class TypeScriptParser implements FileParser
         }
 
         return ['nodes' => $nodes, 'edges' => $edges, 'symbols' => $symbols, 'diagnostics' => $diagnostics, 'unresolved' => $unresolved];
+    }
+
+    /**
+     * Blank out the name a declaration line introduces (`go() { ... }`), keeping offsets, so the
+     * declaration itself is not read as a call while the rest of the line (`{ this.helper(); }`)
+     * still is.
+     */
+    private function maskDeclaredName(string $mask, string $name): string
+    {
+        $masked = preg_replace(
+            '/(?<![\w$.])' . preg_quote($name, '/') . '(?=\s*[(<])/',
+            str_repeat(' ', strlen($name)),
+            $mask,
+            1
+        );
+
+        return $masked ?? $mask;
     }
 
     /**
@@ -780,7 +805,8 @@ final class TypeScriptParser implements FileParser
         array $topLevel,
         array $namespaceStack,
         string $called,
-        string $currentNodeId
+        string $currentNodeId,
+        int $lineNo
     ): void {
         $targetNodeId = $this->resolveTopLevelCall($topLevel, $namespaceStack, $called);
 
@@ -792,7 +818,7 @@ final class TypeScriptParser implements FileParser
             return;
         }
 
-        $importedCall = $callResolver->importedCall($called, $currentNodeId);
+        $importedCall = $callResolver->importedCall($called, $currentNodeId, $lineNo);
         if ($importedCall !== null) {
             $edges[] = $importedCall;
         }
@@ -893,6 +919,109 @@ final class TypeScriptParser implements FileParser
             && !preg_match('/^export\s+default\s+(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*[(<]/', $trim)
             && !preg_match('/^export\s+(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*[(<]/', $trim)
             && !($depthBefore === 0 && preg_match('/^(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*[(<]/', $trim));
+    }
+
+    /**
+     * Pre-pass: the re-exports of a barrel file, as `ts_reexport` pseudo-edges that only
+     * CrossLanguageEdgeDetector reads (and removes): `ts_reexport:<this module>::<public name>` ->
+     * `ts_reexport:<source module>::<name there>`, or `::*` on both sides for `export * from`.
+     * Only the simple forms: `export { A, B as C } from './x'` (also multi-line, also `export type`)
+     * and `export * from './x'`. A default re-export and `export * as ns from` are not followed.
+     *
+     * @param string[] $lines
+     * @return Edge[]
+     */
+    private function parseReExports(array $lines, string $file, string $module, array $arrowDeclarationStarts): array
+    {
+        $edges = [];
+        $buffer = '';
+        $bufferLine = 0;
+        $buffering = false;
+        $lexicalState = $this->newLexicalState();
+
+        foreach ($lines as $idx => $line) {
+            $lineNo = $idx + 1;
+            $trim = trim($line);
+            if (trim($this->structuralCode($line, $lexicalState, isset($arrowDeclarationStarts[$lineNo]))) === '') {
+                continue;
+            }
+
+            if ($buffering) {
+                $buffer .= ' ' . $trim;
+                if (str_contains($trim, '}')) {
+                    $buffering = false;
+                    array_push($edges, ...$this->reExportEdges($buffer, $bufferLine, $file, $module));
+                    $buffer = '';
+                }
+                continue;
+            }
+
+            if (!preg_match('/^export\s+(?:type\s+)?[{*]/', $trim)) {
+                continue;
+            }
+
+            if (str_contains($trim, 'from')) {
+                array_push($edges, ...$this->reExportEdges($trim, $lineNo, $file, $module));
+            } elseif (str_contains($trim, '{') && !str_contains($trim, '}')) {
+                $buffering = true;
+                $buffer = $trim;
+                $bufferLine = $lineNo;
+            }
+        }
+
+        return $edges;
+    }
+
+    /**
+     * @return Edge[]
+     */
+    private function reExportEdges(string $statement, int $lineNo, string $file, string $module): array
+    {
+        if (!preg_match('/^export\s+(?:type\s+)?(.+?)\s*\bfrom\s*[\'"]([^\'"]+)[\'"]/s', $statement, $match)) {
+            return [];
+        }
+
+        [, $clause, $specifier] = $match;
+        $source = str_starts_with($specifier, '.') || str_starts_with($specifier, '@/')
+            ? $this->resolveModulePath($file, $specifier)
+            : null;
+        if ($source === null) {
+            return []; // package or outside the project: nothing to follow
+        }
+
+        $edge = static fn(string $public, string $name): Edge => new Edge(
+            'ts_reexport:' . $module . '::' . $public,
+            'ts_reexport:' . $source . '::' . $name,
+            $public,
+            'ts_reexport',
+            Edge::RESOLVED,
+            $lineNo
+        );
+
+        if (trim($clause) === '*') {
+            return [$edge('*', '*')];
+        }
+
+        if (!preg_match('/^\{([^}]*)\}$/', trim($clause), $named)) {
+            return []; // `export * as ns from` and anything else not simple
+        }
+
+        $edges = [];
+        foreach (explode(',', $named[1]) as $member) {
+            $member = trim((string) preg_replace('/^type\s+/', '', trim($member)));
+            if (preg_match('/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/', $member, $aliased)) {
+                [, $name, $public] = $aliased;
+            } elseif (preg_match('/^[A-Za-z_$][\w$]*$/', $member)) {
+                $name = $public = $member;
+            } else {
+                continue;
+            }
+            if ($name !== 'default' && $public !== 'default') {
+                $edges[] = $edge($public, $name);
+            }
+        }
+
+        return $edges;
     }
 
     /**

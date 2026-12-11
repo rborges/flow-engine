@@ -7,6 +7,7 @@ namespace Tests\Application\ProjectMap;
 use FlowEngine\Domain\Flow\SymbolDTO;
 use FlowEngine\Application\Policy\DefaultNodeVisibilityPolicy;
 use FlowEngine\Application\ProjectMap\ProjectFindBuilder;
+use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Flow;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\SymbolIndex;
@@ -419,5 +420,47 @@ final class ProjectFindBuilderTest extends TestCase
 
             $this->assertEqualsCanonicalizing(['src.integrity', 'src.other'], array_column($result['matches'], 'id'), $query);
         }
+    }
+
+    public function test_matches_are_ordered_by_quality_before_the_limit_cuts_them(): void
+    {
+        // Graph order puts the loosest match (separators ignored) first and the exact one last.
+        $flow = $this->buildFlow([
+            new Node('xab', 'run', __FILE__, 1),
+            new Node('x.a.b.thing', 'run', __FILE__, 1),
+            new Node('a.b.c', 'run', __FILE__, 1),
+            new Node('a.b', 'run', __FILE__, 1),
+        ]);
+
+        $all = $this->builder->findInProject('/project', $flow, 'a.b', 'class', 10);
+        // exact > prefix > substring > collapsed
+        $this->assertSame(['a.b', 'a.b.c', 'x.a.b.thing', 'xab'], array_column($all['matches'], 'id'));
+
+        $cut = $this->builder->findInProject('/project', $flow, 'a.b', 'class', 1);
+        $this->assertSame(['a.b'], array_column($cut['matches'], 'id'));
+        $this->assertTrue($cut['truncated']);
+    }
+
+    public function test_fan_in_of_the_groups_that_survive_the_cut_is_the_same_as_without_the_cut(): void
+    {
+        $caller1 = new Node('caller.one', 'go', __FILE__, 1);
+        $caller2 = new Node('caller.two', 'go', __FILE__, 1);
+        $exact = new Node('a.b', 'run', __FILE__, 1);
+        $loose = new Node('x.a.b.thing', 'run', __FILE__, 1);
+        $flow = (new FlowBuilder(new DefaultNodeVisibilityPolicy()))->build(
+            [$caller1, $caller2, $exact, $loose],
+            [
+                new Edge($caller1->id(), $exact->id(), 'run', 'method_call'),
+                new Edge($caller2->id(), $exact->id(), 'run', 'method_call'),
+                new Edge($caller1->id(), $loose->id(), 'run', 'method_call'),
+            ]
+        );
+
+        $all = $this->builder->findInProject('/project', $flow, 'a.b', 'class', 10);
+        $cut = $this->builder->findInProject('/project', $flow, 'a.b', 'class', 1);
+
+        $this->assertSame(['a.b', 'x.a.b.thing'], array_column($all['matches'], 'id'));
+        $this->assertSame([2, 1], array_column($all['matches'], 'fan_in'));
+        $this->assertSame([$all['matches'][0]], $cut['matches']);
     }
 }

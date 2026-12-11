@@ -26,6 +26,8 @@ Fixing receivers one framework at a time never ends, so the plan first makes the
 not know, then measures how many callers it finds, then raises that number.
 
 Milestones run in order; each one closes with the test suite, the architecture gate and docs updated.
+Open work is tracked as [GitHub issues](https://github.com/rborges/flow-engine/issues), with GitHub milestones
+for milestones 6 and 7.
 
 1. **Land pending work.** Python call resolution (cross-module, `self`, constructed instances,
    callbacks), portable appmap output, parser regression fixtures, `didYouMean` in `flow_find`, and
@@ -53,7 +55,8 @@ Milestones run in order; each one closes with the test suite, the architecture g
    real parser, re-exported classes and loop variables in Python, a per-file cache that follows
    imported files, entrypoints for script
    repositories, calls from top-level module code; TypeScript `export default class`; node-id decoding
-   in search.
+   in search. Done in engine `4.49.0`: recall 1.00 on the Python and TypeScript fixtures; the
+   Python reader stays line-based (a real parser is tracked in #39).
 6. **Agent ergonomics.** Approximate targets in `flow_impact`/`flow_lookup`, separator- and
    case-insensitive search, a response budget that holds end to end, search for domain literals.
 7. **Wider coverage.** Polymorphic callers through interfaces as `inferred` edges, test callers behind
@@ -235,11 +238,11 @@ Read while comparing the engine with other code-graph tools and checked on a two
 
 ## Found By The Recall Benchmark (2026-12-10)
 
-- **TypeScript misses calls through `this` and misattributes imported calls.** In a two-file fixture,
+- **Fixed in `4.49.0`: TypeScript missed calls through `this` and misattributed imported calls.** In a two-file fixture,
   `this.normalize()` inside `getUser` gives no edge, `normalize → formatName` gives none either, and
   the imported `formatName` call is attributed to `getUser`, the first function of the file, which
   never calls it. The same call also produces an edge to a `ts_import:` id that is not a node.
-- **`flow-engine.json` rejects `context.type: go`.** The Go analyzer exists, but a Go project cannot
+- **Fixed in `4.49.0`: `flow-engine.json` rejected `context.type: go`.** The Go analyzer exists, but a Go project cannot
   be configured explicitly ("Unsupported project context: go").
 - **`orphans` is slow on a mid-size repository.** About 78 seconds on this repository with a warm
   cache, the same before and after the call-resolution changes. Not profiled yet.
