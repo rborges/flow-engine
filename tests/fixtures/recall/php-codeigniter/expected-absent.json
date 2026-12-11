@@ -1,0 +1,3 @@
+[
+  { "from": "Welcome::index", "to": "Welcome::send" }
+]

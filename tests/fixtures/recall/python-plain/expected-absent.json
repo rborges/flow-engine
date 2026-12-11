@@ -1,0 +1,4 @@
+[
+  { "from": "python:service::register", "to": "python:models.Repo::helper" },
+  { "from": "python:service.Runner::run", "to": "python:service::register" }
+]

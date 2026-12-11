@@ -1,0 +1,3 @@
+[
+  { "from": "typescript:src.user%2Eservice.UserService::getUser", "to": "typescript:src.helpers::formatName" }
+]

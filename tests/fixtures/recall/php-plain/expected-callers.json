@@ -1,0 +1,14 @@
+{
+  "App\\Mailer::send": [
+    "App\\Notifier::notifyNew",
+    "App\\Notifier::notifyParam",
+    "App\\Notifier::notifySetter"
+  ],
+  "App\\Logger::write": [
+    "App\\Notifier::notifyPromoted"
+  ],
+  "App\\Notifier::helper": [
+    "App\\Notifier::notifyThis",
+    "App\\Notifier::viaCallable"
+  ]
+}
