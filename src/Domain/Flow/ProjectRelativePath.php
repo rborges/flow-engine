@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace FlowEngine\Infrastructure\Analyzer;
+namespace FlowEngine\Domain\Flow;
 
 /**
  * Caminho de arquivo relativo à raiz do projeto, com barras normalizadas.
