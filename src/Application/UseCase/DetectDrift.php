@@ -2,6 +2,7 @@
 
 namespace FlowEngine\Application\UseCase;
 
+use FlowEngine\Domain\Analysis\BaselineCompatibility;
 use FlowEngine\Domain\Contracts\SnapshotStorePort;
 
 final class DetectDrift
@@ -27,6 +28,22 @@ final class DetectDrift
         }
 
         $baselineData = $this->store->load($baselineLabel);
+
+        $mismatch = BaselineCompatibility::mismatchMessage(
+            $baselineLabel,
+            $baselineData,
+            $this->store->analyzerSchemaVersion()
+        );
+        if ($mismatch !== null) {
+            return [
+                'status' => 'error',
+                'message' => $mismatch,
+                'drift' => [],
+                'baseline' => null,
+                'current' => [],
+            ];
+        }
+
         $drift = $this->computeDrift($baselineData, $currentSnapshot);
 
         return [

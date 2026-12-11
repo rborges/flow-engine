@@ -19,6 +19,7 @@ final class SaveSnapshot
     public function execute(string $label): void
     {
         $reports = [
+            'analyzerSchemaVersion' => $this->snapshotStore->analyzerSchemaVersion(),
             'metrics' => $this->analyzeMetrics->execute()->toArray(),
             'complexity' => $this->analyzeComplexity->execute()->toArray(),
             'cycles' => $this->analyzeCycles->execute()->toArray(),
