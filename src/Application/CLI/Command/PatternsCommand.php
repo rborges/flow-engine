@@ -61,7 +61,7 @@ final class PatternsCommand implements Command
                 ? $report->toArray()
                 : ['totalDetected' => count($report->patterns[$pattern] ?? []), $pattern => $report->patterns[$pattern] ?? []];
 
-            echo json_encode($data, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+            $this->io->json($data);
             return;
         }
 

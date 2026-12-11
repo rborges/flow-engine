@@ -292,6 +292,27 @@ class McpServerTest extends TestCase
         $this->assertSame(['php', 'blade'], $payload['project']['languages']);
     }
 
+    public function test_flow_map_exposes_parse_diagnostics_with_total_and_first_twenty(): void
+    {
+        $this->tmpDir ??= sys_get_temp_dir() . '/flow-engine-mcp-' . uniqid('', true);
+        $project = $this->tmpDir . '/ts-diagnostics';
+        $this->writeFile($project . '/flow-engine.json', '{"version":"1.0","context":{"type":"typescript"},"scan":{"include":["src"]}}');
+        $source = "export function modeled() {}\n";
+        for ($i = 1; $i <= 22; $i++) {
+            $source .= "export default class Declared{$i} {}\n";
+        }
+        $this->writeFile($project . '/src/many.ts', $source);
+
+        $payload = $this->dispatchJsonTool('flow_map', ['project' => $project]);
+
+        $this->assertSame(22, $payload['parseDiagnostics']['total']);
+        $this->assertCount(20, $payload['parseDiagnostics']['items']);
+        $this->assertSame(
+            ['file' => 'src/many.ts', 'line' => 2, 'text' => 'export default class Declared1 {}'],
+            $payload['parseDiagnostics']['items'][0],
+        );
+    }
+
     public function test_flow_map_depth_two_expands_recommended_lookup_targets(): void
     {
         $project = $this->createProjectFixture();

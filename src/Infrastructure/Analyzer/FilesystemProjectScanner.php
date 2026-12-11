@@ -12,6 +12,12 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
     /** @var string[] */
     private array $warnings = [];
 
+    /** @var array<string, int> */
+    private array $unscannedSourceFiles = [];
+
+    /** Extensions of the languages the engine parses; used only to report what a scan left out. */
+    private const SOURCE_EXTENSIONS = ['php', 'py', 'ts', 'tsx', 'js', 'jsx', 'go', 'dart'];
+
     public function __construct(?callable $directoryReadable = null)
     {
         $this->directoryReadable = $directoryReadable ?? static fn(string $path): bool => is_readable($path);
@@ -92,6 +98,7 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
     public function scan(ProjectContext $context): array
     {
         $this->warnings = [];
+        $this->unscannedSourceFiles = [];
         $root = $context->rootPath();
         $includes = $context->includePaths();
         $ignored = self::effectiveIgnoredPaths($context->ignoredPaths());
@@ -180,7 +187,58 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
             }
         }
 
-        return array_values(array_unique($files));
+        $files = array_values(array_unique($files));
+
+        if ($files === []) {
+            $this->unscannedSourceFiles = $this->sourceFilesOutsideScope($root, $ignored);
+        }
+
+        return $files;
+    }
+
+    /**
+     * Scan vazio: conta o código-fonte que existe no projeto e ficou fora do escopo (pasta fora de
+     * `scan.include`, extensão fora de `scan.extensions`), para o relatório não dizer só "0 nós".
+     *
+     * @param string[] $ignored
+     * @return array<string, int> extension => count
+     */
+    private function sourceFilesOutsideScope(string $root, array $ignored): array
+    {
+        if (!is_dir($root) || !(($this->directoryReadable)($root))) {
+            return [];
+        }
+
+        $directoryIterator = new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS);
+        $pruned = new \RecursiveCallbackFilterIterator(
+            $directoryIterator,
+            function ($current) use ($ignored, $root): bool {
+                if (!$current->isDir()) {
+                    return true;
+                }
+
+                return !self::isPathIgnored($this->relativePath($root, $current->getPathname()), $ignored)
+                    && !is_file($current->getPathname() . DIRECTORY_SEPARATOR . 'pyvenv.cfg')
+                    && ($this->directoryReadable)($current->getPathname());
+            }
+        );
+
+        $counts = [];
+        $iterator = new \RecursiveIteratorIterator(
+            $pruned,
+            \RecursiveIteratorIterator::LEAVES_ONLY,
+            \RecursiveIteratorIterator::CATCH_GET_CHILD
+        );
+        foreach ($iterator as $file) {
+            $ext = strtolower((string) $file->getExtension());
+            if ($file->isFile() && in_array($ext, self::SOURCE_EXTENSIONS, true)) {
+                $counts[$ext] = ($counts[$ext] ?? 0) + 1;
+            }
+        }
+
+        ksort($counts);
+
+        return $counts;
     }
 
     /**
@@ -195,6 +253,11 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
     public function scanWarnings(): array
     {
         return array_values(array_unique($this->warnings));
+    }
+
+    public function unscannedSourceFiles(): array
+    {
+        return $this->unscannedSourceFiles;
     }
 
     private function relativePath(string $root, string $path): string

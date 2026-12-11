@@ -5,6 +5,7 @@ namespace FlowEngine\Infrastructure\Cache;
 use FlowEngine\Domain\Contracts\ProjectContext;
 use FlowEngine\Domain\Flow\Flow;
 use FlowEngine\Infrastructure\Paths\StateDirectory;
+use FlowEngine\Infrastructure\Repository\SourcesChangedDuringAnalysisException;
 
 final class FlowCache
 {
@@ -150,6 +151,7 @@ final class FlowCache
      * @param string[] $files
      * @param string[] $duplicateIds
      * @param string[] $analysisWarnings
+     * @param array<int, array{file: string, line: int, text: string}> $parseDiagnostics
      */
     public function saveFlow(
         Flow $flow,
@@ -160,6 +162,7 @@ final class FlowCache
         ?array $expectedFileFingerprints = null,
         ?string $expectedConfigFingerprint = null,
         array $analysisWarnings = [],
+        array $parseDiagnostics = [],
     ): string
     {
         AtomicFileWriter::ensurePrivateDirectory($this->cacheDir);
@@ -186,6 +189,7 @@ final class FlowCache
                 'payloadHash' => hash('sha256', $compressed),
                 'duplicateIds' => array_values($duplicateIds),
                 'analysisWarnings' => array_values($analysisWarnings),
+                'parseDiagnostics' => array_values($parseDiagnostics),
                 'fileFingerprints' => $fingerprints,
                 'configFingerprint' => $configFingerprint,
             ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
@@ -194,7 +198,7 @@ final class FlowCache
             $this->captureFileFingerprints($files) !== $fingerprints
             || $this->fingerprintFile($configPath) !== $configFingerprint
         ) {
-            throw new \RuntimeException('Project sources changed before flow cache publication');
+            throw SourcesChangedDuringAnalysisException::beforeCachePublication();
         }
 
         $this->withLock(LOCK_EX, function () use ($compressed, $meta): void {
@@ -251,7 +255,7 @@ final class FlowCache
 
     /**
      * @param string[] $files
-     * @return array{flow: Flow, hash: string, duplicateIds: string[], analysisWarnings: string[]}|null
+     * @return array{flow: Flow, hash: string, duplicateIds: string[], analysisWarnings: string[], parseDiagnostics: array<int, array{file: string, line: int, text: string}>}|null
      */
     public function loadValidFlow(array $files, string $configPath, string $analysisSignature = ''): ?array
     {
@@ -284,6 +288,7 @@ final class FlowCache
 
                 $ids = $meta['duplicateIds'] ?? [];
                 $warnings = $meta['analysisWarnings'] ?? [];
+                $diagnostics = $meta['parseDiagnostics'] ?? [];
                 $flow = $this->loadFlow();
                 if (
                     $this->captureFileFingerprints($files) !== $fileFingerprints
@@ -297,6 +302,13 @@ final class FlowCache
                     'hash' => $hash,
                     'duplicateIds' => is_array($ids) ? array_values(array_filter($ids, 'is_string')) : [],
                     'analysisWarnings' => is_array($warnings) ? array_values(array_filter($warnings, 'is_string')) : [],
+                    'parseDiagnostics' => is_array($diagnostics) ? array_values(array_filter(
+                        $diagnostics,
+                        static fn(mixed $item): bool => is_array($item)
+                            && is_string($item['file'] ?? null)
+                            && is_int($item['line'] ?? null)
+                            && is_string($item['text'] ?? null)
+                    )) : [],
                 ];
             });
         } catch (\Throwable $error) {

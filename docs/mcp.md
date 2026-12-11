@@ -43,7 +43,7 @@ The repository includes `.mcp.json`:
 
 | Tool | Purpose |
 | --- | --- |
-| `flow_map` | Structural map of the project: areas, entrypoints, languages. |
+| `flow_map` | Structural map of the project: areas, entrypoints, languages. Single-project maps also carry `parseDiagnostics` (declarations the parser saw and did not turn into nodes). |
 | `flow_find` | Find nodes by name substring when the exact ID is unknown. |
 | `flow_lookup` | Focused details for a node, area, or entrypoint. |
 | `flow_context` | Compact, AI-ready context for the project or an area. |
@@ -71,6 +71,16 @@ The architecture section of `flow_context` says `Status: NOT EVALUATED (<reason>
 ## Caller Evidence
 
 `fanIn` is the number of `resolved` callers, a proven minimum. `flow_impact`, `flow_risk` and `flow_lookup` (node and entrypoint targets) add `fanInIsLowerBound` (boolean), `inferredCallers` (node IDs) and `possibleCallers` (up to 20 items with `fromNodeId`, `file`, `line` and `receiver`) with `possibleCallersTotal`. Treat a `true` `fanInIsLowerBound` as "do not conclude this method is unused or safe to change". `flow_map` adds `project.callResolution` with `resolved`, `inferred`, `unresolved`, `unresolvedTracked`, `unresolvedRatio` and, for multi-language projects, `byLanguage` (catalog maps carry one `callResolution` per entry of `structure.services`). Only PHP records unresolved calls today: for other languages `unresolvedTracked` is `false` and `unresolvedRatio` is `null` (not `0`), meaning "unknown", not "all resolved". See [concepts](concepts.md#edge).
+
+## Parse Coverage
+
+`flow_map` over a single project returns `parseDiagnostics`: `{"total": N, "items": [{"file", "line", "text"}, ...]}`
+with the first 20 items. Each item is a line that starts a declaration (`def`/`async def`/`class` in Python,
+`function`/`class` in TypeScript and JavaScript) which the parser saw but did not turn into a node, for example
+`export default class Foo {}`. The graph has no node there, so a missing symbol in `flow_find` or `flow_lookup`
+may be a parser gap, not an absent symbol. `total: 0` means every declaration the parser looked at became a node.
+Go, Dart and PHP do not report diagnostics yet, and catalog maps do not carry the field. A graph with zero nodes
+over a project that has source files adds the warning `0 nodes from N source files; check context.type/scan.include`.
 
 ## Tool Annotations
 

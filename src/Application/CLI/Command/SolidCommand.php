@@ -57,7 +57,7 @@ final class SolidCommand implements Command
                 ? $report->toArray()
                 : ['totalIssues' => count($report->{$principle}), $principle => $report->{$principle}];
 
-            echo json_encode($data, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+            $this->io->json($data);
             return;
         }
 

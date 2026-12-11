@@ -4,6 +4,8 @@ namespace FlowEngine\Infrastructure\Watch;
 
 final class WatcherFactory
 {
+    private ?string $fallbackReason = null;
+
     public function __construct(
         private EnvironmentDetector $environment,
         private bool $inotifyAvailable
@@ -19,6 +21,15 @@ final class WatcherFactory
     }
 
     /**
+     * Por que o último `create()` caiu para polling sem que o modo pedisse
+     * (falha ao iniciar o inotify); null quando não houve queda.
+     */
+    public function fallbackReason(): ?string
+    {
+        return $this->fallbackReason;
+    }
+
+    /**
      * @param callable():bool $hasChanged
      * @param string[] $paths
      */
@@ -30,6 +41,8 @@ final class WatcherFactory
         ?string $projectRoot = null,
     ): Watcher
     {
+        $this->fallbackReason = null;
+
         return match ($mode) {
             'polling' => new PollingWatcher($hasChanged),
             'native' => $this->createNative($paths, $hasChanged, $ignoredPaths, $projectRoot),
@@ -50,6 +63,8 @@ final class WatcherFactory
             try {
                 return new InotifyWatcher($paths, $hasChanged, $ignoredPaths, $projectRoot);
             } catch (\Throwable $e) {
+                // Visível: o chamador anuncia o motivo no evento `watcher`.
+                $this->fallbackReason = $e->getMessage();
                 return new PollingWatcher($hasChanged);
             }
         }
