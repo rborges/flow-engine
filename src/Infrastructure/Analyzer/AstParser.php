@@ -28,6 +28,7 @@ use FlowEngine\Infrastructure\Analyzer\Visitors\TopLevelIdentifierVisitor;
 use PhpParser\ParserFactory;
 use PhpParser\NodeTraverser;
 use FlowEngine\Infrastructure\Analyzer\FileParser;
+use FlowEngine\Domain\Flow\ProjectRelativePath;
 
 /**
  * AstParser v3.0 - Refatorado com Visitor Pattern.

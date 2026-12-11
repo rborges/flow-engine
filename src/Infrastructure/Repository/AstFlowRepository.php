@@ -18,7 +18,7 @@ use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use FlowEngine\Infrastructure\Analyzer\CrossLanguageEdgeDetector;
 use FlowEngine\Infrastructure\Analyzer\NodeIdDisambiguator;
 use FlowEngine\Infrastructure\Analyzer\SourceFileGuard;
-use FlowEngine\Infrastructure\Analyzer\ProjectRelativePath;
+use FlowEngine\Domain\Flow\ProjectRelativePath;
 use FlowEngine\Infrastructure\Cache\FlowCache;
 use FlowEngine\Infrastructure\Cache\PerFileCache;
 use FlowEngine\Infrastructure\Cache\AnalysisSignature;

@@ -6,7 +6,7 @@ use FlowEngine\Application\DTO\SymbolDTO;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;
-use FlowEngine\Infrastructure\Analyzer\ProjectRelativePath;
+use FlowEngine\Domain\Flow\ProjectRelativePath;
 
 /**
  * Contexto compartilhado entre todos os visitors.

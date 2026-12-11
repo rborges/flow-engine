@@ -6,6 +6,7 @@ namespace FlowEngine\Infrastructure\Analyzer;
 
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
+use FlowEngine\Domain\Flow\ProjectRelativePath;
 
 /**
  * Separa símbolos globais homônimos declarados em arquivos diferentes.
