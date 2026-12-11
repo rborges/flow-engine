@@ -72,6 +72,10 @@ The architecture section of `flow_context` says `Status: NOT EVALUATED (<reason>
 
 `fanIn` is the number of `resolved` callers, a proven minimum. `flow_impact`, `flow_risk` and `flow_lookup` (node and entrypoint targets) add `fanInIsLowerBound` (boolean), `inferredCallers` (node IDs) and `possibleCallers` (up to 20 items with `fromNodeId`, `file`, `line` and `receiver`) with `possibleCallersTotal`. Treat a `true` `fanInIsLowerBound` as "do not conclude this method is unused or safe to change". `flow_map` adds `project.callResolution` with `resolved`, `inferred`, `unresolved`, `unresolvedTracked`, `unresolvedRatio` and, for multi-language projects, `byLanguage` (catalog maps carry one `callResolution` per entry of `structure.services`). Only PHP records unresolved calls today: for other languages `unresolvedTracked` is `false` and `unresolvedRatio` is `null` (not `0`), meaning "unknown", not "all resolved". See [concepts](concepts.md#edge).
 
+`flow_impact` of a node that is the target of an `event_listener` edge (a Laravel listener reached by an event dispatch) adds `siblingListeners`: for each event the node listens to, `{"event": "App\\Events\\OrderPaid", "order": 1, "listeners": [{"nodeId": "...", "order": 2}, ...]}`, where `order` is the 1-based registration order of that listener among all listeners of the event and `listeners` are the others. The dispatching method appears in `inferredCallers`. The field is absent for nodes that are not event listeners. Only events with a dispatch site in the analyzed code have edges. See [concepts](concepts.md#event-listener-edges).
+
+`flow_map` warns when a `composer.json` `autoload.psr-4` root exists but is outside `scan.include` (or excluded), naming the namespace, the directory and the fix: `composer.json maps namespace Legacy\\ to 'application', which is outside scan.include (src): its classes are missing from the graph. Add 'application' to scan.include in flow-engine.json.`
+
 ## Parse Coverage
 
 `flow_map` over a single project returns `parseDiagnostics`: `{"total": N, "items": [{"file", "line", "text"}, ...]}`

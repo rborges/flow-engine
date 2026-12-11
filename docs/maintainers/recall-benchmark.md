@@ -14,6 +14,14 @@ Recall of a fixture is the number of expected caller edges the engine returns as
 divided by the number of expected ones (2 decimals). An edge with `confidence` `inferred` does not
 count, and neither do the `unresolvedCalls`. A forbidden edge counts at any confidence.
 
+### Inferred callers
+
+An expectation the engine can only infer from a framework convention (a Laravel event dispatch reaching its
+listener) goes in the optional `expected-inferred.json`, same shape as `expected-callers.json`. It is measured
+apart: the engine must return an edge with `confidence` `inferred` for each pair. It never counts in `recall`,
+which stays "found as `resolved`". `composer recall` prints it in the `inferred (found/expected)` column, and
+`baseline.json` stores the minimum as `inferred` (required when the fixture has the file).
+
 ## Ratchet
 
 `tests/fixtures/recall/baseline.json` stores, per fixture, the minimum `recall` and the maximum number
@@ -25,7 +33,7 @@ good direction:
 - A forbidden edge removed: lower `forbidden`.
 - Never lower `recall` or raise `forbidden` to make a test pass; fix the regression.
 
-Low numbers today are expected (receiver typed only by a method parameter, framework events,
+Low numbers today are expected (receiver typed only by a method parameter,
 CodeIgniter `$this->load->library()`, TypeScript `this.method()` are not resolved yet). The
 `typescript-plain` baseline allows one forbidden edge, a known defect: the TypeScript parser attributes
 every imported function call of a file to the first node of that file (`TypeScriptParser`, post-pass

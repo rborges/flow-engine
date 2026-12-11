@@ -1,0 +1,17 @@
+{
+  "App\\Listeners\\SendReceipt::handle": [
+    "App\\Services\\OrderService::pay"
+  ],
+  "App\\Listeners\\NotifyWarehouse::handle": [
+    "App\\Services\\OrderService::pay"
+  ],
+  "App\\Listeners\\UpdateLedger::handle": [
+    "App\\Services\\OrderService::pay"
+  ],
+  "App\\Listeners\\TrackShipment::onShipped": [
+    "App\\Services\\OrderService::ship"
+  ],
+  "App\\Listeners\\RefundPayment::handle": [
+    "App\\Services\\OrderService::cancel"
+  ]
+}

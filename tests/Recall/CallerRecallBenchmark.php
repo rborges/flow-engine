@@ -9,6 +9,10 @@ use FlowEngine\Domain\Flow\Edge;
  * Measures how many hand-written caller expectations the engine finds as
  * `resolved` edges, and which forbidden edges it invents.
  *
+ * Callers the engine can only infer from a framework convention (an event dispatch reaching its
+ * listener) go in the optional `expected-inferred.json`, measured apart as `inferred`: they never
+ * count toward `recall`, which stays "found as resolved".
+ *
  * Fixtures live in tests/fixtures/recall/<name>/ (see docs/maintainers/recall-benchmark.md).
  */
 final class CallerRecallBenchmark
@@ -32,9 +36,10 @@ final class CallerRecallBenchmark
     }
 
     /**
-     * Ratchet per fixture: minimum recall (2 decimals) and maximum number of forbidden edges.
+     * Ratchet per fixture: minimum recall (2 decimals) and maximum number of forbidden edges;
+     * `inferred` (optional) is the minimum recall of `expected-inferred.json`.
      *
-     * @return array<string, array{recall: float, forbidden: int}>
+     * @return array<string, array{recall: float, forbidden: int, inferred?: float}>
      */
     public static function baseline(): array
     {
@@ -42,7 +47,7 @@ final class CallerRecallBenchmark
     }
 
     /**
-     * @return array{expected: int, found: int, recall: float, missing: string[], forbidden: string[], nodeCount: int, targetCount: int, unknownIds: string[]}
+     * @return array{expected: int, found: int, recall: float, missing: string[], forbidden: string[], nodeCount: int, targetCount: int, unknownIds: string[], inferredExpected: int, inferredFound: int, inferredRecall: float, inferredMissing: string[]}
      */
     public static function measure(string $fixture): array
     {
@@ -55,6 +60,11 @@ final class CallerRecallBenchmark
         $expectedCallers = self::readJson($dir . '/expected-callers.json');
         /** @var array<int, array{from: string, to: string}> $expectedAbsent */
         $expectedAbsent = self::readJson($dir . '/expected-absent.json');
+
+        /** @var array<string, string[]> $expectedInferred */
+        $expectedInferred = is_file($dir . '/expected-inferred.json')
+            ? self::readJson($dir . '/expected-inferred.json')
+            : [];
 
         $container = new Container($dir, false, false);
         $container->analyzeProject()->execute();
@@ -69,6 +79,10 @@ final class CallerRecallBenchmark
         foreach ($expectedCallers as $callers) {
             array_push($referencedIds, ...$callers);
         }
+        foreach ($expectedInferred as $target => $callers) {
+            $referencedIds[] = $target;
+            array_push($referencedIds, ...$callers);
+        }
         foreach ($expectedAbsent as $pair) {
             $referencedIds[] = $pair['from'];
         }
@@ -79,12 +93,15 @@ final class CallerRecallBenchmark
         }
 
         $resolved = [];
+        $inferred = [];
         $all = [];
         foreach ($flow->edges() as $edge) {
             /** @var Edge $edge */
             $all[$edge->from() . ' -> ' . $edge->to()] = true;
             if ($edge->confidence() === Edge::RESOLVED) {
                 $resolved[$edge->from() . ' -> ' . $edge->to()] = true;
+            } else {
+                $inferred[$edge->from() . ' -> ' . $edge->to()] = true;
             }
         }
 
@@ -99,6 +116,21 @@ final class CallerRecallBenchmark
                     $found++;
                 } else {
                     $missing[] = $key;
+                }
+            }
+        }
+
+        $inferredExpected = 0;
+        $inferredFound = 0;
+        $inferredMissing = [];
+        foreach ($expectedInferred as $target => $callers) {
+            foreach ($callers as $caller) {
+                $inferredExpected++;
+                $key = $caller . ' -> ' . $target;
+                if (isset($inferred[$key])) {
+                    $inferredFound++;
+                } else {
+                    $inferredMissing[] = $key;
                 }
             }
         }
@@ -120,6 +152,10 @@ final class CallerRecallBenchmark
             'nodeCount' => $nodeCount,
             'targetCount' => count($expectedCallers),
             'unknownIds' => $unknownIds,
+            'inferredExpected' => $inferredExpected,
+            'inferredFound' => $inferredFound,
+            'inferredRecall' => $inferredExpected === 0 ? 1.0 : round($inferredFound / $inferredExpected, 2),
+            'inferredMissing' => $inferredMissing,
         ];
     }
 

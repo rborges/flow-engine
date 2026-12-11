@@ -55,6 +55,25 @@ final class CallerRecallTest extends TestCase
             )
         );
 
+        if ($result['inferredExpected'] > 0) {
+            self::assertArrayHasKey(
+                'inferred',
+                $baseline[$fixture],
+                "Fixture {$fixture} has expected-inferred.json but no `inferred` entry in baseline.json"
+            );
+            self::assertGreaterThanOrEqual(
+                $baseline[$fixture]['inferred'],
+                $result['inferredRecall'],
+                sprintf(
+                    "Inferred recall of %s dropped to %.2f (baseline %.2f). Missing:\n  %s",
+                    $fixture,
+                    $result['inferredRecall'],
+                    $baseline[$fixture]['inferred'],
+                    implode("\n  ", $result['inferredMissing'])
+                )
+            );
+        }
+
         self::assertLessThanOrEqual(
             $baseline[$fixture]['forbidden'],
             count($result['forbidden']),
