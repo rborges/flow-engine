@@ -47,6 +47,7 @@ use FlowEngine\Infrastructure\Cache\FlowSnapshotSerializer;
 use FlowEngine\Infrastructure\Cache\PerFileCache;
 use FlowEngine\Infrastructure\Cache\ReportCache;
 use FlowEngine\Infrastructure\Cache\AnalysisSignature;
+use FlowEngine\Infrastructure\Docker\DockerScriptEntrypoints;
 use FlowEngine\Infrastructure\Context\DefaultProjectContextFactory;
 use FlowEngine\Infrastructure\Context\DefaultFrameworkDetector;
 use FlowEngine\Infrastructure\Repository\AstFlowRepository;
@@ -151,7 +152,13 @@ final class Container
         /* 3. Framework detection */
         $frameworkDetector = new DefaultFrameworkDetector();
         $framework = $frameworkDetector->detect($this->context);
+        // The entry block of a Python script run by a Dockerfile/compose command is part of what the
+        // parser emits, but those files are not scanned sources: their effect joins the cache key.
+        $pythonScriptEntries = (new DockerScriptEntrypoints())->pythonFiles($this->config->rootPath());
         $this->analysisContext = $framework->value();
+        if ($pythonScriptEntries !== []) {
+            $this->analysisContext .= '|python-scripts:' . DockerScriptEntrypoints::fingerprint($pythonScriptEntries);
+        }
 
         /* 4. Visibility policy (governança) */
         $this->visibilityPolicy = new ConfigurableNodeVisibilityPolicy(
@@ -173,7 +180,8 @@ final class Container
         $parserMaps = $languageSupportCatalog->parserMaps(
             $nodeFactory,
             $this->config->rootPath(),
-            $this->config->livewireNamespace()
+            $this->config->livewireNamespace(),
+            $pythonScriptEntries
         );
 
         $parser = new MultiLanguageParser(

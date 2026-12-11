@@ -41,11 +41,14 @@ final class NodeIdCodec
 
     public static function encodeGoSegment(string $segment): string
     {
-        return (string) preg_replace_callback(
+        // `?: '_'` keeps the id format of the original GoParser: an empty segment, and also a
+        // segment that is literally "0" (falsy in PHP), encode as "_". Changing it would change
+        // node ids, which NodeIdFormat::VERSION promises not to do silently.
+        return preg_replace_callback(
             '/[^A-Za-z0-9]/',
             static fn(array $match): string => sprintf('_%02X', ord($match[0])),
             $segment,
-        );
+        ) ?: '_';
     }
 
     public static function decodeGoSegment(string $segment): string

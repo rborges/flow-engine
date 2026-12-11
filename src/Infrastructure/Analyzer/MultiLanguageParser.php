@@ -8,7 +8,7 @@ namespace FlowEngine\Infrastructure\Analyzer;
  * Supports compound extensions (e.g. "blade.php") checked before
  * single extensions (e.g. "php").
  */
-final class MultiLanguageParser implements FileParser
+final class MultiLanguageParser implements FileParser, ProjectScopeAware
 {
     /** @var array<string, FileParser> */
     private array $parsersByExtension;
@@ -36,6 +36,15 @@ final class MultiLanguageParser implements FileParser
         }
 
         $this->compoundParsers = $normalizedCompound;
+    }
+
+    public function restrictToProjectFiles(array $files): void
+    {
+        foreach ([...$this->parsersByExtension, ...$this->compoundParsers] as $parser) {
+            if ($parser instanceof ProjectScopeAware) {
+                $parser->restrictToProjectFiles($files);
+            }
+        }
     }
 
     public function parse(string $file): array

@@ -69,6 +69,25 @@ An edge is never created to an id that is not a node: an import of a module the 
 
 `export default class Foo` and `export default abstract class Foo` are nodes with their methods like `export class`; `export { Foo as Bar } from './x'` creates no node; `satisfies` does not affect detection. An anonymous `export default class {}` stays a parse diagnostic.
 
+A method call whose receiver the analyzer cannot type (`$m->send()` with an untyped `$m`, `$this->mailer->send()` with an untyped property; in Python `client.save()` with an unannotated parameter) is not an edge. It is recorded as an unresolved call with the calling node, method name, file, line and receiver text. A dynamic name (`$obj->$name()`) is recorded with a `null` method name and matches no target. Unresolved calls never enter cycles, paths, `fanOut` or the appmap. Flow Engine no longer links an untyped `$this->prop->m()` to a method of the same class.
+
+### What the Python analyzer resolves
+
+The Python parser reads files line by line (no AST) and resolves a call to an edge only when it can prove the receiver:
+
+- `self.m()`, `cls.m()`, `super().m()` and methods inherited from a parent class of the project.
+- A constructed instance (`Repo().save()`, `pkg.Repo().save()`), a class (`Repo.build()`), a typed parameter (`repo: Repo`, `Optional[Repo]`), a local assigned from a constructor (`repo = Repo()`) or annotated (`repo: Repo = load()`), a module-level instance (`repo = Repo()` at the top of the file) and an attribute typed by `self.repo = Repo()`, by an annotation or by a typed parameter (`self.repo = repo`).
+- Functions and classes of imported project modules (absolute, relative, `import pkg.sub`, parenthesized lists), including a class a package `__init__.py` re-exports (`from .store import Catalog`).
+- A name bound again by a `for` target, `with ... as`, `except ... as`, tuple unpacking, a comprehension (only on its line) or a plain assignment loses its type.
+
+Anything else is an [unresolved call](#unresolved-calls) (`language: "python"`, `receiver` is the text left of the dot, strings blanked), never an edge to a homonymous method: an unannotated parameter, a call result (`get_repo().save()`), `getattr(...)`, a loop variable, an untyped `self.attr`. A receiver of a known external type is not reported: builtin values (`[]`, `""`, `dict()`), builtins (`str(x).lower()`) and imports that do not resolve to a project file (`os.path.join`, `json.dumps`, `Path(x).read_text()`). Because `callResolution.unresolvedTracked` is `true` for Python, a high `unresolvedRatio` there means `fanIn` and orphan results are weak.
+
+Imports resolve only to files of the analysis (`scan.include` and `scan.exclude`): a module outside the scan has no node, so a call into it is unresolved, not an edge. Limits: no return-type inference (`def get() -> Repo` does not type `get().save()`), no `typing` aliases, no decorators that change a signature, no dynamic dispatch.
+
+#### Script entrypoints
+
+A Python repository of scripts has no route decorator. The entrypoint is the module a container runs: a `Dockerfile` `CMD` or `ENTRYPOINT` (`python worker.py`, `python -m pkg.worker`, `sh -c "python worker.py"`, exec or shell form, last build stage) or a `docker-compose*.yml` service `command:` or `entrypoint:`. Flow Engine marks the node `python:<module>::__main__` with `entrypoint_type: script`, and every call at the top level of that module (`while True:` bodies, plain calls, `if __name__ == "__main__":`) is an edge from it. The same node exists for any module with an `if __name__ == "__main__":` block, with the calls of that block. The container commands are read from files that are not scanned sources (`Dockerfile`, compose), so the set of modules they name is part of the analysis cache key. Not read: a YAML block scalar (`command: >`), a shell script that runs `python`, `uvicorn`/`gunicorn`/`celery` module paths.
+
 ## Flow
 
 A flow is the graph formed by nodes and edges.

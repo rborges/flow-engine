@@ -1,0 +1,6 @@
+{
+  "go:~path~.billing::Audit": ["go:~path~.billing::Charge", "go:~path~.billing.Ledger::Record"],
+  "go:main::Greet": ["go:main::main"],
+  "go:~path~.billing::Charge": ["go:main::main"],
+  "go:~path~.billing.Ledger::Record": ["go:~path~.billing::Charge"]
+}

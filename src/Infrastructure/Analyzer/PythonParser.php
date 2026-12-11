@@ -5,6 +5,7 @@ namespace FlowEngine\Infrastructure\Analyzer;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;
+use FlowEngine\Domain\Flow\UnresolvedCall;
 
 /**
  * PythonParser
@@ -23,20 +24,40 @@ use FlowEngine\Domain\Flow\NodeFactory;
  *     classes (`Repo.build()`), typed locals and attributes (`x = Repo()`)
  *   - Bound methods passed as callbacks (`run(self._handler)`)
  *
+ * A call `x.m()` whose receiver has no known type (unannotated parameter, call result, loop
+ * variable, `getattr`) is never an edge: it is reported as an UnresolvedCall.
+ *
  * @phpstan-type PyIndex array{
  *   nodes: Node[],
  *   functions: array<string, string>,
- *   classes: array<string, array{methods: array<string, string>, parents: string[], attrs: array<string, string>}>,
+ *   classes: array<string, array{methods: array<string, string>, parents: string[], attrs: array<string, ?string>}>,
  *   imports: array<string, array{module: string, name: ?string}>,
  *   signatureEnd: array<int, int>,
  *   paramTypes: array<int, array<string, string>>,
+ *   paramNames: array<int, string[]>,
+ *   moduleVars: array<string, ?string>,
+ *   mainId: ?string,
+ *   scriptEntry: bool,
  *   diagnostics: array<int, array{line: int, text: string}>
  * }
  * @phpstan-type PyContext array{file: string, index: PyIndex}
  */
-final class PythonParser implements FileParser
+final class PythonParser implements FileParser, ProjectScopeAware
 {
     private const MAX_RESOLUTION_DEPTH = 5;
+
+    private const RECEIVER_MAX_LENGTH = 80;
+
+    /** Marks a variable or attribute holding a builtin value (`[]`, `""`, `dict()`): not a project type. */
+    private const BUILTIN_VALUE = '#builtin';
+
+    /** Builtins whose result is not a project type (a call on them is never an unresolved receiver). */
+    private const BUILTIN_NAMES = [
+        'str', 'int', 'float', 'bool', 'bytes', 'bytearray', 'list', 'dict', 'set', 'frozenset', 'tuple',
+        'sorted', 'reversed', 'open', 'range', 'enumerate', 'zip', 'map', 'filter', 'len', 'sum', 'min',
+        'max', 'abs', 'round', 'repr', 'print', 'type', 'isinstance', 'iter', 'next', 'object', 'super',
+        'Exception', 'BaseException', 'ValueError', 'TypeError', 'KeyError', 'RuntimeError',
+    ];
 
     /** @var array<string, array{stamp: string, context: PyContext}> */
     private array $contextCache = [];
@@ -44,30 +65,60 @@ final class PythonParser implements FileParser
     /** @var array<string, ?string> */
     private array $moduleFileCache = [];
 
+    /** @var array<string, true>|null Normalized paths of the analyzed files; null = anything under the root */
+    private ?array $scopeFiles = null;
+
+    /** @var array<string, true> Real paths of the modules a Dockerfile/compose command runs as a script */
+    private array $scriptEntryFiles = [];
+
+    /**
+     * @param string[] $scriptEntryFiles Python files run by a Dockerfile or compose command
+     */
     public function __construct(
         private readonly NodeFactory $nodeFactory,
-        private readonly string $projectRoot
+        private readonly string $projectRoot,
+        array $scriptEntryFiles = []
     ) {
+        foreach ($scriptEntryFiles as $file) {
+            $this->scriptEntryFiles[$this->pathKey($file)] = true;
+        }
+    }
+
+    /**
+     * Imports are resolved only to files that are part of the analysis: an edge to a file outside
+     * the scan has no node to land on, and resolving it would make the cached result of a file
+     * depend on a file the cache does not fingerprint.
+     */
+    public function restrictToProjectFiles(array $files): void
+    {
+        $this->scopeFiles = [];
+        foreach ($files as $file) {
+            $this->scopeFiles[$this->pathKey($file)] = true;
+        }
+        $this->moduleFileCache = [];
+        $this->contextCache = [];
     }
 
     /**
      * `diagnostics` lists declarations (`def`/`async def`/`class`) the parser saw by
      * prefix but could not model, so a silent gap in the graph becomes a visible one.
      *
-     * @return array{nodes: Node[], edges: Edge[], diagnostics: array<int, array{line: int, text: string}>}
+     * @return array{nodes: Node[], edges: Edge[], unresolved: UnresolvedCall[], diagnostics: array<int, array{line: int, text: string}>}
      */
     public function parse(string $file): array
     {
         $lines = $this->readLines($file);
         if ($lines === null) {
-            return ['nodes' => [], 'edges' => [], 'diagnostics' => []];
+            return ['nodes' => [], 'edges' => [], 'unresolved' => [], 'diagnostics' => []];
         }
 
         $context = ['file' => $file, 'index' => $this->buildIndex($file, $lines)];
+        $unresolved = [];
 
         return [
             'nodes' => $context['index']['nodes'],
-            'edges' => $this->collectEdges($lines, $context),
+            'edges' => $this->collectEdges($lines, $context, $unresolved),
+            'unresolved' => $unresolved,
             'diagnostics' => $context['index']['diagnostics'],
         ];
     }
@@ -102,6 +153,9 @@ final class PythonParser implements FileParser
         $classes = [];
         $signatureEnd = [];
         $paramTypes = [];
+        $paramNames = [];
+        $moduleVars = [];
+        $currentParamTypes = [];
 
         $currentClass = null;
         $currentClassParents = '';
@@ -146,10 +200,15 @@ final class PythonParser implements FileParser
             }
 
             // `self.repo = Repo()` types the attribute for later `self.repo.save()` calls.
-            if ($currentClass !== null
-                && preg_match('/\bself\.([A-Za-z_]\w*)\s*(?::\s*[\w.\[\], |]+)?=\s*([A-Za-z_][\w.]*)\s*\(/', $trim, $am)
+            if ($currentClass !== null && !isset($startsInsideString[$idx])) {
+                $this->recordAttribute($classes[$currentClass]['attrs'], $trim, $currentParamTypes);
+            }
+
+            // `repo = Repo()` at module level types the global that functions read.
+            if ($indent === 0 && !isset($startsInsideString[$idx])
+                && preg_match('/^([A-Za-z_]\w*)\s*(?::\s*[\w.\[\], |]+)?=(?!=)\s*(.*)$/', $trim, $mv)
             ) {
-                $classes[$currentClass]['attrs'][$am[1]] ??= $am[2];
+                $moduleVars[$mv[1]] = $this->valueTypeOf($mv[2]);
             }
 
             if (preg_match('/^class\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(([^)]*)\))?\s*:/', $trim, $m)) {
@@ -253,10 +312,15 @@ final class PythonParser implements FileParser
                 $isMethod = ($currentClass !== null && $indent > 0);
                 $sigMeta = $this->extractPythonSignature($signature['params'], $signature['returnType'], $isMethod);
                 foreach ($sigMeta['params'] ?? [] as $param) {
+                    $paramName = ltrim($param['name'], '*');
+                    if ($paramName !== '') {
+                        $paramNames[$idx][] = $paramName;
+                    }
                     if (isset($param['type']) && preg_match('/^(?:Optional\[)?([A-Za-z_][\w.]*)/', $param['type'], $tm)) {
-                        $paramTypes[$idx][$param['name']] = $tm[1];
+                        $paramTypes[$idx][$paramName] = $tm[1];
                     }
                 }
+                $currentParamTypes = $paramTypes[$idx] ?? [];
                 $metadata = array_merge($metadata, $sigMeta);
                 if ($metadata === []) {
                     $metadata = null;
@@ -287,6 +351,26 @@ final class PythonParser implements FileParser
             }
         }
 
+        // A module run as a script (Dockerfile CMD, compose `command:`) with top-level code but no
+        // `if __name__` guard still has an entry block: give it the same `__main__` node.
+        $isScriptEntry = isset($this->scriptEntryFiles[$this->pathKey($file)]);
+        $mainId = null;
+        foreach ($nodes as $node) {
+            if ($node->method() === '__main__') {
+                $mainId = $node->id();
+            }
+        }
+        if ($mainId === null && $isScriptEntry) {
+            $codeLine = $this->firstModuleLevelCodeLine($lines);
+            if ($codeLine !== null) {
+                $main = $this->nodeFactory->create($module, '__main__', $file, $codeLine, 'python', [
+                    'entrypoint_type' => 'script',
+                ]);
+                $nodes[] = $main;
+                $mainId = $main->id();
+            }
+        }
+
         return [
             'nodes' => $nodes,
             'functions' => $functions,
@@ -294,8 +378,98 @@ final class PythonParser implements FileParser
             'imports' => $this->collectImportAliases($lines),
             'signatureEnd' => $signatureEnd,
             'paramTypes' => $paramTypes,
+            'paramNames' => $paramNames,
+            'moduleVars' => $moduleVars,
+            'mainId' => $mainId,
+            'scriptEntry' => $isScriptEntry,
             'diagnostics' => $diagnostics,
         ];
+    }
+
+    /**
+     * Records `self.x = ...` as the type of attribute x: a constructor call, an annotation, a typed
+     * parameter (`self.repo = repo`) or a builtin value. A class type wins over a builtin marker.
+     *
+     * @param array<string, ?string> $attrs
+     * @param array<string, string> $paramTypes
+     */
+    private function recordAttribute(array &$attrs, string $trim, array $paramTypes): void
+    {
+        if (!preg_match('/\bself\.([A-Za-z_]\w*)\s*(?::\s*([\w.\[\], |]+?))?\s*=(?!=)\s*(.*)$/', $trim, $am)) {
+            return;
+        }
+
+        [, $name, $annotation, $rhs] = $am;
+        $type = null;
+        if (preg_match('/^([A-Za-z_][\w.]*)\s*\(/', $rhs, $ctor)) {
+            $type = $ctor[1];
+        } elseif ($annotation !== '' && preg_match('/^(?:Optional\[)?([A-Za-z_][\w.]*)/', $annotation, $tm)) {
+            $type = $tm[1];
+        } elseif (preg_match('/^([A-Za-z_]\w*)\s*(?:#.*)?$/', $rhs, $param) && isset($paramTypes[$param[1]])) {
+            $type = $paramTypes[$param[1]];
+        } elseif ($this->isBuiltinValue($rhs)) {
+            $type = self::BUILTIN_VALUE;
+        }
+
+        if ($type === null) {
+            return;
+        }
+        if (!isset($attrs[$name]) || $attrs[$name] === self::BUILTIN_VALUE) {
+            $attrs[$name] = $type;
+        }
+    }
+
+    /**
+     * Type of the value on the right of an assignment: BUILTIN_VALUE for literals and builtin
+     * constructors, the constructor name for `Name(...)`, null when it cannot be told.
+     */
+    private function valueTypeOf(string $rhs): ?string
+    {
+        $rhs = trim($rhs);
+        if ($this->isBuiltinValue($rhs)) {
+            return self::BUILTIN_VALUE;
+        }
+
+        return preg_match('/^([A-Za-z_][\w.]*)\s*\(/', $rhs, $ctor) === 1 ? $ctor[1] : null;
+    }
+
+    private function isBuiltinValue(string $rhs): bool
+    {
+        $rhs = ltrim($rhs);
+
+        return preg_match('/^(?:[\[{"\'\d]|-\s*\d|(?:[fFrRbBuU]{1,2})["\']|(?:True|False)\b)/', $rhs) === 1
+            || preg_match('/^(?:list|dict|set|frozenset|tuple|str|int|float|bool|bytes|bytearray|sorted|open|range)\s*\(/', $rhs) === 1;
+    }
+
+    /**
+     * 1-based line of the first top-level statement that runs when the module is executed: a
+     * compound statement (`while`, `for`, `try`...) or one that calls something. Declarations,
+     * imports and plain assignments do not count.
+     *
+     * @param string[] $lines
+     */
+    private function firstModuleLevelCodeLine(array $lines): ?int
+    {
+        $tripleQuote = null;
+
+        foreach ($lines as $idx => $line) {
+            $startsInString = $tripleQuote !== null;
+            $code = $this->codeOutsideStrings($line, $tripleQuote);
+
+            if ($startsInString || trim($code) === '' || $this->indentOf($line) !== 0) {
+                continue;
+            }
+            if (preg_match('/^(?:async\s+def\b|def\b|class\b|@|import\b|from\b|[)\]}]|if\s+TYPE_CHECKING\b)/', $code) === 1) {
+                continue;
+            }
+            if (preg_match('/^(?:while|for|if|try|with|async\s+(?:for|with)|match)\b/', $code) === 1
+                || preg_match('/(?<![\w.])[A-Za-z_][\w.]*\s*\(/', $code) === 1
+            ) {
+                return $idx + 1;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -415,16 +589,20 @@ final class PythonParser implements FileParser
     }
 
     /**
-     * Pass 2: one edge per call found inside a function or method body.
+     * Pass 2: one edge per call found inside a function, a method or the module's entry block.
+     *
+     * A call whose receiver has no known type is not an edge: it goes to `$unresolved`.
      *
      * @param string[] $lines
      * @param PyContext $context
+     * @param UnresolvedCall[] $unresolved
      * @return Edge[]
      */
-    private function collectEdges(array $lines, array $context): array
+    private function collectEdges(array $lines, array $context, array &$unresolved): array
     {
         $index = $context['index'];
         $module = $this->moduleNameFromPath($context['file']);
+        $mainId = $index['mainId'];
         $edges = [];
 
         $currentNodeId = null;
@@ -435,12 +613,14 @@ final class PythonParser implements FileParser
         $ignoredScopeIndent = null;
         $functionScopeIndent = null;
         $pendingPropertyAccessor = null;
+        $moduleMode = false;
         $localTypes = [];
         $bracketDepth = 0;
         $skipUntil = -1;
+        $startsInsideString = $this->linesStartingInsideTripleQuotes($lines);
 
         foreach ($lines as $idx => $line) {
-            if ($idx <= $skipUntil) {
+            if ($idx <= $skipUntil || isset($startsInsideString[$idx])) {
                 continue;
             }
 
@@ -484,6 +664,7 @@ final class PythonParser implements FileParser
                 $classMethodIndent = null;
                 $currentNodeId = null;
                 $currentDefIndent = null;
+                $moduleMode = false;
                 continue;
             }
 
@@ -492,11 +673,14 @@ final class PythonParser implements FileParser
                 // Signature continuation lines are not body: `):` sits at the def indent.
                 $skipUntil = $index['signatureEnd'][$idx] ?? $idx;
 
-                if ($currentNodeId !== null && $currentDefIndent !== null && $indent > $currentDefIndent) {
+                $nestedInBody = $currentNodeId !== null && $currentDefIndent !== null
+                    && $indent > $currentDefIndent && !($moduleMode && $indent === 0);
+                if ($nestedInBody) {
                     $ignoredScopeIndent = $indent;
                     $pendingPropertyAccessor = null;
                     continue;
                 }
+                $moduleMode = false;
 
                 if ($currentClass !== null && $classIndent !== null && $indent <= $classIndent) {
                     $currentClass = null;
@@ -518,7 +702,13 @@ final class PythonParser implements FileParser
 
                 $currentDefIndent = $indent;
                 $functionScopeIndent ??= $indent;
-                $localTypes = $index['paramTypes'][$idx] ?? [];
+                $localTypes = [];
+                foreach ($index['paramNames'][$idx] ?? [] as $paramName) {
+                    $localTypes[$paramName] = null;
+                }
+                foreach ($index['paramTypes'][$idx] ?? [] as $paramName => $paramType) {
+                    $localTypes[$paramName] = $paramType;
+                }
                 $bracketDepth = 0;
 
                 if ($indent === 0) {
@@ -538,6 +728,34 @@ final class PythonParser implements FileParser
                 continue;
             }
 
+            // Module-level statement of a script: it runs as the entry block (`__main__`).
+            if ($indent === 0 && $mainId !== null && trim($line) !== '') {
+                $isGuard = preg_match('/^if\s+__name__\s*==\s*[\'"]__main__[\'"]\s*:/', $trim) === 1;
+                $isImport = preg_match('/^(?:import|from)\b/', $trim) === 1;
+
+                if ($isImport && $moduleMode) {
+                    continue;
+                }
+                if ($index['scriptEntry'] && !$isImport) {
+                    if ($currentNodeId !== $mainId) {
+                        $localTypes = [];
+                        $bracketDepth = 0;
+                    }
+                    $currentNodeId = $mainId;
+                    $currentDefIndent = -1;
+                    $functionScopeIndent = 0;
+                    $moduleMode = true;
+                } elseif ($isGuard) {
+                    $currentNodeId = $mainId;
+                    $currentDefIndent = 0;
+                    $functionScopeIndent = 0;
+                    $moduleMode = false;
+                    $localTypes = [];
+                    $bracketDepth = 0;
+                    continue;
+                }
+            }
+
             if ($currentNodeId === null || $currentDefIndent === null) {
                 continue;
             }
@@ -554,8 +772,19 @@ final class PythonParser implements FileParser
             $isStatementStart = $bracketDepth === 0;
             $bracketDepth = max(0, $bracketDepth + $this->bracketDelta($code));
 
-            foreach ($this->callsInLine($code, $currentClass, $context, $localTypes, $isStatementStart) as $call) {
+            $lineUnresolved = [];
+            foreach ($this->callsInLine($code, $currentClass, $context, $localTypes, $isStatementStart, $lineUnresolved) as $call) {
                 $edges[] = new Edge($currentNodeId, $call['to'], $call['label'], $call['type']);
+            }
+            foreach ($lineUnresolved as $call) {
+                $unresolved[] = new UnresolvedCall(
+                    $currentNodeId,
+                    $call['method'],
+                    $context['file'],
+                    $idx + 1,
+                    $call['receiver'],
+                    'python'
+                );
             }
         }
 
@@ -564,7 +793,8 @@ final class PythonParser implements FileParser
 
     /**
      * @param PyContext $context
-     * @param array<string, string> $localTypes variable => class name, for the current function
+     * @param array<string, ?string> $localTypes variable => class name (null: bound, type unknown), for the current function
+     * @param array<int, array{receiver: string, method: string}> $unresolved calls on a receiver without a known type
      * @return array<int, array{to: string, label: string, type: string}>
      */
     private function callsInLine(
@@ -572,7 +802,8 @@ final class PythonParser implements FileParser
         ?string $currentClass,
         array $context,
         array &$localTypes,
-        bool $isStatementStart = true
+        bool $isStatementStart = true,
+        array &$unresolved = []
     ): array {
         $calls = [];
         $index = $context['index'];
@@ -580,25 +811,14 @@ final class PythonParser implements FileParser
             ? ['context' => $context, 'class' => $currentClass]
             : null;
 
-        // `repo = Repo()` types the local; any other assignment to it drops the type.
-        if ($isStatementStart && preg_match('/^([A-Za-z_]\w*)\s*(?::\s*[\w.\[\], |]+)?=(?!=)\s*(.*)$/', $code, $m)) {
-            unset($localTypes[$m[1]]);
-            if (preg_match('/^([A-Za-z_][\w.]*)\s*\(/', $m[2], $ctor) && $this->resolveClass($ctor[1], $context) !== null) {
-                $localTypes[$m[1]] = $ctor[1];
-            }
+        if ($isStatementStart) {
+            $this->bindStatementTargets($code, $context, $localTypes);
         }
 
-        // Repo().save() / pkg.Repo(arg).save()
-        if (preg_match_all('/(?<![\w.])([A-Za-z_][\w.]*)\s*\(([^()]*)\)\s*\.\s*([A-Za-z_]\w*)\s*\(/', $code, $ms, PREG_SET_ORDER)) {
-            foreach ($ms as $m) {
-                if ($m[1] === 'super') {
-                    continue;
-                }
-                $target = $this->methodOf($this->resolveClass($m[1], $context), $m[3]);
-                if ($target !== null) {
-                    $calls[] = ['to' => $target, 'label' => $m[3], 'type' => 'py_method_call'];
-                }
-            }
+        // A comprehension variable shadows the name only inside this line.
+        $types = $localTypes;
+        foreach ($this->loopTargets($code) as $name) {
+            $types[$name] = null;
         }
 
         if ($ownClass !== null) {
@@ -622,17 +842,6 @@ final class PythonParser implements FileParser
                 }
             }
 
-            // self.repo.save(), with `self.repo = Repo()` somewhere in the class
-            if (preg_match_all('/\bself\.([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(/', $code, $ms, PREG_SET_ORDER)) {
-                foreach ($ms as $m) {
-                    $type = $index['classes'][$currentClass]['attrs'][$m[1]] ?? null;
-                    $target = $type !== null ? $this->methodOf($this->resolveClass($type, $context), $m[2]) : null;
-                    if ($target !== null) {
-                        $calls[] = ['to' => $target, 'label' => $m[2], 'type' => 'py_method_call'];
-                    }
-                }
-            }
-
             // run(self._handler): a bound method passed around is a dependency too.
             if (preg_match_all('/\bself\.([A-Za-z_]\w*)\b(?!\s*[.(])/', $code, $ms)) {
                 foreach ($ms[1] as $name) {
@@ -644,31 +853,9 @@ final class PythonParser implements FileParser
             }
         }
 
-        // repo.save() (typed local), Repo.build() (class), helpers.fmt() (imported module)
-        if (preg_match_all('/(?<![\w.])([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(/', $code, $ms, PREG_SET_ORDER)) {
-            foreach ($ms as $m) {
-                [, $owner, $name] = $m;
-                if (in_array($owner, ['self', 'cls'], true)) {
-                    continue;
-                }
-
-                $class = $this->resolveClass($localTypes[$owner] ?? $owner, $context);
-                if ($class !== null) {
-                    $target = $this->methodOf($class, $name);
-                    if ($target !== null) {
-                        $calls[] = ['to' => $target, 'label' => $name, 'type' => 'py_method_call'];
-                    }
-                    continue;
-                }
-
-                $imported = $this->resolveImport($owner, $context);
-                if ($imported !== null && $imported['symbol'] === null) {
-                    $target = $this->callableIn($imported['context'], $name);
-                    if ($target !== null) {
-                        $calls[] = ['to' => $target, 'label' => $name, 'type' => 'py_import_call'];
-                    }
-                }
-            }
+        // repo.save(), Repo.build(), helpers.fmt(), Repo().save(), self.repo.save(), get().save()
+        foreach ($this->receiverCalls($code) as $call) {
+            $this->resolveReceiverCall($call['receiver'], $call['method'], $currentClass, $context, $types, $calls, $unresolved);
         }
 
         // helper() / Repo() / imported()
@@ -700,6 +887,366 @@ final class PythonParser implements FileParser
         }
 
         return $calls;
+    }
+
+    /**
+     * Names a statement binds in the function scope. A name that is bound to something the parser
+     * cannot type (loop variable, `with ... as`, tuple unpacking) loses any earlier type, such as
+     * the annotation of a parameter it shadows: null means "bound here, type unknown".
+     *
+     * @param PyContext $context
+     * @param array<string, ?string> $localTypes
+     */
+    private function bindStatementTargets(string $code, array $context, array &$localTypes): void
+    {
+        if (preg_match('/^(?:async\s+)?for\s+(.+?)\s+in\b/', $code, $fm)) {
+            foreach ($this->targetNames($fm[1]) as $name) {
+                $localTypes[$name] = null;
+            }
+        }
+
+        if (preg_match('/^(?:async\s+)?(?:with|except)\b/', $code) && preg_match_all('/\bas\s+([A-Za-z_]\w*)/', $code, $am)) {
+            foreach ($am[1] as $name) {
+                $localTypes[$name] = null;
+            }
+        }
+
+        if (preg_match('/^([A-Za-z_]\w*)\s*(?::\s*([\w.\[\], |]+?))?\s*=(?!=)\s*(.*)$/', $code, $m)) {
+            $localTypes[$m[1]] = $this->localTypeOf($m[2], $m[3], $context);
+        } elseif (preg_match('/^\(?\s*([A-Za-z_*][\w*]*(?:\s*,\s*[A-Za-z_*][\w*]*)+)\s*,?\s*\)?\s*=(?!=)/', $code, $tm)) {
+            foreach ($this->targetNames($tm[1]) as $name) {
+                $localTypes[$name] = null;
+            }
+        }
+    }
+
+    /**
+     * Type a local gets from `name[: annotation] = value`: a project class, BUILTIN_VALUE, or null.
+     *
+     * @param PyContext $context
+     */
+    private function localTypeOf(string $annotation, string $rhs, array $context): ?string
+    {
+        if ($annotation !== '' && preg_match('/^(?:Optional\[)?([A-Za-z_][\w.]*)/', $annotation, $tm)) {
+            if ($this->resolveClass($tm[1], $context) !== null) {
+                return $tm[1];
+            }
+            if ($this->isExternalName($tm[1], $context)) {
+                return self::BUILTIN_VALUE;
+            }
+        }
+
+        $value = $this->valueTypeOf($rhs);
+        if ($value === self::BUILTIN_VALUE) {
+            return $value;
+        }
+
+        return $value !== null && $this->resolveClass($value, $context) !== null ? $value : null;
+    }
+
+    /**
+     * @return string[] names bound by a `for` target list (`a`, `a, b`, `(a, b)`)
+     */
+    private function targetNames(string $targets): array
+    {
+        return preg_match_all('/[A-Za-z_]\w*/', $targets, $ms) > 0 ? $ms[0] : [];
+    }
+
+    /**
+     * @return string[] variables of every `for x in` of the line: loops and comprehensions
+     */
+    private function loopTargets(string $code): array
+    {
+        $names = [];
+        if (preg_match_all('/\bfor\s+(.+?)\s+in\b/', $code, $ms) > 0) {
+            foreach ($ms[1] as $targets) {
+                array_push($names, ...$this->targetNames($targets));
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Every `receiver.method(` of the line, the receiver being the whole expression to the left
+     * of the dot: `repo`, `self.repo`, `pkg.Repo`, `Repo(1)`, `build().item`.
+     *
+     * @return array<int, array{receiver: string, method: string}>
+     */
+    private function receiverCalls(string $code): array
+    {
+        if (preg_match_all('/\.\s*([A-Za-z_]\w*)\s*\(/', $code, $ms, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) < 1) {
+            return [];
+        }
+
+        $calls = [];
+        foreach ($ms as $m) {
+            $receiver = $this->receiverBefore($code, $m[0][1]);
+            if ($receiver !== null) {
+                $calls[] = ['receiver' => $receiver, 'method' => $m[1][0]];
+            }
+        }
+
+        return $calls;
+    }
+
+    /**
+     * The expression that ends right before the dot at `$dot`: identifiers joined by dots, with
+     * balanced `(...)` and `[...]` groups in between. Literals and parenthesized expressions give null.
+     */
+    private function receiverBefore(string $code, int $dot): ?string
+    {
+        $i = $dot - 1;
+        while ($i >= 0 && $code[$i] === ' ') {
+            $i--;
+        }
+        $end = $i;
+        $start = null;
+
+        while ($i >= 0) {
+            $char = $code[$i];
+            if ($char === ')' || $char === ']') {
+                $depth = 0;
+                for (; $i >= 0; $i--) {
+                    if ($code[$i] === ')' || $code[$i] === ']') {
+                        $depth++;
+                    } elseif ($code[$i] === '(' || $code[$i] === '[') {
+                        $depth--;
+                        if ($depth === 0) {
+                            break;
+                        }
+                    }
+                }
+                if ($i < 0) {
+                    return null;
+                }
+                $start = $i;
+                $i--;
+                continue;
+            }
+
+            if (ctype_alnum($char) || $char === '_') {
+                while ($i >= 0 && (ctype_alnum($code[$i]) || $code[$i] === '_')) {
+                    $i--;
+                }
+                $start = $i + 1;
+                if ($i >= 0 && $code[$i] === '.') {
+                    $i--;
+                    continue;
+                }
+            }
+            break;
+        }
+
+        if ($start === null) {
+            return null;
+        }
+
+        $text = substr($code, $start, $end - $start + 1);
+
+        return preg_match('/^[A-Za-z_]/', $text) === 1 ? $text : null;
+    }
+
+    /**
+     * Resolve `receiver.method(` to an edge when the receiver type is known, or record it as
+     * unresolved when it is not. A receiver of a known external type (stdlib, third party, builtin
+     * value) is neither: the call leaves the project.
+     *
+     * @param PyContext $context
+     * @param array<string, ?string> $types variable => class name, null when bound with unknown type
+     * @param array<int, array{to: string, label: string, type: string}> $calls
+     * @param array<int, array{receiver: string, method: string}> $unresolved
+     */
+    private function resolveReceiverCall(
+        string $receiver,
+        string $method,
+        ?string $currentClass,
+        array $context,
+        array $types,
+        array &$calls,
+        array &$unresolved
+    ): void {
+        $index = $context['index'];
+        preg_match('/^[A-Za-z_]\w*/', $receiver, $first);
+        $first = $first[0] ?? '';
+        if ($first === '' || $first === 'super') {
+            return;
+        }
+
+        $edge = static fn(string $target, string $type = 'py_method_call'): array => ['to' => $target, 'label' => $method, 'type' => $type];
+        $unknown = function () use ($receiver, $method, &$unresolved): void {
+            $text = mb_strlen($receiver) > self::RECEIVER_MAX_LENGTH
+                ? mb_substr($receiver, 0, self::RECEIVER_MAX_LENGTH - 3) . '...'
+                : $receiver;
+            $unresolved[] = ['receiver' => $text, 'method' => $method];
+        };
+
+        $isPlain = preg_match('/^[A-Za-z_][\w.]*$/', $receiver) === 1;
+        $segments = explode('.', $receiver);
+
+        // self.method() is resolved with the class; self.repo.save() needs the attribute type.
+        if ($first === 'self' || $first === 'cls') {
+            if ($receiver === $first || $currentClass === null || !isset($index['classes'][$currentClass])) {
+                return;
+            }
+            $type = $isPlain && count($segments) === 2 ? ($index['classes'][$currentClass]['attrs'][$segments[1]] ?? null) : null;
+            $this->resolveTyped($type, $method, $context, $calls, $unknown);
+
+            return;
+        }
+
+        // Variable: a local (typed or not) or a module-level name.
+        $isVariable = array_key_exists($first, $types) || array_key_exists($first, $index['moduleVars']);
+        if ($isVariable && $isPlain) {
+            $type = array_key_exists($first, $types) ? $types[$first] : $index['moduleVars'][$first];
+            if (count($segments) === 1) {
+                $this->resolveTyped($type, $method, $context, $calls, $unknown);
+
+                return;
+            }
+            // repo.session.commit(): an attribute of a typed object is typed by the class.
+            $class = $type !== null && $type !== self::BUILTIN_VALUE ? $this->resolveClass($type, $context) : null;
+            if ($type === self::BUILTIN_VALUE || ($class === null && $type !== null && $this->isExternalName($type, $context))) {
+                return;
+            }
+            $attrType = $class !== null && count($segments) === 2
+                ? ($class['context']['index']['classes'][$class['class']]['attrs'][$segments[1]] ?? null)
+                : null;
+            $this->resolveTyped($attrType, $method, $class['context'] ?? $context, $calls, $unknown);
+
+            return;
+        }
+        if ($isVariable) {
+            // x[0].m(), x.items().m(): the result of an operation on a variable.
+            $type = array_key_exists($first, $types) ? $types[$first] : $index['moduleVars'][$first];
+            if ($type !== self::BUILTIN_VALUE) {
+                $unknown();
+            }
+
+            return;
+        }
+
+        // Name(...).m() / pkg.Name(...).m(): the instance just constructed.
+        if (!$isPlain && preg_match('/^([A-Za-z_][\w.]*)\s*\(/', $receiver, $hm) === 1
+            && $this->closesAtEnd($receiver, strlen($hm[0]) - 1)
+        ) {
+            $class = $this->resolveClass($hm[1], $context);
+            if ($class !== null) {
+                $target = $this->methodOf($class, $method);
+                if ($target !== null) {
+                    $calls[] = $edge($target);
+                }
+
+                return;
+            }
+        }
+
+        // Repo.build(), pkg.Repo.build(): a class used directly.
+        if ($isPlain) {
+            $class = $this->resolveClass($receiver, $context);
+            if ($class !== null) {
+                $target = $this->methodOf($class, $method);
+                if ($target !== null) {
+                    $calls[] = $edge($target);
+                }
+
+                return;
+            }
+
+            // helpers.fmt(): a function of an imported project module.
+            if (count($segments) === 1) {
+                $imported = $this->resolveImport($first, $context);
+                if ($imported !== null && $imported['symbol'] === null) {
+                    $target = $this->callableIn($imported['context'], $method);
+                    if ($target !== null) {
+                        $calls[] = $edge($target, 'py_import_call');
+                    }
+
+                    return;
+                }
+                if ($imported !== null || $this->callableIn($context, $first) !== null) {
+                    return;
+                }
+            }
+        }
+
+        if ($this->isExternalName($first, $context)) {
+            return;
+        }
+        // `main.cache_clear()`: an attribute of a project function, not a call on an untyped object.
+        if ($isPlain && count($segments) === 1 && $this->callableIn($context, $first) !== null) {
+            return;
+        }
+
+        $unknown();
+    }
+
+    /**
+     * A receiver whose type name is known: resolve the method, or report the receiver when the
+     * type is missing or is not a class the project defines (and not an external one either).
+     *
+     * @param PyContext $context
+     * @param array<int, array{to: string, label: string, type: string}> $calls
+     */
+    private function resolveTyped(?string $type, string $method, array $context, array &$calls, callable $unknown): void
+    {
+        if ($type === null) {
+            $unknown();
+
+            return;
+        }
+        if ($type === self::BUILTIN_VALUE) {
+            return;
+        }
+
+        $class = $this->resolveClass($type, $context);
+        if ($class === null) {
+            if (!$this->isExternalName($type, $context)) {
+                $unknown();
+            }
+
+            return;
+        }
+
+        $target = $this->methodOf($class, $method);
+        if ($target !== null) {
+            $calls[] = ['to' => $target, 'label' => $method, 'type' => 'py_method_call'];
+        }
+    }
+
+    /**
+     * Whether the first name of a (dotted) type or receiver comes from outside the project: a
+     * builtin, or an import that does not resolve to a project file.
+     *
+     * @param PyContext $context
+     */
+    private function isExternalName(string $name, array $context): bool
+    {
+        $first = explode('.', $name)[0];
+        if (in_array($first, self::BUILTIN_NAMES, true)) {
+            return true;
+        }
+
+        return isset($context['index']['imports'][$first]) && $this->resolveImport($first, $context) === null;
+    }
+
+    /** Whether the parenthesis opened at `$open` is the last character of the text. */
+    private function closesAtEnd(string $text, int $open): bool
+    {
+        $depth = 0;
+        $length = strlen($text);
+        for ($i = $open; $i < $length; $i++) {
+            if ($text[$i] === '(') {
+                $depth++;
+            } elseif ($text[$i] === ')') {
+                $depth--;
+                if ($depth === 0) {
+                    return $i === $length - 1;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -736,16 +1283,38 @@ final class PythonParser implements FileParser
             return null;
         }
 
-        if (count($parts) === 2) {
-            $imported = $this->resolveImport($parts[0], $context);
-            if ($imported !== null && $imported['symbol'] === null
-                && isset($imported['context']['index']['classes'][$parts[1]])
-            ) {
-                return ['context' => $imported['context'], 'class' => $parts[1]];
-            }
+        // `pkg.Repo`, `pkg.sub.Repo`: the longest prefix that is an imported module, then the class
+        // in it, including a class the module only re-exports (`from .repo import Repo` in __init__).
+        $last = count($parts) - 1;
+        $module = $this->resolveImport(implode('.', array_slice($parts, 0, $last)), $context);
+        if ($module !== null && $module['symbol'] === null) {
+            return $this->classInModule($module['context'], $parts[$last]);
         }
 
         return null;
+    }
+
+    /**
+     * A class defined in the module, or imported into it (a package `__init__` re-exporting it).
+     *
+     * @param PyContext $module
+     * @return array{context: PyContext, class: string}|null
+     */
+    private function classInModule(array $module, string $name, int $depth = 0): ?array
+    {
+        if (isset($module['index']['classes'][$name])) {
+            return ['context' => $module, 'class' => $name];
+        }
+        if ($depth >= self::MAX_RESOLUTION_DEPTH || !isset($module['index']['imports'][$name])) {
+            return null;
+        }
+
+        $imported = $this->resolveImport($name, $module, $depth + 1);
+
+        return $imported !== null && $imported['symbol'] !== null
+            && isset($imported['context']['index']['classes'][$imported['symbol']])
+            ? ['context' => $imported['context'], 'class' => $imported['symbol']]
+            : null;
     }
 
     /**
@@ -871,7 +1440,7 @@ final class PythonParser implements FileParser
                 ];
             foreach ($candidates as $candidate) {
                 // `celery.py` doing `from celery import Celery` means the package, not itself.
-                if ($candidate !== $this->normalizePath($fromFile) && is_file($candidate)) {
+                if ($candidate !== $this->normalizePath($fromFile) && is_file($candidate) && $this->inScope($candidate)) {
                     $found = $candidate;
                     break 2;
                 }
@@ -1329,6 +1898,19 @@ final class PythonParser implements FileParser
         }
 
         return 0;
+    }
+
+    private function inScope(string $file): bool
+    {
+        return $this->scopeFiles === null || isset($this->scopeFiles[$this->pathKey($file)]);
+    }
+
+    /** Real path when the file exists, so symlinked roots compare equal; the normalized path otherwise. */
+    private function pathKey(string $path): string
+    {
+        $real = @realpath($path);
+
+        return $real !== false ? $real : $this->normalizePath($path);
     }
 
     private function normalizePath(string $path): string

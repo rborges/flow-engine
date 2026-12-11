@@ -41,6 +41,13 @@ final class NodeIdCodecTest extends TestCase
     #[DataProvider('awkwardSegments')]
     public function test_go_segment_round_trips(string $segment): void
     {
+        if ($segment === '') {
+            // Legacy GoParser format: '' (and '0') encode as '_', so they do not round-trip.
+            // See test_go_segment_keeps_the_original_encoding_for_empty_and_zero.
+            $this->assertSame('_', NodeIdCodec::encodeGoSegment($segment));
+            return;
+        }
+
         $encoded = NodeIdCodec::encodeGoSegment($segment);
 
         $this->assertSame($segment, NodeIdCodec::decodeGoSegment($encoded));
@@ -80,5 +87,12 @@ final class NodeIdCodecTest extends TestCase
         $this->assertSame('App\\Job_2F', NodeIdCodec::decodeForLanguage('php', 'App\\Job_2F'));
         $this->assertSame('mod_2Fx%2E', NodeIdCodec::decodeForLanguage('python', 'mod_2Fx%2E'));
         $this->assertSame('x%2E', NodeIdCodec::decodeForLanguage(null, 'x%2E'));
+    }
+
+    public function test_go_segment_keeps_the_original_encoding_for_empty_and_zero(): void
+    {
+        $this->assertSame('_', \FlowEngine\Domain\Flow\NodeIdCodec::encodeGoSegment(''));
+        $this->assertSame('_', \FlowEngine\Domain\Flow\NodeIdCodec::encodeGoSegment('0'));
+        $this->assertSame('v1', \FlowEngine\Domain\Flow\NodeIdCodec::encodeGoSegment('v1'));
     }
 }
