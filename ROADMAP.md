@@ -47,7 +47,8 @@ Milestones run in order; each one closes with the test suite, the architecture g
 4. **PHP callers.** Types of method parameters (Laravel `handle`, `__invoke`, controller actions and any
    other method), declared property types, no more same-class fallback edge for untyped properties,
    event to listener edges, CodeIgniter `load->library`/`load->model`, and `init` built from the
-   Composer `psr-4`/`classmap` roots.
+   Composer `psr-4`/`classmap` roots. Done in engine `4.48.0`: recall 1.00 on the PHP plain, Laravel and CodeIgniter
+   fixtures, and 32% fewer unresolved calls on this repository.
 5. **Python and TypeScript callers.** A decision on replacing the line-based Python reader with a
    real parser, re-exported classes and loop variables in Python, a per-file cache that follows
    imported files, entrypoints for script

@@ -17,8 +17,15 @@ use PhpParser\Node;
  * Populates VisitorContext so that MethodCallVisitor can resolve `$var->method()` and
  * `$this->prop->method()` to the correct class.
  *
- * Not tracked: reassignment through foreach/list()/catch/by-reference arguments, and
- * closure parameters that shadow an outer variable.
+ * Also a reassignment: `foreach ($x as $k => $v)` (key and value, including `[$a, $b]` patterns),
+ * `[$a, $b] = ...`/`list()` and `catch (E $e)`. The variable loses its type; `catch` gives it the
+ * exception class (`inferred` when the catch lists several).
+ *
+ * Properties assigned by `$this->prop = ...` are typed up front by PropertyAssignmentScanner
+ * (all assignments agree: resolved; they diverge: inferred); here a property keeps the type it
+ * already has. Closure/arrow function scopes are ClosureScopeVisitor's.
+ *
+ * Not tracked: reassignment through by-reference arguments.
  *
  * @internal
  */
@@ -43,7 +50,9 @@ final class LocalAssignVisitor implements NodeVisitor
      */
     public function supports(Node $node): bool
     {
-        return $node instanceof Node\Expr\Assign;
+        return $node instanceof Node\Expr\Assign
+            || $node instanceof Node\Stmt\Foreach_
+            || $node instanceof Node\Stmt\Catch_;
     }
 
     /**
@@ -51,9 +60,37 @@ final class LocalAssignVisitor implements NodeVisitor
      */
     public function enter(Node $node, VisitorContext $context): void
     {
+        if ($node instanceof Node\Stmt\Foreach_) {
+            // The loop rebinds key and value on every iteration. (The iterated expression is
+            // traversed after this, so it no longer sees the old type: `foreach ($m->all() as $m)`.)
+            $this->forgetVariablesOf($node->keyVar, $context);
+            $this->forgetVariablesOf($node->valueVar, $context);
+
+            return;
+        }
+
+        if ($node instanceof Node\Stmt\Catch_) {
+            if ($node->var !== null && is_string($node->var->name)) {
+                $binding = CatchTypeResolver::resolve($node, $context);
+                if ($binding !== null) {
+                    $context->setLocalVariableBinding($node->var->name, $binding);
+                } else {
+                    $context->forgetLocalVariableType($node->var->name);
+                }
+            }
+
+            return;
+        }
+
         /** @var Node\Expr\Assign $node */
 
         if ($context->currentNodeId() === null) {
+            return;
+        }
+
+        // `[$a, $b] = $pair` / `list($a) = ...`: the targets are dropped on leave, after the
+        // right-hand side was resolved with the old types.
+        if ($node->var instanceof Node\Expr\List_ || $node->var instanceof Node\Expr\Array_) {
             return;
         }
 
@@ -77,8 +114,9 @@ final class LocalAssignVisitor implements NodeVisitor
             }
 
             // ── Property assignment: $this->prop = ... ?? new Foo() ─────────
+            // Already typed up front by PropertyAssignmentScanner (or declared): keep that type.
             $property = $this->thisPropertyName($node->var);
-            if ($property !== null) {
+            if ($property !== null && $context->getPropertyBinding($property) === null) {
                 $context->setPropertyType($property, $fqn);
             }
 
@@ -163,7 +201,15 @@ final class LocalAssignVisitor implements NodeVisitor
      */
     public function leave(Node $node, VisitorContext $context): void
     {
-        /** @var Node\Expr\Assign $node */
+        if (!$node instanceof Node\Expr\Assign) {
+            return;
+        }
+
+        if ($node->var instanceof Node\Expr\List_ || $node->var instanceof Node\Expr\Array_) {
+            $this->forgetVariablesOf($node->var, $context);
+
+            return;
+        }
 
         // Reassigned to something that does not carry a type: drop the old one.
         // Done on leave so the right-hand side was still resolved with the old type.
@@ -175,6 +221,25 @@ final class LocalAssignVisitor implements NodeVisitor
             && $context->getLocalVariableBinding($node->var->name) === $previous
         ) {
             $context->forgetLocalVariableType($node->var->name);
+        }
+    }
+
+    /**
+     * Every variable bound by a foreach target or a `list()`/`[...]` pattern (nested, keyed,
+     * by reference) forgets its type.
+     */
+    private function forgetVariablesOf(?Node\Expr $target, VisitorContext $context): void
+    {
+        if ($target instanceof Node\Expr\Variable && is_string($target->name)) {
+            $context->forgetLocalVariableType($target->name);
+
+            return;
+        }
+
+        if ($target instanceof Node\Expr\List_ || $target instanceof Node\Expr\Array_) {
+            foreach ($target->items as $item) {
+                $this->forgetVariablesOf($item?->value, $context);
+            }
         }
     }
 }

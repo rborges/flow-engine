@@ -12,6 +12,7 @@ use FlowEngine\Infrastructure\Analyzer\Visitors\CodeIgniterLoaderVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\FreeFunctionVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\FunctionCallVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\IncludeVisitor;
+use FlowEngine\Infrastructure\Analyzer\Visitors\ClosureScopeVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\LocalAssignVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\MethodCallVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\MethodVisitor;
@@ -75,6 +76,7 @@ final class AstParser implements FileParser
             new ClassVisitor(),
             new MethodVisitor(),
             new FreeFunctionVisitor(),  // must run before call detection to open the function scope
+            new ClosureScopeVisitor(),  // closures and arrow functions open their own variable scope
 
             // 2. Call Detection (usam contexto)
             new LocalAssignVisitor(),   // must run before MethodCallVisitor to populate localVariableTypes

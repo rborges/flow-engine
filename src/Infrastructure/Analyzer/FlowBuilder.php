@@ -96,11 +96,11 @@ final class FlowBuilder
         $idsByLowercase = null;
 
         foreach ($edges as $edge) {
-            // Aresta `inferred` de method_call vem de tipo incerto (union/intersection) ou de
+            // Aresta `inferred` de method_call/via_callable vem de tipo incerto (union/intersection) ou de
             // convenção de framework (CodeIgniter), e o visitor não sabe se a classe candidata
             // é do projeto. Só fica quando o alvo virou nó; a convenção não diferencia
             // maiúsculas (load->library('mailer') casa com a classe Mailer).
-            if ($edge->type() === 'method_call' && $edge->isInferred() && !isset($ids[$edge->to()])) {
+            if (in_array($edge->type(), ['method_call', 'via_callable'], true) && $edge->isInferred() && !isset($ids[$edge->to()])) {
                 $idsByLowercase ??= $this->idsByLowercase($nodes);
                 $match = $idsByLowercase[strtolower($edge->to())] ?? null;
                 if ($match !== null) {

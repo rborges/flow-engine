@@ -41,4 +41,16 @@ final readonly class TypeBinding
     {
         return count($this->classes) === 1 ? $this->classes[0] : null;
     }
+
+    /**
+     * A classe só quando o tipo é uma classe única e provada (não `inferred`).
+     *
+     * `Mailer|string` e `$this->load->library('mailer')` têm uma só classe candidata, mas o
+     * código não afirma que o valor é um Mailer: quem precisa de uma classe provada (aresta
+     * `resolved`, nome de evento, cadeia fluente) não pode usá-la.
+     */
+    public function resolvedClass(): ?string
+    {
+        return $this->inferred ? null : $this->singleClass();
+    }
 }

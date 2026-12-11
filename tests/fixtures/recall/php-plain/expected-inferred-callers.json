@@ -1,5 +1,6 @@
 {
   "App\\Mailer::send": [
-    "App\\Notifier::notifyUnion"
+    "App\\Notifier::notifyUnion",
+    "App\\Scopes::useHandler"
   ]
 }

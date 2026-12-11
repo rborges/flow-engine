@@ -18,8 +18,13 @@ final class InitCommand implements Command
     private const NON_SOURCE_DIRS = ['public', 'storage', 'bootstrap', 'database', 'docs'];
 
     // Pastas de framework que carregam código mesmo sem constar no autoload do composer.json
-    // (rotas, config, `application/` do CodeIgniter).
-    private const PHP_FRAMEWORK_DIRS = ['app', 'application', 'routes', 'config'];
+    // (`app/` do Laravel, `application/` do CodeIgniter).
+    private const PHP_APPLICATION_DIRS = ['app', 'application'];
+
+    // Pastas que só complementam uma aplicação: rotas e config sozinhas não são o projeto.
+    // Só entram quando já há uma raiz (autoload do Composer ou `app`/`application`); num projeto
+    // legado com `config/` e código em `lib/`, `includes/` e `index.php` elas escondem o resto.
+    private const PHP_SUPPORT_DIRS = ['routes', 'config'];
 
     public function __construct(
         private \FlowEngine\Console\ConsoleIO $io,
@@ -114,8 +119,9 @@ final class InitCommand implements Command
     }
 
     /**
-     * Raízes do `composer.json` (`autoload.psr-4` e `classmap`) mais as pastas de framework que
-     * têm PHP. Sem nenhuma das duas, `src` se existir, senão a raiz do projeto.
+     * Raízes do `composer.json` (`autoload.psr-4` e `classmap`) mais as pastas de aplicação
+     * (`app`, `application`) e, havendo alguma raiz, as de apoio (`routes`, `config`) que têm PHP.
+     * Sem raiz nenhuma, `src` se existir, senão a raiz do projeto.
      *
      * @return string[]
      */
@@ -123,11 +129,17 @@ final class InitCommand implements Command
     {
         $roots = $this->autoloadRoots->roots($projectPath);
 
-        foreach (self::PHP_FRAMEWORK_DIRS as $dir) {
-            if (is_dir($projectPath . DIRECTORY_SEPARATOR . $dir)
-                && in_array('php', $this->profileDetector->detectExtensions($projectPath, [$dir], ['vendor', 'node_modules']), true)
-            ) {
+        foreach (self::PHP_APPLICATION_DIRS as $dir) {
+            if ($this->hasPhp($projectPath, $dir)) {
                 $roots[] = $dir;
+            }
+        }
+
+        if ($roots !== []) {
+            foreach (self::PHP_SUPPORT_DIRS as $dir) {
+                if ($this->hasPhp($projectPath, $dir)) {
+                    $roots[] = $dir;
+                }
             }
         }
 
@@ -138,6 +150,12 @@ final class InitCommand implements Command
         }
 
         return $roots;
+    }
+
+    private function hasPhp(string $projectPath, string $dir): bool
+    {
+        return is_dir($projectPath . DIRECTORY_SEPARATOR . $dir)
+            && in_array('php', $this->profileDetector->detectExtensions($projectPath, [$dir], ['vendor', 'node_modules']), true);
     }
 
     /**

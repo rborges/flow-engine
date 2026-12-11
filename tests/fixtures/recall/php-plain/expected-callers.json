@@ -3,13 +3,18 @@
     "App\\Notifier::notifyNew",
     "App\\Notifier::notifyParam",
     "App\\Notifier::notifySetter",
-    "App\\Notifier::notifyTarget"
+    "App\\Notifier::notifyTarget",
+    "App\\Scopes::closureImportsOuter",
+    "App\\Scopes::anonymousClass",
+    "App\\Scopes::catchTyped"
   ],
   "App\\Logger::write": [
     "App\\Notifier::notifyPromoted",
     "App\\Notifier::notifyNullable",
     "App\\Notifier::notifyCopy",
-    "App\\Notifier::useLate"
+    "App\\Notifier::useLate",
+    "App\\Scopes::closureTypedShadow",
+    "App\\Scopes::catchTyped"
   ],
   "App\\Notifier::helper": [
     "App\\Notifier::notifyThis",

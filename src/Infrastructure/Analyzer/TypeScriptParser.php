@@ -2,7 +2,7 @@
 
 namespace FlowEngine\Infrastructure\Analyzer;
 
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;

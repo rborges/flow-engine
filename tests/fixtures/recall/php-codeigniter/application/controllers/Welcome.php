@@ -25,6 +25,11 @@ class Welcome extends CI_Controller
         $this->builder->run();
     }
 
+    public function viaCallable()
+    {
+        return array_map([$this->mailer, 'send'], [1]);
+    }
+
     public function send()
     {
     }

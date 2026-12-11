@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Application\ProjectMap;
 
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 use FlowEngine\Application\Policy\DefaultNodeVisibilityPolicy;
 use FlowEngine\Application\ProjectMap\ProjectFindBuilder;
 use FlowEngine\Domain\Flow\Flow;

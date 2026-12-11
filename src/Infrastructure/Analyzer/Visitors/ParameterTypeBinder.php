@@ -10,7 +10,8 @@ use PhpParser\Node;
  * Tipa as variáveis do escopo atual (método ou função) pelos tipos de classe
  * dos parâmetros: `handle(Mailer $m)` faz `$m->send()` resolver para `Mailer::send`.
  *
- * Deve ser chamado depois de setMethod()/setFunction(), que zeram o escopo anterior.
+ * Deve ser chamado depois de setMethod()/setFunction() (que zeram o escopo anterior) ou de abrir
+ * o escopo de uma closure/arrow function (ClosureScopeVisitor).
  *
  * @internal
  */
@@ -29,6 +30,10 @@ final class ParameterTypeBinder
             $binding = TypeNodeResolver::resolve($param->type, $context);
             if ($binding !== null) {
                 $context->setLocalVariableBinding($param->var->name, $binding);
+            } else {
+                // A parameter without a class type shadows any outer variable of the same name
+                // (closure/arrow function scopes inherit locals).
+                $context->forgetLocalVariableType($param->var->name);
             }
         }
     }

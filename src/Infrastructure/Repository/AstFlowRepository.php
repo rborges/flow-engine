@@ -2,7 +2,7 @@
 
 namespace FlowEngine\Infrastructure\Repository;
 
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 use FlowEngine\Domain\Contracts\FlowRepository;
 use FlowEngine\Domain\Contracts\Flow as FlowContract;
 use FlowEngine\Domain\Flow\Flow;

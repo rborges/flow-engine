@@ -2,7 +2,7 @@
 
 namespace FlowEngine\Infrastructure\Analyzer\Visitors;
 
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;
@@ -102,6 +102,22 @@ final class VisitorContext
      * @var array<string, TypeBinding>
      */
     private array $localVariableTypes = [];
+
+    /**
+     * Locals of the enclosing scopes while inside a closure or arrow function.
+     *
+     * @var array<int, array<string, TypeBinding>>
+     */
+    private array $scopeStack = [];
+
+    /**
+     * State of the enclosing class-like (and method/function) saved when a class-like is
+     * entered inside another one: an anonymous class in a method must not erase what the
+     * method and the outer class know.
+     *
+     * @var array<int, array<string, mixed>>
+     */
+    private array $classStateStack = [];
 
     /**
      * @param string|null $fileNodeId ID do nó-arquivo deste arquivo (null quando o
@@ -276,13 +292,67 @@ final class VisitorContext
     public function setClass(?string $class): void
     {
         if ($class !== null) {
-            // Push: entrando numa classe
+            // Push: entrando numa classe. Guarda o estado de quem a contém (método, tipos de
+            // propriedade, traits...) para devolvê-lo ao sair: uma classe anônima dentro de
+            // um método não pode apagar o que o método e a classe externa já sabem.
+            $this->classStateStack[] = $this->snapshotClassState();
             $this->classStack[] = $class;
-        } else {
-            // Pop: saindo de uma classe
-            array_pop($this->classStack);
+            $this->resetClassState();
+
+            return;
         }
 
+        // Pop: saindo de uma classe
+        array_pop($this->classStack);
+        $enclosing = array_pop($this->classStateStack);
+        if ($enclosing === null) {
+            $this->resetClassState();
+
+            return;
+        }
+        $this->restoreClassState($enclosing);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function snapshotClassState(): array
+    {
+        return [
+            'traits' => $this->currentTraits,
+            'attributes' => $this->currentClassAttributes,
+            'isInterface' => $this->currentClassIsInterface,
+            'isTrait' => $this->currentClassIsTrait,
+            'httpBasePath' => $this->classHttpBasePath,
+            'propertyTypes' => $this->propertyTypes,
+            'selfReturning' => $this->selfReturningMethods,
+            'parent' => $this->currentParent,
+            'method' => $this->currentMethod,
+            'locals' => $this->localVariableTypes,
+            'scopes' => $this->scopeStack,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $state
+     */
+    private function restoreClassState(array $state): void
+    {
+        $this->currentTraits = $state['traits'];
+        $this->currentClassAttributes = $state['attributes'];
+        $this->currentClassIsInterface = $state['isInterface'];
+        $this->currentClassIsTrait = $state['isTrait'];
+        $this->classHttpBasePath = $state['httpBasePath'];
+        $this->propertyTypes = $state['propertyTypes'];
+        $this->selfReturningMethods = $state['selfReturning'];
+        $this->currentParent = $state['parent'];
+        $this->currentMethod = $state['method'];
+        $this->localVariableTypes = $state['locals'];
+        $this->scopeStack = $state['scopes'];
+    }
+
+    private function resetClassState(): void
+    {
         // Limpar traits, atributos, flag de interface, route base e property types quando muda de classe
         $this->currentTraits = [];
         $this->currentClassAttributes = [];
@@ -291,6 +361,8 @@ final class VisitorContext
         $this->classHttpBasePath = null;
         $this->propertyTypes = [];
         $this->selfReturningMethods = [];
+        $this->currentParent = null;
+        $this->scopeStack = [];
     }
 
     /**
@@ -481,14 +553,15 @@ final class VisitorContext
     }
 
     /**
-     * Returns the FQN of a property when it has exactly one candidate class, or null
-     * (untracked or union). Callers that care about unions use getPropertyBinding().
+     * Returns the FQN of a property only when its type is one proven class, or null
+     * (untracked, union or `inferred` by convention). Callers that accept candidates
+     * (and emit `inferred` edges for them) use getPropertyBinding().
      *
      * @internal
      */
     public function getPropertyType(string $propName): ?string
     {
-        return ($this->propertyTypes[$propName] ?? null)?->singleClass();
+        return ($this->propertyTypes[$propName] ?? null)?->resolvedClass();
     }
 
     /**
@@ -530,13 +603,68 @@ final class VisitorContext
     }
 
     /**
-     * Returns the FQN of a local variable when it has exactly one candidate class, or null.
+     * Returns the FQN of a local variable only when its type is one proven class, or null
+     * (untracked, union or `inferred`). Callers that accept candidates use
+     * getLocalVariableBinding().
      *
      * @internal
      */
     public function getLocalVariableType(string $varName): ?string
     {
-        return ($this->localVariableTypes[$varName] ?? null)?->singleClass();
+        return ($this->localVariableTypes[$varName] ?? null)?->resolvedClass();
+    }
+
+    /**
+     * Enters a closure: only the variables imported with `use` survive from the outer scope;
+     * everything else is invisible inside it. Pair with leaveFunctionScope().
+     *
+     * @internal
+     * @param string[] $importedVariables names (without `$`) of the closure's `use` variables
+     */
+    public function enterClosureScope(array $importedVariables): void
+    {
+        $outer = $this->localVariableTypes;
+        $this->scopeStack[] = $outer;
+
+        $this->localVariableTypes = [];
+        foreach ($importedVariables as $name) {
+            if (isset($outer[$name])) {
+                $this->localVariableTypes[$name] = $outer[$name];
+            }
+        }
+    }
+
+    /**
+     * Enters an arrow function: it sees every outer variable (captured by value). Its
+     * parameters, bound right after, shadow them. Pair with leaveFunctionScope().
+     *
+     * @internal
+     */
+    public function enterArrowFunctionScope(): void
+    {
+        $this->scopeStack[] = $this->localVariableTypes;
+    }
+
+    /**
+     * Leaves a closure or arrow function and restores the outer variables. The variables the
+     * closure imported by reference can have been rebound inside it: those the outer scope
+     * can no longer vouch for are dropped.
+     *
+     * @internal
+     * @param string[] $byReferenceVariables names of the `use (&$x)` variables
+     */
+    public function leaveFunctionScope(array $byReferenceVariables = []): void
+    {
+        $inner = $this->localVariableTypes;
+        $outer = array_pop($this->scopeStack) ?? [];
+
+        foreach ($byReferenceVariables as $name) {
+            if (($inner[$name] ?? null) !== ($outer[$name] ?? null)) {
+                unset($outer[$name]);
+            }
+        }
+
+        $this->localVariableTypes = $outer;
     }
 
     /**

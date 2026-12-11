@@ -69,6 +69,7 @@ final class ClassVisitor implements NodeVisitor
         // Propriedades tipadas (declaradas ou promovidas no construtor): coletadas aqui,
         // e não na ordem da travessia, porque a declaração pode vir depois do método que a usa.
         $this->declarePropertyTypes($node, $context);
+        PropertyAssignmentScanner::declare($node, $context);
 
         // Extrair atributos PHP 8 da classe (#[Controller], #[AsCommand], etc.)
         $context->setClassAttributes($this->extractAttributeNames($node->attrGroups));
@@ -309,6 +310,7 @@ final class ClassVisitor implements NodeVisitor
         $context->setClassIsTrait(true);
         $context->setClassAttributes([]);
         $this->declarePropertyTypes($node, $context);
+        PropertyAssignmentScanner::declare($node, $context);
 
         foreach ($node->getTraitUses() as $traitUse) {
             $this->processTraitUse($traitUse, $context);

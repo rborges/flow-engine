@@ -1,6 +1,7 @@
 {
   "Mailer::send": [
-    "Welcome::index"
+    "Welcome::index",
+    "Welcome::viaCallable"
   ],
   "User_model::find": [
     "Welcome::show"

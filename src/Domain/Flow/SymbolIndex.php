@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace FlowEngine\Domain\Flow;
 
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 
 /**
  * Domain collection of SymbolDTOs, indexed for fast substring lookup by name.

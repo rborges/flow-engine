@@ -2,7 +2,7 @@
 
 namespace FlowEngine\Infrastructure\Analyzer\Visitors;
 
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 use PhpParser\Node;
 
 /**

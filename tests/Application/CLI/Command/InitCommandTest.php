@@ -75,6 +75,40 @@ final class InitCommandTest extends TestCase
         ], $this->init());
     }
 
+    public function test_legacy_php_project_with_config_folder_and_code_elsewhere_scans_the_root(): void
+    {
+        $this->write('composer.json', '{"require":{"php":">=8"}}');
+        $this->write('index.php', "<?php\nrequire 'lib/A.php';\n");
+        $this->write('lib/A.php', "<?php\nclass A { public function run() {} }\n");
+        $this->write('includes/f.php', "<?php\nfunction helper() {}\n");
+        $this->write('config/app.php', "<?php\nreturn ['name' => 'x'];\n");
+
+        $config = $this->init();
+
+        self::assertSame(['.'], $config['scan']['include']);
+        self::assertGreaterThan(0, $this->nodeCount());
+    }
+
+    public function test_routes_and_config_complement_a_composer_or_application_root(): void
+    {
+        $this->write('composer.json', '{"autoload":{"psr-4":{"App\\\\":"src/"}}}');
+        $this->write('src/Service.php', "<?php\nnamespace App;\nclass Service {}\n");
+        $this->write('routes/web.php', "<?php\n");
+        $this->write('config/app.php', "<?php\nreturn [];\n");
+
+        self::assertSame(['src', 'routes', 'config'], $this->init()['scan']['include']);
+    }
+
+    public function test_routes_and_config_complement_the_app_folder(): void
+    {
+        $this->write('composer.json', '{}');
+        $this->write('app/Service.php', "<?php\nclass Service {}\n");
+        $this->write('routes/web.php', "<?php\n");
+        $this->write('config/app.php', "<?php\nreturn [];\n");
+
+        self::assertSame(['app', 'routes', 'config'], $this->init()['scan']['include']);
+    }
+
     public function test_python_project_gets_python_config_that_analyzes(): void
     {
         $this->write('requirements.txt', "requests\n");

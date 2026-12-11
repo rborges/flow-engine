@@ -1,9 +1,58 @@
 [
-  { "from": "App\\Notifier::notifyUntyped", "to": "App\\Notifier::send" },
-  { "from": "App\\Notifier::notifySetter", "to": "App\\Notifier::send" },
-  { "from": "App\\Notifier::notifyParam", "to": "App\\Notifier::send" },
-  { "from": "App\\Notifier::notifyChained", "to": "App\\Notifier::save" },
-  { "from": "App\\Notifier::notifyNoLeak", "to": "App\\Mailer::send" },
-  { "from": "App\\Notifier::notifyReassigned", "to": "App\\Mailer::send" },
-  { "from": "App\\Notifier::notifyUnion", "to": "App\\Logger::send" }
+  {
+    "from": "App\\Notifier::notifyUntyped",
+    "to": "App\\Notifier::send"
+  },
+  {
+    "from": "App\\Notifier::notifySetter",
+    "to": "App\\Notifier::send"
+  },
+  {
+    "from": "App\\Notifier::notifyParam",
+    "to": "App\\Notifier::send"
+  },
+  {
+    "from": "App\\Notifier::notifyChained",
+    "to": "App\\Notifier::save"
+  },
+  {
+    "from": "App\\Notifier::notifyNoLeak",
+    "to": "App\\Mailer::send"
+  },
+  {
+    "from": "App\\Notifier::notifyReassigned",
+    "to": "App\\Mailer::send"
+  },
+  {
+    "from": "App\\Notifier::notifyUnion",
+    "to": "App\\Logger::send"
+  },
+  {
+    "from": "App\\Scopes::closureShadow",
+    "to": "App\\Mailer::send"
+  },
+  {
+    "from": "App\\Scopes::arrowShadow",
+    "to": "App\\Mailer::send"
+  },
+  {
+    "from": "App\\Scopes::foreachShadow",
+    "to": "App\\Mailer::send"
+  },
+  {
+    "from": "App\\Scopes::listShadow",
+    "to": "App\\Mailer::send"
+  },
+  {
+    "from": "App\\Scopes::nestedCallable",
+    "to": "App\\Mailer::send"
+  },
+  {
+    "from": "App\\Scopes::closureTypedShadow",
+    "to": "App\\Mailer::send"
+  },
+  {
+    "from": "App\\Scopes::catchTyped",
+    "to": "App\\Logger::send"
+  }
 ]

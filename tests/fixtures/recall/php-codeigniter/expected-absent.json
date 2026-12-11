@@ -1,5 +1,18 @@
 [
-  { "from": "Welcome::index", "to": "Welcome::send" },
-  { "from": "Welcome::show", "to": "Welcome::find" },
-  { "from": "Welcome::build", "to": "Welcome::run" }
+  {
+    "from": "Welcome::index",
+    "to": "Welcome::send"
+  },
+  {
+    "from": "Welcome::show",
+    "to": "Welcome::find"
+  },
+  {
+    "from": "Welcome::build",
+    "to": "Welcome::run"
+  },
+  {
+    "from": "Welcome::viaCallable",
+    "to": "Welcome::send"
+  }
 ]

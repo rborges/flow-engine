@@ -35,9 +35,6 @@ final class EventFacts
     /** @var array<string, array<string, string>> class FQN => property name => type FQN */
     public array $propertyTypes = [];
 
-    /** @var array<string, string> parameter name => type FQN, only inside the current method */
-    public array $parameterTypes = [];
-
     public int $sequence = 0;
 
     /**

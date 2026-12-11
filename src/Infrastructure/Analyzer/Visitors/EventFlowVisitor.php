@@ -83,9 +83,7 @@ final class EventFlowVisitor implements NodeVisitor
 
     public function leave(Node $node, VisitorContext $context): void
     {
-        if ($node instanceof Node\Stmt\ClassMethod) {
-            $this->facts($context)->parameterTypes = [];
-        }
+        // no-op
     }
 
     private function facts(VisitorContext $context): EventFacts
@@ -248,14 +246,6 @@ final class EventFlowVisitor implements NodeVisitor
     private function enterMethod(Node\Stmt\ClassMethod $method, VisitorContext $context): void
     {
         $facts = $this->facts($context);
-        foreach ($method->params as $param) {
-            if ($param->type !== null && $param->var instanceof Node\Expr\Variable && is_string($param->var->name)) {
-                $types = $this->typeNames($param->type, $context);
-                if (count($types) === 1) {
-                    $facts->parameterTypes[$param->var->name] = $types[0];
-                }
-            }
-        }
 
         $class = $context->currentClass();
         $name = $method->name->toString();
@@ -400,8 +390,8 @@ final class EventFlowVisitor implements NodeVisitor
         }
 
         if ($expr instanceof Node\Expr\Variable && is_string($expr->name)) {
-            return $this->facts($context)->parameterTypes[$expr->name]
-                ?? $context->getLocalVariableType($expr->name);
+            // The binding of the shared scope: it follows reassignment and closure/arrow shadowing.
+            return $context->getLocalVariableType($expr->name);
         }
 
         if ($expr instanceof Node\Scalar\String_) {
@@ -415,8 +405,7 @@ final class EventFlowVisitor implements NodeVisitor
     {
         $type = null;
         if ($receiver instanceof Node\Expr\Variable && is_string($receiver->name)) {
-            $type = $this->facts($context)->parameterTypes[$receiver->name]
-                ?? $context->getLocalVariableType($receiver->name);
+            $type = $context->getLocalVariableType($receiver->name);
         } elseif (
             $receiver instanceof Node\Expr\PropertyFetch
             && $receiver->var instanceof Node\Expr\Variable
