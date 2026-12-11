@@ -29,6 +29,18 @@ Every edge carries a `confidence`:
 - `resolved` (default): the target follows from the code (declared type, `new`, `$this`).
 - `inferred`: the target was deduced from class hierarchy or a framework convention, without an explicit type.
 
+### How the PHP analyzer types a receiver
+
+`$x->m()` becomes an edge when the analyzer knows the class of `$x`:
+
+- `$this`, `new Foo()` and `$v = new Foo()`.
+- A typed parameter of any method or free function: `handle(Mailer $m) { $m->send(); }` links `handle` to `Mailer::send` (`resolved`). `?Mailer` and `Mailer|null` count; `self` and `parent` resolve to the class and its parent; builtin types (`int`, `string`, `array`, ...) are ignored. The type lasts until the end of that method, and a variable reassigned to something untyped (`$m = $other`) loses it from that point on.
+- A typed property: `private Mailer $mailer;` (also `?Mailer` and constructor promotion) types `$this->mailer`, wherever the declaration sits in the class. An untyped property inherits the type of `$this->b = $this->a` or `$this->x = $typedParam`; a declared type is never replaced by an assignment.
+- A union or intersection type (`Mailer|Logger`) gives one `inferred` edge per class; a class that is not in the project produces no edge.
+- CodeIgniter: `$this->load->library('mailer')` types `$this->mailer`, and `$this->load->model('user_model')` types `$this->user_model`, with the class of the same name (global namespace, case-insensitive; `ucfirst` of the last path segment). The alias goes in the third argument of `library()` and the second of `model()`. The edge is `inferred` (a naming convention, not a type) and exists only when that class is a node of the project.
+
+Not typed yet: closure parameters, `foreach`/`catch`/`list()` variables, properties declared in a parent class or trait of another file, and docblock `@var`/`@param` types. Those calls stay unresolved.
+
 ### Unresolved calls
 
 A method call whose receiver the analyzer cannot type (`$m->send()` with an untyped `$m`, `$this->mailer->send()` with an untyped property) is not an edge. It is recorded as an unresolved call with the calling node, method name, file, line and receiver text. A dynamic name (`$obj->$name()`) is recorded with a `null` method name and matches no target. Unresolved calls never enter cycles, paths, `fanOut` or the appmap. Flow Engine no longer links an untyped `$this->prop->m()` to a method of the same class.

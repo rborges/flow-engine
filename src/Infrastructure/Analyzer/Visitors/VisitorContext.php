@@ -71,12 +71,15 @@ final class VisitorContext
     private ?string $classHttpBasePath = null;
 
     /**
-     * Maps property name → resolved FQN for constructor-promoted and assigned properties.
-     * Populated by MethodVisitor when parsing __construct, reset on each Stmt\Class_.
+     * Maps property name → type of `$this->prop`. Seeded by ClassVisitor from the typed
+     * property declarations (including constructor-promoted ones), then refined in
+     * traversal order by assignments (`$this->b = $this->a`, `$this->x = $typedParam`)
+     * and framework conventions (CodeIgniter `$this->load->library()`).
+     * Reset on each class-like.
      *
      * Used by MethodCallVisitor to resolve $this->prop->method() to the correct class.
      *
-     * @var array<string, string>
+     * @var array<string, TypeBinding>
      */
     private array $propertyTypes = [];
 
@@ -89,13 +92,14 @@ final class VisitorContext
     private array $selfReturningMethods = [];
 
     /**
-     * Maps local variable name → resolved FQN within the current method.
-     * Populated by MethodCallVisitor (or LocalAssignVisitor) when it sees $var = new Foo().
-     * Reset on each method entry (setMethod).
+     * Maps local variable name → type within the current method or function.
+     * Seeded with the typed parameters on entry, then updated by LocalAssignVisitor
+     * ($var = new Foo(), $var = $typed, reassignment drops the type).
+     * Reset on each method/function entry and exit (setMethod, setFunction).
      *
      * Used by MethodCallVisitor to resolve $var->method() to the correct class.
      *
-     * @var array<string, string>
+     * @var array<string, TypeBinding>
      */
     private array $localVariableTypes = [];
 
@@ -461,21 +465,36 @@ final class VisitorContext
     /**
      * Register a property → FQN binding for $this->prop dispatch resolution.
      *
-     * Called by MethodVisitor when processing __construct promoted properties.
-     *
      * @internal
      */
     public function setPropertyType(string $propName, string $fqn): void
     {
-        $this->propertyTypes[$propName] = $fqn;
+        $this->propertyTypes[$propName] = TypeBinding::resolved($fqn);
     }
 
     /**
-     * Returns the resolved FQN for a property, or null if not tracked.
+     * @internal
+     */
+    public function setPropertyBinding(string $propName, TypeBinding $binding): void
+    {
+        $this->propertyTypes[$propName] = $binding;
+    }
+
+    /**
+     * Returns the FQN of a property when it has exactly one candidate class, or null
+     * (untracked or union). Callers that care about unions use getPropertyBinding().
      *
      * @internal
      */
     public function getPropertyType(string $propName): ?string
+    {
+        return ($this->propertyTypes[$propName] ?? null)?->singleClass();
+    }
+
+    /**
+     * @internal
+     */
+    public function getPropertyBinding(string $propName): ?TypeBinding
     {
         return $this->propertyTypes[$propName] ?? null;
     }
@@ -489,15 +508,41 @@ final class VisitorContext
      */
     public function setLocalVariableType(string $varName, string $fqn): void
     {
-        $this->localVariableTypes[$varName] = $fqn;
+        $this->localVariableTypes[$varName] = TypeBinding::resolved($fqn);
     }
 
     /**
-     * Returns the resolved FQN for a local variable, or null if not tracked.
+     * @internal
+     */
+    public function setLocalVariableBinding(string $varName, TypeBinding $binding): void
+    {
+        $this->localVariableTypes[$varName] = $binding;
+    }
+
+    /**
+     * The variable was reassigned to something untyped: forget what it was.
+     *
+     * @internal
+     */
+    public function forgetLocalVariableType(string $varName): void
+    {
+        unset($this->localVariableTypes[$varName]);
+    }
+
+    /**
+     * Returns the FQN of a local variable when it has exactly one candidate class, or null.
      *
      * @internal
      */
     public function getLocalVariableType(string $varName): ?string
+    {
+        return ($this->localVariableTypes[$varName] ?? null)?->singleClass();
+    }
+
+    /**
+     * @internal
+     */
+    public function getLocalVariableBinding(string $varName): ?TypeBinding
     {
         return $this->localVariableTypes[$varName] ?? null;
     }

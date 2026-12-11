@@ -1,4 +1,5 @@
 [
   { "from": "App\\Jobs\\ProcessReport::handle", "to": "App\\Jobs\\ProcessReport::build" },
-  { "from": "App\\Http\\Controllers\\ReportController::show", "to": "App\\Http\\Controllers\\ReportController::build" }
+  { "from": "App\\Http\\Controllers\\ReportController::show", "to": "App\\Http\\Controllers\\ReportController::build" },
+  { "from": "App\\Jobs\\SendInvoice::handle", "to": "App\\Jobs\\SendInvoice::build" }
 ]

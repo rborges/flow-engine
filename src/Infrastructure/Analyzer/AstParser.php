@@ -7,6 +7,7 @@ use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;
 use FlowEngine\Infrastructure\Analyzer\Visitors\ClassVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\CallableCallbackVisitor;
+use FlowEngine\Infrastructure\Analyzer\Visitors\CodeIgniterLoaderVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\FreeFunctionVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\FunctionCallVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\IncludeVisitor;
@@ -72,6 +73,7 @@ final class AstParser implements FileParser
 
             // 2. Call Detection (usam contexto)
             new LocalAssignVisitor(),   // must run before MethodCallVisitor to populate localVariableTypes
+            new CodeIgniterLoaderVisitor(), // $this->load->library('x') types $this->x before it is used
             new MethodCallVisitor(),
             new CallableCallbackVisitor(),
             new StaticCallVisitor(),

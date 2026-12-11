@@ -43,12 +43,12 @@ namespace App;
 class Mailer { public function send(): void {} }
 class Job {
     private $mailer;
-    public function handle(Mailer $m): void { $m->send(); }
+    public function handle($m): void { $m->send(); }
     public function notify(): void { $this->mailer->send(); }
     public function send(): void {}
 }
 class Svc {
-    private Mailer $mailer;
+    private $mailer;
     public function run(): void { $this->mailer->send(); }
 }
 ');

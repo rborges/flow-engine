@@ -1,0 +1,5 @@
+{
+  "App\\Mailer::send": [
+    "App\\Notifier::notifyUnion"
+  ]
+}

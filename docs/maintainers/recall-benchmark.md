@@ -7,12 +7,16 @@ person reading the code knows about its calls:
 - `expected-callers.json`: `{ "<target node id>": ["<caller node id>", ...] }`, written by hand from
   what the code does. Never paste the engine output here: that would only measure that the engine
   agrees with itself.
+- `expected-inferred-callers.json` (optional, same shape): callers known only by convention
+  (CodeIgniter `load->library`, union types). The engine must return them as `inferred` edges; they
+  count in the same recall.
 - `expected-absent.json`: `[ { "from": "...", "to": "..." } ]`, edges that must not exist (calls the
   code does not make, such as a method of the caller's own class when the receiver has no type).
 
-Recall of a fixture is the number of expected caller edges the engine returns as `resolved` edges
-divided by the number of expected ones (2 decimals). An edge with `confidence` `inferred` does not
-count, and neither do the `unresolvedCalls`. A forbidden edge counts at any confidence.
+Recall of a fixture is the number of expected caller edges the engine returns with the expected
+confidence (`resolved` for `expected-callers.json`, `inferred` for `expected-inferred-callers.json`)
+divided by the number of expected ones (2 decimals). An `inferred` edge never satisfies
+`expected-callers.json`, and the `unresolvedCalls` count for nothing. A forbidden edge counts at any confidence.
 
 ## Ratchet
 
@@ -25,8 +29,7 @@ good direction:
 - A forbidden edge removed: lower `forbidden`.
 - Never lower `recall` or raise `forbidden` to make a test pass; fix the regression.
 
-Low numbers today are expected (receiver typed only by a method parameter, framework events,
-CodeIgniter `$this->load->library()`, TypeScript `this.method()` are not resolved yet). The
+Low numbers today are expected (framework events and TypeScript `this.method()` are not resolved yet). The
 `typescript-plain` baseline allows one forbidden edge, a known defect: the TypeScript parser attributes
 every imported function call of a file to the first node of that file (`TypeScriptParser`, post-pass
 emitting `import_call` edges).

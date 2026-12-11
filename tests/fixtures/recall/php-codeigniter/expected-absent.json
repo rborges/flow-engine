@@ -1,3 +1,5 @@
 [
-  { "from": "Welcome::index", "to": "Welcome::send" }
+  { "from": "Welcome::index", "to": "Welcome::send" },
+  { "from": "Welcome::show", "to": "Welcome::find" },
+  { "from": "Welcome::build", "to": "Welcome::run" }
 ]

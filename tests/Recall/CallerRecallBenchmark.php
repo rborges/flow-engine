@@ -53,6 +53,11 @@ final class CallerRecallBenchmark
 
         /** @var array<string, string[]> $expectedCallers */
         $expectedCallers = self::readJson($dir . '/expected-callers.json');
+        // Callers known only by convention (CodeIgniter load->library): the engine must report
+        // them as `inferred`, not `resolved`. Optional file, same shape as expected-callers.json.
+        $inferredPath = $dir . '/expected-inferred-callers.json';
+        /** @var array<string, string[]> $expectedInferredCallers */
+        $expectedInferredCallers = is_file($inferredPath) ? self::readJson($inferredPath) : [];
         /** @var array<int, array{from: string, to: string}> $expectedAbsent */
         $expectedAbsent = self::readJson($dir . '/expected-absent.json');
 
@@ -65,8 +70,8 @@ final class CallerRecallBenchmark
         // Every ID named by the expectations must exist as a node: otherwise a recall of 0
         // could mean "fixture not analyzed / typo in ID" instead of "engine missed the caller".
         $unknownIds = [];
-        $referencedIds = array_keys($expectedCallers);
-        foreach ($expectedCallers as $callers) {
+        $referencedIds = array_merge(array_keys($expectedCallers), array_keys($expectedInferredCallers));
+        foreach ([...$expectedCallers, ...$expectedInferredCallers] as $callers) {
             array_push($referencedIds, ...$callers);
         }
         foreach ($expectedAbsent as $pair) {
@@ -79,12 +84,15 @@ final class CallerRecallBenchmark
         }
 
         $resolved = [];
+        $inferred = [];
         $all = [];
         foreach ($flow->edges() as $edge) {
             /** @var Edge $edge */
             $all[$edge->from() . ' -> ' . $edge->to()] = true;
             if ($edge->confidence() === Edge::RESOLVED) {
                 $resolved[$edge->from() . ' -> ' . $edge->to()] = true;
+            } else {
+                $inferred[$edge->from() . ' -> ' . $edge->to()] = true;
             }
         }
 
@@ -99,6 +107,18 @@ final class CallerRecallBenchmark
                     $found++;
                 } else {
                     $missing[] = $key;
+                }
+            }
+        }
+
+        foreach ($expectedInferredCallers as $target => $callers) {
+            foreach ($callers as $caller) {
+                $expected++;
+                $key = $caller . ' -> ' . $target;
+                if (isset($inferred[$key])) {
+                    $found++;
+                } else {
+                    $missing[] = $key . ' (inferred)';
                 }
             }
         }
@@ -118,7 +138,7 @@ final class CallerRecallBenchmark
             'missing' => $missing,
             'forbidden' => $forbidden,
             'nodeCount' => $nodeCount,
-            'targetCount' => count($expectedCallers),
+            'targetCount' => count($expectedCallers) + count($expectedInferredCallers),
             'unknownIds' => $unknownIds,
         ];
     }

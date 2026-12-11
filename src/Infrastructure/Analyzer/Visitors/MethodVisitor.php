@@ -62,30 +62,6 @@ final class MethodVisitor implements NodeVisitor
             $metadata['isStatic'] = true;
         }
 
-        // Populate property-type map from constructor parameters so that
-        // MethodCallVisitor can resolve $this->prop->method() to the correct class.
-        //
-        // We register ALL typed __construct params (not just promoted) because:
-        // - Promoted:  property is created automatically → resolve immediately
-        // - Regular:   usually followed by $this->prop = $arg in the body → still useful
-        if ($methodName === '__construct') {
-            foreach ($node->params as $param) {
-                if (!$param->var instanceof Node\Expr\Variable || !is_string($param->var->name)) {
-                    continue;
-                }
-                // Handle both Name and NullableType (?Foo)
-                $typeNode = $param->type;
-                if ($typeNode instanceof Node\NullableType) {
-                    $typeNode = $typeNode->type;
-                }
-                if (!$typeNode instanceof Node\Name) {
-                    continue;
-                }
-                $fqn = $context->resolveClass($typeNode->toString());
-                $context->setPropertyType($param->var->name, $fqn);
-            }
-        }
-
         // Extract HTTP route metadata from method-level PHP 8 attributes (#[Get], #[Route], etc.)
         $routeMeta = $this->extractRouteMetadata($node->attrGroups, $context->classHttpBasePath());
         if ($routeMeta !== []) {
@@ -117,6 +93,10 @@ final class MethodVisitor implements NodeVisitor
 
         $context->addNode($flowNode);
         $context->setMethod($methodName);
+
+        // Tipos dos parâmetros valem como tipo das variáveis no escopo deste método
+        // (setMethod acima já zerou o escopo anterior; leave() zera ao sair).
+        ParameterTypeBinder::bind($node->params, $context);
     }
 
     /**

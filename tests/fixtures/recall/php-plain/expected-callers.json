@@ -2,13 +2,18 @@
   "App\\Mailer::send": [
     "App\\Notifier::notifyNew",
     "App\\Notifier::notifyParam",
-    "App\\Notifier::notifySetter"
+    "App\\Notifier::notifySetter",
+    "App\\Notifier::notifyTarget"
   ],
   "App\\Logger::write": [
-    "App\\Notifier::notifyPromoted"
+    "App\\Notifier::notifyPromoted",
+    "App\\Notifier::notifyNullable",
+    "App\\Notifier::notifyCopy",
+    "App\\Notifier::useLate"
   ],
   "App\\Notifier::helper": [
     "App\\Notifier::notifyThis",
-    "App\\Notifier::viaCallable"
+    "App\\Notifier::viaCallable",
+    "App\\Notifier::notifySelf"
   ]
 }

@@ -170,8 +170,7 @@ final class CallableCallbackVisitor implements NodeVisitor
         }
 
         if ($expr instanceof Node\Expr\Variable && is_string($expr->name)) {
-            return $context->getLocalVariableType($expr->name)
-                ?? $context->getPropertyType($expr->name);
+            return $context->getLocalVariableType($expr->name);
         }
 
         if ($expr instanceof Node\Expr\New_ && $expr->class instanceof Node\Name) {
