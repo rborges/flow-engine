@@ -1,0 +1,73 @@
+{
+    "nodes": [
+        {
+            "id": "python:service.UserView::get",
+            "class": "service.UserView",
+            "method": "get",
+            "file": "python/service.py",
+            "line": 10,
+            "language": "python",
+            "metadata": {
+                "entrypoint_type": "http",
+                "http_method": "GET",
+                "params": [
+                    {
+                        "name": "request"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "python:service.UserView::helper",
+            "class": "service.UserView",
+            "method": "helper",
+            "file": "python/service.py",
+            "line": 13,
+            "language": "python",
+            "metadata": null
+        },
+        {
+            "id": "python:service::__main__",
+            "class": "service",
+            "method": "__main__",
+            "file": "python/service.py",
+            "line": 17,
+            "language": "python",
+            "metadata": {
+                "entrypoint_type": "script"
+            }
+        },
+        {
+            "id": "python:service::build_user",
+            "class": "service",
+            "method": "build_user",
+            "file": "python/service.py",
+            "line": 4,
+            "language": "python",
+            "metadata": {
+                "params": [
+                    {
+                        "name": "raw_name",
+                        "type": "str"
+                    }
+                ],
+                "returnType": "dict"
+            }
+        }
+    ],
+    "edges": [
+        {
+            "from": "python:service.UserView::get",
+            "to": "python:service::build_user",
+            "method": "build_user",
+            "type": "py_call"
+        },
+        {
+            "from": "python:service::build_user",
+            "to": "helpers::clean_name",
+            "method": "clean_name",
+            "type": "py_import_call"
+        }
+    ],
+    "symbols": []
+}
