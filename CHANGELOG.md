@@ -4,6 +4,7 @@
 
 - Callable edges: `[$this, 'm']`, `[$obj, 'm']` with an inferable class, `'Class::m'` and `Closure::fromCallable(...)` with those shapes produce a `via_callable` edge to the method, so methods used only as callbacks are no longer reported as orphans. `flow_lookup` follows these edges. Cached flows are rebuilt (cache schema `v4.49.0`).
 - `flow_find`: a type-filtered search with fewer than three matches carries `didYouMean` with up to five classes or namespaces matching the same term, so `query=Container type=method` points to the `Container` class the filter hid.
+- Python: calls written inside string literals no longer create edges (f-string expressions are still scanned).
 - Parser regression fixtures for PHP, TypeScript, JavaScript and Python (`tests/fixtures/parser-regression/`), compared against stored snapshots; see [docs/maintainers/parser-regression-snapshots.md](docs/maintainers/parser-regression-snapshots.md).
 - `ProjectRelativePath` moved from `Infrastructure\Analyzer` to `Domain\Flow`: `ConfigUrlDetector` (Application) depended on Infrastructure, and the architecture gate failed CI since the configuration-file URL detection landed.
 - Engine version `4.45.0`.
