@@ -114,9 +114,12 @@ final class JsonProjectConfig implements ProjectConfig
 
     public function architectureUnknownThreshold(): float
     {
-        $value = $this->config['architecture']['unknownThreshold'] ?? 0.5;
+        return UnknownThresholdSetting::from($this->config['architecture'] ?? null)['value'];
+    }
 
-        return is_numeric($value) && $value >= 0 && $value <= 1 ? (float) $value : 0.5;
+    public function architectureUnknownThresholdWarning(): ?string
+    {
+        return UnknownThresholdSetting::from($this->config['architecture'] ?? null)['warning'];
     }
 
     public function livewireNamespace(): string

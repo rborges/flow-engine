@@ -32,7 +32,7 @@ a local baseline, or integration with AI tooling.
 - `complexity <path>`: complexity findings (PHP and Python; other languages are listed in `notComputed`).
 - `cycles <path>`: dependency cycles.
 - `architecture <path>`: layer classification and cross-layer dependency findings (`status: not_evaluated` when no node maps to a layer).
-- `orphans <path> [--audit]`: orphan candidates and evidence (`status: no_entrypoints` when no entrypoint is detected).
+- `orphans <path> [--audit]`: orphan candidates and evidence (`status: no_entrypoints` when no entrypoint is detected, `empty` when nothing was analyzed).
 - `bugs <path> [--min-score=N] [--type=TYPE] [--include-info] [--format=json|text]`: static bug patterns. JSON by default; INFO findings only with `--include-info` or `--type`.
 - `solid <path>`: SOLID findings.
 - `patterns <path>`: design pattern detection.

@@ -23,9 +23,14 @@ class ConsoleIO
         fwrite(STDERR, "[ERROR] {$message}\n");
     }
 
-    public function json(array $data): void
+    /**
+     * @param bool $acceptsWarnings false para saída com schema publicado e raiz fechada
+     *        (`appmap`): nenhum campo extra entra; os warnings pendentes seguem para stderr
+     *        em `flushAnalysisWarnings()`.
+     */
+    public function json(array $data, bool $acceptsWarnings = true): void
     {
-        echo json_encode($this->withAnalysisWarnings($data), JSON_PRETTY_PRINT) . "\n";
+        echo json_encode($acceptsWarnings ? $this->withAnalysisWarnings($data) : $data, JSON_PRETTY_PRINT) . "\n";
     }
 
     public function hasErrors(): bool

@@ -2,6 +2,7 @@
 
 ## Unreleased - Reliability hardening
 
+- Engine version `4.47.0`.
 - Honest reports: what was not evaluated is shown as not evaluated, with the reason, and kept out of totals and averages.
   - `architecture`, `architecture-gate`, `flow_context`: when no node maps to a layer, `status` is `not_evaluated`, `isClean` is `null` (was `true`) and `reason` says why; `architecture-gate` exits `1` with a `NOT EVALUATED` message (a gate with no rule applied is not green). `coverage` (`classified`, `unknown`, `ratio`) is added and a warning appears when `Unknown` nodes exceed `architecture.unknownThreshold` (default `0.5`). `status` is added to every architecture report and gate payload.
   - `orphans`, `flow_context`: with no detected entrypoint `status` is `no_entrypoints`, nothing is `safeToRemove` and `suggestion` points to `entrypoints.patterns`; a candidate rate above 30% of the nodes adds a warning with the unresolved-call rate. `status` (`ok` by default), `warnings` and `suggestion` are new fields.

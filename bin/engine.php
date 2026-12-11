@@ -90,6 +90,12 @@ $io = new ConsoleIO();
 if (($argv[1] ?? '') !== 'mcp') {
     AnalysisWarningRegistry::enable();
     $io->useAnalysisWarnings(AnalysisWarningRegistry::all(...));
+
+    // Ponto comum: comandos que terminam com exit() (gates, validacoes) pulam o flush do
+    // fim deste script. O flush e idempotente, entao rodar de novo aqui nao duplica nada.
+    register_shutdown_function(static function () use ($io): void {
+        $io->flushAnalysisWarnings();
+    });
 }
 
 $router = new CommandRouter($io);

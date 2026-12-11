@@ -10,11 +10,13 @@ final class AnalyzeArchitecture
 {
     /**
      * @param array<string, string[]> $customLayers Layer name => namespace prefixes
+     * @param string[] $configWarnings Avisos de configuracao a mostrar junto do relatorio
      */
     public function __construct(
         private FlowRepository $repository,
         private array $customLayers = [],
-        private float $unknownThreshold = ArchitectureValidator::DEFAULT_UNKNOWN_THRESHOLD
+        private float $unknownThreshold = ArchitectureValidator::DEFAULT_UNKNOWN_THRESHOLD,
+        private array $configWarnings = []
     ) {
     }
 
@@ -38,7 +40,7 @@ final class AnalyzeArchitecture
             status: $evaluation['status'],
             reason: $evaluation['reason'],
             coverage: $evaluation['coverage'],
-            warnings: $evaluation['warnings']
+            warnings: array_merge($this->configWarnings, $evaluation['warnings'])
         );
     }
 }

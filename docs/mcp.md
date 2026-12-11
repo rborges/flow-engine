@@ -66,7 +66,7 @@ a non-blocking warning in the infrastructure response.
 
 ## Reports That Were Not Evaluated
 
-The architecture section of `flow_context` says `Status: NOT EVALUATED (<reason>)` when no node maps to a layer, instead of "Clean", and adds coverage and warnings when many nodes are `Unknown`. The orphan section shows `Status: no_entrypoints` with a next step when no entrypoint was detected (nothing is `safeToRemove`) and an atypical-rate warning when more than 30% of the nodes are candidates. The complexity section prints `not computed` for averages and extremes when no node was measured and lists the unmeasured nodes per language. The same fields (`status`, `reason`, `coverage`, `warnings`, `notComputed`) appear in the CLI and HTTP JSON; see [analysis tools](analysis-tools.md).
+The architecture section of `flow_context` says `Status: NOT EVALUATED (<reason>)` when no node maps to a layer, instead of "Clean", and adds coverage and warnings when many nodes are `Unknown`. The orphan section shows `Status: no_entrypoints` with a next step when no entrypoint was detected (nothing is `safeToRemove`), or `Status: empty` when no node was analyzed, and an atypical-rate warning when more than 30% of the nodes are candidates. The complexity section prints `not computed` for averages and extremes when no node was measured and lists the unmeasured nodes per language. The same fields (`status`, `reason`, `coverage`, `warnings`, `notComputed`) appear in the CLI and HTTP JSON; see [analysis tools](analysis-tools.md).
 
 ## Caller Evidence
 

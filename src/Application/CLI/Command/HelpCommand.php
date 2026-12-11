@@ -315,6 +315,7 @@ Description:
   With no entrypoint detected the report has status "no_entrypoints" and nothing is
   safeToRemove; declare entrypoints in flow-engine.json (entrypoints.patterns). A candidate
   rate above 30% of the nodes adds a warning with the unresolved-call rate.
+  With zero analyzed nodes the status is "empty": check context.type and scan.include.
 
 Example:
   php bin/engine.php orphans .

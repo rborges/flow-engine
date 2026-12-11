@@ -45,10 +45,21 @@ final class WatchCommand implements Command
             $this->watchPaths($projectPath, $container->configResolution()->includePaths),
             $projectPath,
             fn(): array => $this->analyzeOnce($projectPath, $analysis),
-            fn(array $event) => $this->io->json($event),
+            $this->emitEvent(...),
         );
 
         $loop->run();
+    }
+
+    /**
+     * Um evento por linha. Só o `change` traz os warnings da análise (os próprios, por ciclo);
+     * `error`/`warning`/`watcher`/`retry` não herdam os warnings acumulados do registry.
+     *
+     * @param array<string, mixed> $event
+     */
+    public function emitEvent(array $event): void
+    {
+        $this->io->json($event, ($event['event'] ?? null) === 'change');
     }
 
     /**

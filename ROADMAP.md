@@ -42,7 +42,8 @@ Milestones run in order; each one closes with the test suite, the architecture g
    "not evaluated" when no node maps to a layer; the orphan report says so when no entrypoint was found;
    each file reports declarations the parser could not turn into nodes; Python complexity counts
    branches; `python_missing_return_type` leaves the default bug total; `bugs` prints JSON like the other
-   commands; `watch` survives sources changing mid-analysis and inotify failures.
+   commands; `watch` survives sources changing mid-analysis and inotify failures. Done in engine
+   `4.47.0`.
 4. **PHP callers.** Types of method parameters (Laravel `handle`, `__invoke`, controller actions and any
    other method), declared property types, no more same-class fallback edge for untyped properties,
    event to listener edges, CodeIgniter `load->library`/`load->model`, and `init` built from the
@@ -237,6 +238,8 @@ Read while comparing the engine with other code-graph tools and checked on a two
   `this.normalize()` inside `getUser` gives no edge, `normalize → formatName` gives none either, and
   the imported `formatName` call is attributed to `getUser`, the first function of the file, which
   never calls it. The same call also produces an edge to a `ts_import:` id that is not a node.
+- **`flow-engine.json` rejects `context.type: go`.** The Go analyzer exists, but a Go project cannot
+  be configured explicitly ("Unsupported project context: go").
 - **`orphans` is slow on a mid-size repository.** About 78 seconds on this repository with a warm
   cache, the same before and after the call-resolution changes. Not profiled yet.
 

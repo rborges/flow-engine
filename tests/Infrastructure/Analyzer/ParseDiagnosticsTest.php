@@ -79,6 +79,31 @@ PY);
         self::assertSame([], $result['diagnostics']);
     }
 
+    public function test_python_ignores_declaration_lookalikes_inside_docstrings_and_triple_quoted_strings(): void
+    {
+        $file = $this->write('doc.py', <<<'PY'
+def modeled():
+    """
+    Example of the settings holder:
+
+    class Meta:
+        pass
+
+    def generic[T](x): ...
+    """
+    return 1
+
+TEMPLATE = '''
+class Meta:
+    pass
+'''
+PY);
+
+        $result = (new PythonParser(new DefaultNodeFactory(), $this->dir))->parse($file);
+
+        self::assertSame([], $result['diagnostics']);
+    }
+
     public function test_typescript_reports_export_default_class_and_other_unmodeled_declarations(): void
     {
         $file = $this->write('a.ts', <<<'TS'

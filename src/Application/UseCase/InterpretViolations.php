@@ -10,6 +10,7 @@ use FlowEngine\AI\Prompt\PromptBuilder;
 use FlowEngine\AI\Prompt\SystemPrompt;
 use FlowEngine\AI\Validation\GraphGroundingValidator;
 use FlowEngine\Application\DTO\InterpretationResultDTO;
+use FlowEngine\Domain\Analysis\ArchitectureValidator;
 use FlowEngine\Domain\Contracts\Flow;
 
 final class InterpretViolations
@@ -31,7 +32,10 @@ final class InterpretViolations
             return new InterpretationResultDTO(
                 type: 'violations',
                 interpretation: 'Architecture was not evaluated (' . ($report->reason ?? 'unknown reason') . '). '
-                    . 'No layer rule was applied, so this is not a clean result. Configure architecture.layers in flow-engine.json.',
+                    . 'No layer rule was applied, so this is not a clean result. '
+                    . ($report->reason === 'no nodes analyzed'
+                        ? ArchitectureValidator::SCAN_SCOPE_HINT
+                        : 'Configure architecture.layers in flow-engine.json.'),
                 tokensUsed: 0,
                 context: $report->toArray()
             );

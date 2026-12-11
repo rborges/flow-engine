@@ -11,9 +11,10 @@ use FlowEngine\Domain\Flow\Node;
  * Conta ramos de decisao no corpo de uma funcao/metodo Python a partir do codigo-fonte.
  *
  * O no Python so traz o arquivo e a linha do `def`; o fim do corpo e descoberto pela
- * indentacao (primeira linha nao vazia com indentacao <= a do `def`). Conta `if`, `elif`,
- * `for` e `while` de instrucao, `except`, `and`, `or`, ternario `x if c else y` e filtro `if`
- * de compreensao (todos aparecem como a palavra `if`). Strings (incluindo triple-quoted e
+ * indentacao (primeira linha de codigo com indentacao <= a do `def`; linhas em branco, so de
+ * comentario e continuacoes dentro de ()[]{} ou apos `\` nao encerram o corpo). Conta `if`, `elif`,
+ * `for` e `while` de instrucao, `case` de `match` (exceto `case _:`), `except`, `and`, `or`,
+ * ternario `x if c else y` e filtro `if` de compreensao (todos aparecem como a palavra `if`). Strings (incluindo triple-quoted e
  * docstrings) e comentarios sao ignorados.
  */
 final class PythonBranchCounter implements BranchComplexityCounter
@@ -57,27 +58,37 @@ final class PythonBranchCounter implements BranchComplexityCounter
         $count = 0;
         $tripleQuote = null;
         $bracketDepth = 0;
+        $continuesLine = false;
         $inHeader = true;
         $total = count($lines);
 
         for ($i = $headerIdx; $i < $total; $i++) {
             $raw = $lines[$i];
+            $trimmed = trim($raw);
 
-            if ($tripleQuote === null && !$inHeader && trim($raw) !== '' && $this->indentOf($raw) <= $headerIndent) {
+            // Fim do corpo: linha de codigo (nao vazia, nao so comentario) com indentacao <= a do
+            // `def`, fora de string, de parenteses/colchetes abertos e de continuacao com `\`.
+            if (
+                !$inHeader && $tripleQuote === null && $bracketDepth <= 0 && !$continuesLine
+                && $trimmed !== '' && !str_starts_with($trimmed, '#')
+                && $this->indentOf($raw) <= $headerIndent
+            ) {
                 break;
             }
 
             $code = $this->stripStringsAndComments($raw, $tripleQuote);
+            $depthBefore = $bracketDepth;
+            $bracketDepth += $this->bracketDelta($code);
+            $continuesLine = str_ends_with(rtrim($code), '\\');
 
             if ($inHeader) {
-                $bracketDepth += substr_count($code, '(') + substr_count($code, '[') + substr_count($code, '{')
-                    - substr_count($code, ')') - substr_count($code, ']') - substr_count($code, '}');
-                if ($bracketDepth > 0 || !str_contains($code, ':')) {
+                $tail = $this->headerTail($code, $depthBefore);
+                if ($tail === null) {
                     continue;
                 }
                 $inHeader = false;
                 // One-liner (`def f(x): return x if x else 0`): the body shares the header line.
-                $code = $this->headerTail($code);
+                $code = $tail;
             }
 
             $count += $this->branchesIn($code);
@@ -86,12 +97,19 @@ final class PythonBranchCounter implements BranchComplexityCounter
         return 1 + $count;
     }
 
-    /** Texto depois do `:` que fecha o cabecalho (a anotacao de retorno vem antes dele). */
-    private function headerTail(string $code): string
+    private function bracketDelta(string $code): int
     {
-        // Last top-level colon closes the header; annotations like `-> dict[str, int]:` end with it.
-        $depth = 0;
-        $closing = null;
+        return substr_count($code, '(') + substr_count($code, '[') + substr_count($code, '{')
+            - substr_count($code, ')') - substr_count($code, ']') - substr_count($code, '}');
+    }
+
+    /**
+     * Texto depois do `:` que fecha o cabecalho, ou null se esta linha ainda nao o fecha.
+     * E o primeiro `:` fora de colchetes (a anotacao de retorno e os defaults ficam entre
+     * colchetes ou antes dele); o que vier depois, inclusive outro `:` de lambda, e corpo.
+     */
+    private function headerTail(string $code, int $depth): ?string
+    {
         $length = strlen($code);
         for ($i = 0; $i < $length; $i++) {
             $char = $code[$i];
@@ -100,11 +118,11 @@ final class PythonBranchCounter implements BranchComplexityCounter
             } elseif ($char === ')' || $char === ']' || $char === '}') {
                 $depth--;
             } elseif ($char === ':' && $depth <= 0) {
-                $closing = $i;
+                return substr($code, $i + 1);
             }
         }
 
-        return $closing === null ? '' : substr($code, $closing + 1);
+        return null;
     }
 
     private function branchesIn(string $code): int
@@ -115,6 +133,15 @@ final class PythonBranchCounter implements BranchComplexityCounter
         $count += preg_match_all('/\b(?:if|elif|except|and|or)\b/', $code);
 
         if (preg_match('/^(?:async\s+)?(?:for|while)\b/', $trimmed) === 1) {
+            $count++;
+        }
+
+        // `match`/`case` (soft keywords): cada `case` e um ramo, menos o curinga `case _:`.
+        if (
+            preg_match('/^case\s+[^\s=.,)\]]/', $trimmed) === 1
+            && str_contains($trimmed, ':')
+            && preg_match('/^case\s+_\s*:/', $trimmed) !== 1
+        ) {
             $count++;
         }
 

@@ -134,6 +134,75 @@ PY;
         self::assertSame(2, $this->complexity("def f(a): return a if a else 0\n"));
     }
 
+    public function test_comment_at_column_zero_inside_the_body_does_not_end_it(): void
+    {
+        $source = "def f(xs):\n    a = 1\n# a note at column zero\n    if a:\n        pass\n    for x in xs:\n        pass\n    return a\n\ndef other():\n    if 1:\n        pass\n";
+
+        // 1 + if + for + if... the `if` of `other` must not count
+        self::assertSame(3, $this->complexity($source));
+
+        $withIf = "def f(xs):\n    a = 1\n# note\n    if a:\n        pass\n    for x in xs:\n        pass\n";
+        self::assertSame(3, $this->complexity($withIf));
+    }
+
+    public function test_comment_and_if_and_for_after_column_zero_comment_make_four(): void
+    {
+        $source = "def f(xs):\n    if xs:\n        pass\n# note\n    for x in xs:\n        pass\n    while xs:\n        pass\n";
+
+        self::assertSame(4, $this->complexity($source));
+    }
+
+    public function test_bracket_continuation_with_lower_indent_stays_in_the_body(): void
+    {
+        $source = "def f(x):\n    foo(1,\n2 if x else 3)\n    if x:\n        pass\n\ndef g():\n    if 1:\n        pass\n";
+
+        // ternary + if
+        self::assertSame(3, $this->complexity($source));
+    }
+
+    public function test_backslash_continuation_with_lower_indent_stays_in_the_body(): void
+    {
+        $source = "def f(x):\n    y = 1 + \\\n2\n    if x:\n        pass\n";
+
+        self::assertSame(2, $this->complexity($source));
+    }
+
+    public function test_match_cases_count_except_the_wildcard(): void
+    {
+        $source = <<<'PY'
+def f(cmd):
+    match cmd:
+        case "go":
+            return 1
+        case "stop" | "halt":
+            return 2
+        case [x, y]:
+            return 3
+        case _:
+            return 0
+PY;
+
+        self::assertSame(4, $this->complexity($source));
+    }
+
+    public function test_a_variable_named_case_is_not_a_match_branch(): void
+    {
+        self::assertSame(1, $this->complexity("def f(case):\n    case = 3\n    return case\n"));
+    }
+
+    public function test_one_liner_with_a_lambda_keeps_what_follows_the_header_colon(): void
+    {
+        // The last top-level colon belongs to the lambda; the header colon is the first one.
+        self::assertSame(3, $this->complexity("def f(a): x = a if a else 0; g = lambda b: b if b else 1\n"));
+    }
+
+    public function test_multiline_signature_with_annotated_defaults_closes_at_the_header_colon(): void
+    {
+        $source = "def f(\n    a: int = 1,\n    b: dict = {1: 2}) -> int: return a if a else 0\n";
+
+        self::assertSame(2, $this->complexity($source));
+    }
+
     public function test_non_def_line_is_not_computed(): void
     {
         $lines = ["x = 1 if y else 2"];

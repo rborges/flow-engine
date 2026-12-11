@@ -36,7 +36,12 @@ final class AnalyzeOrphans
         $suggestion = null;
         $status = 'ok';
 
-        if (!$detector->hasDetectedEntrypoints()) {
+        if ($flow->nodes() === []) {
+            // Nada foi analisado: falta de entrypoint seria diagnostico errado; o problema e o escopo da varredura.
+            $status = 'empty';
+            $warnings[] = 'No nodes were analyzed, so there is nothing to evaluate.';
+            $suggestion = 'Check the scan scope (context.type/scan.include in flow-engine.json) and run orphans again.';
+        } elseif (!$detector->hasDetectedEntrypoints()) {
             $status = 'no_entrypoints';
             $warnings[] = 'No entrypoint detected in the project: fan-in zero describes the whole graph, so no candidate is safeToRemove.';
             $suggestion = 'Declare the real entrypoints in flow-engine.json under entrypoints.patterns '

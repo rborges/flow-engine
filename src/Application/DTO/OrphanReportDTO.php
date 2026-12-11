@@ -16,7 +16,7 @@ final readonly class OrphanReportDTO
      * @param float $percentageOrphans Percentual de orfaos no projeto
      * @param array<int, array<string, mixed>> $orphans Lista de orfaos
      * @param array<int, array<string, mixed>> $suspiciousLeaves Lista de leaf nodes suspeitos
-     * @param string $status 'ok' | 'no_entrypoints' (sem entrypoint detectado nada e safeToRemove)
+     * @param string $status 'ok' | 'no_entrypoints' (sem entrypoint detectado nada e safeToRemove) | 'empty' (nenhum no analisado)
      * @param string[] $warnings Avisos visiveis (taxa atipica de orfaos, sem entrypoint)
      * @param string|null $suggestion Proximo passo quando o relatorio nao e confiavel
      */

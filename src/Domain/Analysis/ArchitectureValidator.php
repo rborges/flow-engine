@@ -238,6 +238,9 @@ final class ArchitectureValidator
         return count($this->detectViolations()) === 0;
     }
 
+    /** Sem nenhum no, o problema esta no escopo da varredura, nao nas camadas. */
+    public const SCAN_SCOPE_HINT = 'Nothing was scanned: check the scan scope (context.type/scan.include in flow-engine.json).';
+
     /**
      * Diz se a arquitetura foi de fato avaliada e quanto do grafo foi classificado.
      *
@@ -273,7 +276,7 @@ final class ArchitectureValidator
                 'coverage' => $coverage,
                 'warnings' => [
                     "Architecture was not evaluated ({$reason}): {$unknown} of {$total} nodes are Unknown. "
-                    . 'Configure architecture.layers in flow-engine.json.',
+                    . ($total === 0 ? self::SCAN_SCOPE_HINT : 'Configure architecture.layers in flow-engine.json.'),
                 ],
             ];
         }

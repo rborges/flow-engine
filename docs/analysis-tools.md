@@ -76,7 +76,7 @@ PHP callable instead of direct `$this->method()` syntax.
 
 Orphan reports say when they cannot be trusted:
 
-- With no detected entrypoint (script or page, framework metadata, attribute, `entrypoints.patterns` match, controller/command/handler/listener/job class, framework lifecycle method), `status` is `no_entrypoints`, nothing is `safeToRemove` and `suggestion` asks for `entrypoints.patterns` in `flow-engine.json`.
+- With no detected entrypoint (script or page, framework metadata, attribute, `entrypoints.patterns` match, controller/command/handler/listener/job class, framework lifecycle method), `status` is `no_entrypoints`, nothing is `safeToRemove` and `suggestion` asks for `entrypoints.patterns` in `flow-engine.json`. With zero analyzed nodes, `status` is `empty` and the suggestion points to `context.type`/`scan.include`. Go `main` in `package main` and Python functions called from module top-level code count as entrypoints.
 - When more than 30% of the nodes are candidates, `warnings` flags an atypical rate and a probable call resolution failure, with the project's unresolved-call rate (`not tracked` for languages whose parser does not record unresolved calls).
 
 Benefits:

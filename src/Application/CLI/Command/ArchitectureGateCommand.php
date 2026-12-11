@@ -5,6 +5,7 @@ namespace FlowEngine\Application\CLI\Command;
 use FlowEngine\Application\DTO\PredictViolationsDTO;
 use FlowEngine\Bootstrap\Container;
 use FlowEngine\Console\ConsoleIO;
+use FlowEngine\Domain\Analysis\ArchitectureValidator;
 
 /**
  * CI-friendly architecture gate.
@@ -76,7 +77,10 @@ final class ArchitectureGateCommand implements Command
             if ($dto->status === 'not_evaluated') {
                 $this->io->error(
                     'Architecture gate NOT EVALUATED (' . ($dto->reason ?? 'unknown reason') . '): '
-                    . 'no layer rule was applied, so the gate cannot pass. Configure architecture.layers in flow-engine.json.'
+                    . 'no layer rule was applied, so the gate cannot pass. '
+                    . ($dto->reason === 'no nodes analyzed'
+                        ? ArchitectureValidator::SCAN_SCOPE_HINT
+                        : 'Configure architecture.layers in flow-engine.json.')
                 );
             }
 
@@ -116,7 +120,8 @@ final class ArchitectureGateCommand implements Command
         }
 
         if ($dto->status === 'not_evaluated') {
-            $md .= "Architecture NOT EVALUATED ({$dto->reason}): the gate cannot pass without evaluated layers.\n\n";
+            $md .= "Architecture NOT EVALUATED ({$dto->reason}): the gate cannot pass without evaluated layers."
+                . ($dto->reason === 'no nodes analyzed' ? ' ' . ArchitectureValidator::SCAN_SCOPE_HINT : '') . "\n\n";
             return $md;
         }
 

@@ -26,6 +26,9 @@ interface ProjectConfig
     /** @return float Fraction (0-1) of Unknown nodes above which architecture coverage is flagged; default 0.5 */
     public function architectureUnknownThreshold(): float;
 
+    /** @return string|null Aviso quando architecture.unknownThreshold e invalido (e o padrao foi usado) */
+    public function architectureUnknownThresholdWarning(): ?string;
+
     public function livewireNamespace(): string;
 
     /** @return string[] Custom class/method name patterns that are never orphans */

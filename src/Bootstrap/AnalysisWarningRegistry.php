@@ -22,6 +22,11 @@ final class AnalysisWarningRegistry
         self::$enabled = true;
     }
 
+    public static function disable(): void
+    {
+        self::$enabled = false;
+    }
+
     public static function enabled(): bool
     {
         return self::$enabled;

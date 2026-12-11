@@ -38,6 +38,28 @@ final class ParseDiagnosticsCliTest extends TestCase
         $this->assertStringContainsString('context.type/scan.include', str_replace('\/', '/', $payload['warnings'][0]));
     }
 
+    public function test_architecture_gate_with_nothing_analyzed_flushes_warnings_and_points_at_the_scan_scope(): void
+    {
+        $project = $this->tmp . '/gate-python-no-markers';
+        mkdir($project, 0777, true);
+        file_put_contents($project . '/tool.py', "def run():\n    return 1\n");
+
+        foreach (['markdown', 'json'] as $format) {
+            [$code, $stdout, $stderr] = $this->runCli(['architecture-gate', $project, '--format=' . $format]);
+
+            $this->assertSame(1, $code, $format);
+            // JSON carries the warnings itself; markdown has no field, so they must reach stderr
+            // even though the gate leaves through exit(1).
+            $this->assertStringContainsString('0 nodes from 1 source files', $format === 'json' ? $stdout : $stderr, $format . ': exit(1) must not skip the warnings');
+            if ($format === 'markdown') {
+                $this->assertStringContainsString('WARNING:', $stderr);
+            }
+            $this->assertStringContainsString('NOT EVALUATED', $stderr . $stdout, $format);
+            $this->assertStringContainsString('context.type/scan.include', $stderr . $stdout, $format);
+            $this->assertStringNotContainsString('Configure architecture.layers', $stderr . $stdout, $format);
+        }
+    }
+
     public function test_typescript_export_default_class_shows_up_in_analyze_and_nodes_diagnostics(): void
     {
         $project = $this->project('typescript', 'a.ts', "export default class Foo {\n  bar() { return 1; }\n}\nexport function ok() {}\n");

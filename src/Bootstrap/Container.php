@@ -331,7 +331,8 @@ final class Container
         return new AnalyzeArchitecture(
             $this->flowRepository,
             $this->config->architectureLayers(),
-            $this->config->architectureUnknownThreshold()
+            $this->config->architectureUnknownThreshold(),
+            array_values(array_filter([$this->config->architectureUnknownThresholdWarning()]))
         );
     }
 

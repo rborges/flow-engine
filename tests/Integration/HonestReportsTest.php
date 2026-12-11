@@ -85,6 +85,32 @@ PY;
         self::assertSame('no node matched a layer', $report['reason']);
     }
 
+    public function test_invalid_unknown_threshold_warns_instead_of_silently_using_the_default(): void
+    {
+        foreach ([2, -0.1, 'high', [0.3]] as $invalid) {
+            $report = $this->project(
+                ['tool.py' => self::PYTHON_SCRIPT],
+                ['py'],
+                ['architecture' => ['layers' => ['Core' => ['python:tool']], 'unknownThreshold' => $invalid]]
+            )->analyzeArchitecture()->execute()->toArray();
+
+            $warnings = implode("\n", $report['warnings'] ?? []);
+            self::assertStringContainsString('architecture.unknownThreshold', $warnings, json_encode($invalid));
+            self::assertStringContainsString('0.5', $warnings);
+        }
+    }
+
+    public function test_valid_unknown_threshold_adds_no_warning(): void
+    {
+        $report = $this->project(
+            ['tool.py' => self::PYTHON_SCRIPT],
+            ['py'],
+            ['architecture' => ['layers' => ['Core' => ['python:tool']], 'unknownThreshold' => 0.9]]
+        )->analyzeArchitecture()->execute()->toArray();
+
+        self::assertStringNotContainsString('unknownThreshold', implode("\n", $report['warnings'] ?? []));
+    }
+
     public function test_gate_exits_non_zero_when_architecture_is_not_evaluated(): void
     {
         $container = $this->project(['tool.py' => self::PYTHON_SCRIPT]);
@@ -116,6 +142,24 @@ PY;
         self::assertSame(1, $exit);
         self::assertStringContainsString('"status": "not_evaluated"', $stdout);
         self::assertStringContainsString('NOT EVALUATED', $stderr);
+    }
+
+    public function test_python_function_called_at_module_level_counts_as_the_entrypoint(): void
+    {
+        $report = $this->project(['tool.py' => "def helper():\n    return 1\n\n\ndef unused():\n    return 2\n\n\ndef main():\n    helper()\n\n\nmain()\n"])
+            ->analyzeOrphans()->execute()->toArray();
+
+        self::assertSame('ok', $report['status']);
+        self::assertSame(['python:tool::unused'], array_column($report['orphans'], 'nodeId'));
+    }
+
+    public function test_orphans_of_a_flow_with_no_nodes_is_empty_not_no_entrypoints(): void
+    {
+        $report = $this->project([], ['py'])->analyzeOrphans()->execute()->toArray();
+
+        self::assertSame('empty', $report['status']);
+        self::assertStringContainsString('context.type/scan.include', (string) $report['suggestion']);
+        self::assertNotEmpty($report['warnings']);
     }
 
     public function test_project_without_entrypoint_has_no_safe_to_remove_candidates(): void

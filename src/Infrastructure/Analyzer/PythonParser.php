@@ -113,6 +113,8 @@ final class PythonParser implements FileParser
         $pendingPropertyAccessor = null;
         $skipUntil = -1;
         $diagnostics = [];
+        $calledAtModuleLevel = $this->functionNamesCalledAtModuleLevel($lines);
+        $startsInsideString = $this->linesStartingInsideTripleQuotes($lines);
 
         foreach ($lines as $idx => $line) {
             if ($idx <= $skipUntil) {
@@ -139,7 +141,7 @@ final class PythonParser implements FileParser
                 $classMethodIndent = null;
             }
 
-            if ($this->isUnmodeledDeclaration($trim)) {
+            if (!isset($startsInsideString[$idx]) && $this->isUnmodeledDeclaration($trim)) {
                 $diagnostics[] = ['line' => $lineNo, 'text' => $this->diagnosticText($trim)];
             }
 
@@ -261,6 +263,10 @@ final class PythonParser implements FileParser
                 }
 
                 if ($indent === 0) {
+                    // `main()` at module level runs on import/execution: the function is an entrypoint.
+                    if (isset($calledAtModuleLevel[$fn])) {
+                        $metadata = array_merge(['entrypoint_type' => 'script'], $metadata ?? []);
+                    }
                     $node = $this->nodeFactory->create($module, $fn, $file, $lineNo, 'python', $metadata);
                     $nodes[] = $node;
                     $functions[$fn] = $node->id();
@@ -290,6 +296,102 @@ final class PythonParser implements FileParser
             'paramTypes' => $paramTypes,
             'diagnostics' => $diagnostics,
         ];
+    }
+
+    /**
+     * The code of one line without strings and comments; `$tripleQuote` carries the open
+     * triple-quoted string (docstring) from one line to the next.
+     */
+    private function codeOutsideStrings(string $line, ?string &$tripleQuote): string
+    {
+        $code = '';
+        $length = strlen($line);
+        $i = 0;
+        while ($i < $length) {
+            if ($tripleQuote !== null) {
+                $end = strpos($line, $tripleQuote, $i);
+                if ($end === false) {
+                    break;
+                }
+                $i = $end + 3;
+                $tripleQuote = null;
+                continue;
+            }
+            $char = $line[$i];
+            if ($char === '#') {
+                break;
+            }
+            if ($char === '"' || $char === "'") {
+                if (substr($line, $i, 3) === str_repeat($char, 3)) {
+                    $tripleQuote = str_repeat($char, 3);
+                    $i += 3;
+                    continue;
+                }
+                $i++;
+                while ($i < $length && $line[$i] !== $char) {
+                    $i += $line[$i] === '\\' ? 2 : 1;
+                }
+                $i++;
+                $code .= ' ';
+                continue;
+            }
+            $code .= $char;
+            $i++;
+        }
+
+        return $code;
+    }
+
+    /**
+     * Lines that begin inside a triple-quoted string (docstring body): not code, whatever they look like.
+     *
+     * @param string[] $lines
+     * @return array<int, true>
+     */
+    private function linesStartingInsideTripleQuotes(array $lines): array
+    {
+        $inside = [];
+        $tripleQuote = null;
+        foreach ($lines as $idx => $line) {
+            if ($tripleQuote !== null) {
+                $inside[$idx] = true;
+            }
+            $this->codeOutsideStrings($line, $tripleQuote);
+        }
+
+        return $inside;
+    }
+
+    /**
+     * Names called by statements at module level (column 0, outside `def`/`class`, strings
+     * and docstrings): `main()`, `sys.exit(main())`, `asyncio.run(main())`, `x = build()`.
+     *
+     * @param string[] $lines
+     * @return array<string, true>
+     */
+    private function functionNamesCalledAtModuleLevel(array $lines): array
+    {
+        $names = [];
+        $tripleQuote = null;
+
+        foreach ($lines as $line) {
+            $startsInString = $tripleQuote !== null;
+            $code = $this->codeOutsideStrings($line, $tripleQuote);
+
+            if ($startsInString || $line === '' || $this->indentOf($line) !== 0) {
+                continue;
+            }
+            if (preg_match('/^(?:async\s+def\b|def\b|class\b|@|import\b|from\b|[)\]}])/', $code) === 1) {
+                continue;
+            }
+            if (preg_match_all('/(?<![\w.])([A-Za-z_]\w*)\s*\(/', $code, $matches) > 0) {
+                foreach ($matches[1] as $name) {
+                    $names[$name] = true;
+                }
+            }
+        }
+
+        return $names;
     }
 
     /**
