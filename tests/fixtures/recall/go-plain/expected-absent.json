@@ -1,0 +1,3 @@
+[
+  { "from": "go:main::main", "to": "go:~path~.billing.Ledger::Record" }
+]

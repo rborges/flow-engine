@@ -19,6 +19,7 @@ use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use FlowEngine\Infrastructure\Analyzer\CrossLanguageEdgeDetector;
 use FlowEngine\Infrastructure\Analyzer\EventListenerEdgeResolver;
 use FlowEngine\Infrastructure\Analyzer\NodeIdDisambiguator;
+use FlowEngine\Infrastructure\Analyzer\ProjectScopeAware;
 use FlowEngine\Infrastructure\Analyzer\SourceFileGuard;
 use FlowEngine\Domain\Flow\ProjectRelativePath;
 use FlowEngine\Infrastructure\Cache\FlowCache;
@@ -97,6 +98,12 @@ final class AstFlowRepository implements FlowRepository
         // Ordem estável: sem isso, qual declaração homônima sobrevive depende da ordem
         // de iteração do sistema de arquivos, e o grafo varia entre máquinas.
         sort($files);
+
+        // Cross-file resolution (Python imports) stays inside the scan: the per-file cache below
+        // fingerprints exactly these files, so a result may not depend on any other.
+        if ($this->parser instanceof ProjectScopeAware) {
+            $this->parser->restrictToProjectFiles($files);
+        }
 
         $cached = $this->perFileCache?->load() ?? [];
         // Python edges are resolved against other project files (imports, base classes), so a

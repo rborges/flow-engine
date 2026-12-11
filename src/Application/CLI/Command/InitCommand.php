@@ -12,6 +12,8 @@ final class InitCommand implements Command
         'composer' => ['vendor'],
         'typescript' => ['node_modules', 'dist', 'build', 'coverage'],
         'python' => ['venv', '.venv', '__pycache__'],
+        'go' => ['vendor'],
+        'dart' => ['.dart_tool', 'build'],
     ];
 
     // Saída de build, assets públicos e dados: arquivos .js/.py ali não são código do projeto.
@@ -186,7 +188,7 @@ final class InitCommand implements Command
     }
 
     /**
-     * Linguagem principal define o `type` (composer > typescript > python); extensões são a união.
+     * Linguagem principal define o `type` (composer > typescript > python > go > dart); extensões são a união.
      *
      * @param string[] $languages
      * @param array<string, string> $detected
@@ -272,7 +274,7 @@ final class InitCommand implements Command
         }
 
         return array_values(array_filter(
-            ['composer', 'typescript', 'python'],
+            ['composer', 'typescript', 'python', 'go', 'dart'],
             static fn(string $language): bool => isset($found[$language])
         ));
     }

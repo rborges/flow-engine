@@ -79,6 +79,21 @@ final class DockerTopologyAnalyzer implements DockerTopologyReader
     }
 
     /**
+     * Compose files and Dockerfiles anywhere under the project root (same discovery as analyzeProject()).
+     *
+     * @return array{composeFiles: string[], dockerfiles: string[]}
+     */
+    public function discoverProjectFiles(string $projectRoot): array
+    {
+        $root = realpath($projectRoot) ?: $projectRoot;
+
+        return [
+            'composeFiles' => $this->discoverComposeFilesRecursive($root),
+            'dockerfiles' => $this->discoverDockerfilesRecursive($root),
+        ];
+    }
+
+    /**
      * @param array<int, array{
      *   path: string,
      *   name: string|null,

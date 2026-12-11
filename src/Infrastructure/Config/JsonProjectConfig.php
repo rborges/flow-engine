@@ -83,6 +83,8 @@ final class JsonProjectConfig implements ProjectConfig
         return match ($this->contextType()) {
             'python' => ['py'],
             'typescript' => ['ts', 'tsx', 'js', 'jsx'],
+            'go' => ['go'],
+            'dart' => ['dart'],
             default => ['php'],
         };
     }

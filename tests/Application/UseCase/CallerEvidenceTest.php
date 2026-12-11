@@ -316,10 +316,10 @@ class Svc {
     public function test_call_resolution_counts_import_calls_and_flags_untracked_projects(): void
     {
         $flow = new Flow(
-            [new Node('mod.A', 'a', __FILE__, 1, 'typescript'), new Node('mod.py', 'p', __FILE__, 2, 'python')],
+            [new Node('mod.A', 'a', __FILE__, 1, 'typescript'), new Node('mod.go', 'p', __FILE__, 2, 'go')],
             [
                 new Edge('typescript:mod.A::a', 'typescript:mod.B::b', 'b', 'import_call'),
-                new Edge('python:mod.py::p', 'python:mod.q::q', 'q', 'py_import_call'),
+                new Edge('go:mod.go::p', 'go:mod.q::q', 'q', 'go_call'),
                 new Edge('typescript:mod.A::a', 'http:GET:/x', 'fetch', 'http_call'),
             ]
         );
@@ -330,7 +330,24 @@ class Svc {
         $this->assertFalse($resolution['unresolvedTracked']);
         $this->assertNull($resolution['unresolvedRatio']);
         $this->assertSame(1, $resolution['byLanguage']['typescript']['resolved']);
-        $this->assertSame(1, $resolution['byLanguage']['python']['resolved']);
-        $this->assertNull($resolution['byLanguage']['python']['unresolvedRatio']);
+        $this->assertSame(1, $resolution['byLanguage']['go']['resolved']);
+        $this->assertNull($resolution['byLanguage']['go']['unresolvedRatio']);
+    }
+
+    public function test_call_resolution_counts_python_unresolved_calls_as_tracked(): void
+    {
+        $flow = new Flow(
+            [new Node('mod.py', 'p', __FILE__, 1, 'python'), new Node('mod.q', 'q', __FILE__, 2, 'python')],
+            [new Edge('python:mod.py::p', 'python:mod.q::q', 'q', 'py_call')],
+            null,
+            [new UnresolvedCall('python:mod.py::p', 'save', 'mod.py', 3, 'client', 'python')]
+        );
+
+        $resolution = (new \FlowEngine\Domain\Analysis\CallResolution())->summarize($flow);
+
+        $this->assertTrue($resolution['unresolvedTracked']);
+        $this->assertSame(1, $resolution['resolved']);
+        $this->assertSame(1, $resolution['unresolved']);
+        $this->assertSame(0.5, $resolution['unresolvedRatio']);
     }
 }

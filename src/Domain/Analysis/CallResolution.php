@@ -12,7 +12,7 @@ use FlowEngine\Domain\Contracts\Flow;
  * Conta só arestas de chamada (não herança, acesso a propriedade, include...):
  * resolved e inferred por `confidence`, unresolved pelas UnresolvedCall.
  * `unresolvedRatio` = unresolved / (resolved + inferred + unresolved), mas só para
- * linguagens cujo parser emite UnresolvedCall (`unresolvedTracked: true`, hoje só PHP).
+ * linguagens cujo parser emite UnresolvedCall (`unresolvedTracked: true`: PHP e Python).
  * Nas demais o ratio é null: 0 seria lido como "tudo resolvido" quando na verdade
  * o parser não registra o que não resolveu.
  */
@@ -29,7 +29,7 @@ final class CallResolution
      * Linguagens cujo parser registra UnresolvedCall. Acrescentar aqui quando
      * outro parser passar a emitir.
      */
-    private const UNRESOLVED_TRACKED_LANGUAGES = ['php'];
+    private const UNRESOLVED_TRACKED_LANGUAGES = ['php', 'python'];
 
     /**
      * @return array{
