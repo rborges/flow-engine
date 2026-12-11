@@ -17,14 +17,47 @@ without sending source code to a remote service.
 - Snapshot, compare, drift, cleanup, and architecture-gate commands backed by local files
 - Context and report exports for AI assistants
 
-## Near-Term Work
+## Plan (2026-12)
 
-- Improve parser coverage and cross-language edge detection
-- Expand framework-aware entrypoint and orphan suppression rules
-- Tighten architecture policy configuration
-- Improve compact context exports for AI workflows
-- Add more examples for CI and local development
-- Keep docs aligned with the public API and CLI
+Most real-use reports below repeat one failure: code that is called shows `fanIn: 0`, so `impact`
+misses callers and `orphans` calls live code safe to remove. The cause is in the analyzers: a call whose
+receiver type is not resolved is dropped without a trace (`MethodCallVisitor`, "cannot infer, ignore").
+Fixing receivers one framework at a time never ends, so the plan first makes the graph say what it does
+not know, then measures how many callers it finds, then raises that number.
+
+Milestones run in order; each one closes with the test suite, the architecture gate and docs updated.
+
+1. **Land pending work.** Python call resolution (cross-module, `self`, constructed instances,
+   callbacks), portable appmap output, parser regression fixtures, `didYouMean` in `flow_find`, and
+   callable edges. These are written and waiting to be integrated.
+2. **Say what is not known.** Keep unresolved calls in the graph as edges with an explicit confidence
+   (`resolved`, `inferred`, `unresolved`) instead of dropping them; report fan-in as a lower bound plus
+   the unresolved calls that may reach a node; never mark a node `safeToRemove` while such calls exist.
+   Snapshots record the node-id format version, so an old baseline fails loudly instead of reporting
+   every node as removed. Add a caller-recall benchmark: fixtures with known callers per language and
+   framework, measured in CI.
+3. **Honest reports.** Analysis warnings in every CLI output, not only MCP; `architecture` reports
+   "not evaluated" when no node maps to a layer; the orphan report says so when no entrypoint was found;
+   each file reports declarations the parser could not turn into nodes; Python complexity counts
+   branches; `python_missing_return_type` leaves the default bug total; `bugs` prints JSON like the other
+   commands; `watch` survives sources changing mid-analysis and inotify failures.
+4. **PHP callers.** Types of method parameters (Laravel `handle`, `__invoke`, controller actions and any
+   other method), declared property types, no more same-class fallback edge for untyped properties,
+   event to listener edges, CodeIgniter `load->library`/`load->model`, and `init` built from the
+   Composer `psr-4`/`classmap` roots.
+5. **Python and TypeScript callers.** Python signatures across lines, with spaces in the return
+   annotation or with parentheses in defaults (and a
+   decision on replacing the line-based Python reader with a real parser), entrypoints for script
+   repositories, calls from top-level module code; TypeScript `export default class`; node-id decoding
+   in search.
+6. **Agent ergonomics.** Approximate targets in `flow_impact`/`flow_lookup`, separator- and
+   case-insensitive search, a response budget that holds end to end, search for domain literals.
+7. **Wider coverage.** Polymorphic callers through interfaces as `inferred` edges, test callers behind
+   an opt-in, Django `urls.py` and Express-style route registrations, orphan suppression from external
+   callers, crontab schedule in the script topology.
+
+Not planned: ingesting documents, PDFs or media, or anything that needs a language model to build the
+graph. The graph stays deterministic.
 
 ## Found In Real Use (2026-10-15)
 
@@ -34,7 +67,7 @@ the output from another tool. All fixed:
 - **Fixed: appmap ignored non-PHP code.** Python, TypeScript/JavaScript and Go services now get HTTP
   edges (`353e8ed`).
 - **Fixed: appmap counted every URL literal as an HTTP call.** URLs in comments are skipped and static
-  assets are tagged with `metadata.kind`, out of the service edges (`9a38d77`).
+  assets are tagged with `metadata.kind`, and excluded from service edges (`9a38d77`).
 - **Fixed: `init` always wrote a PHP config.** Python, TypeScript and mixed repositories are detected
   through `ProjectProfileDetector`, shared with the inferred read-only mode (`d033336`).
 - **Fixed: static analysis loaded the project's autoload.** The boot runs only for
@@ -109,29 +142,6 @@ PSR-4 `src/`) to plan a bug fix in a library used by CLI controllers.
   Build `include` from the `psr-4`/`classmap` roots plus the framework folders that are detected, and
   warn in `flow_map` when a `psr-4` root is outside `include`.
 
-## Found In Real Use (2026-12-06)
-
-Seen in a Laravel 12 monorepo (DDD layers, ~22k PHPUnit tests) while sizing the blast radius of two changes
-before review.
-
-- **Method-injected dependencies are not resolved, so real callers disappear.** Laravel injects services
-  into `handle()` of queued jobs, listeners and commands, and into controller actions, by the parameter
-  type. `flow_impact` on `ItemPriceByCatalogBuilder::build` listed one upstream caller and missed
-  `SyncItemPriceToMarketplaceJob::handle(..., ItemPriceByCatalogBuilder $priceByCatalogBuilder)` →
-  `$priceByCatalogBuilder->build(...)`. `DeliverBillingNoticeUseCase::execute` reported `fanIn: 0`
-  although `DeliverBillingNoticeJob::handle(DeliverBillingNoticeUseCase $useCase)` is its only caller —
-  an orphan report would call it safe to remove. Resolve `$param->method()` through the declared type of
-  the method parameter (same rule already used for constructor-promoted properties), at least for
-  `handle`, `__invoke` and controller actions; if not resolved, mark the edge as unknown instead of
-  reporting `fanIn: 0`.
-- **Event → listener wiring is invisible, so ordering coupling between listeners is too.** Listeners
-  registered with `Event::listen(Event::class, Listener::class)` in a service provider have no upstream:
-  `CreateNagOnAttendanceNeedsHuman::handle` reported `fanIn: 0`. In the same change two listeners of one
-  event (`AttendanceNeedsHuman`) became order-dependent — the second reads the session the first creates —
-  and nothing in the graph showed they share a trigger. Model `Event::listen`/`$listen` registrations as
-  edges from the dispatch sites of the event (`dispatch(new X)`, `event(new X)`, `EventDispatcherInterface::dispatch`)
-  to each listener, keeping registration order, so `flow_impact` on a listener lists its siblings.
-
 ## Found In Real Use (2026-12-02)
 
 Seen while analyzing a FastAPI service (about 60 Python files, no `flow-engine.json`, `inferred_read_only`)
@@ -139,21 +149,68 @@ to find the callers of a method before a bug fix. Two parser gaps made `flow_fin
 `flow_risk` answer "Node not found" for the methods that mattered; the callers were found only by text search.
 
 - **Python methods with a multi-line signature are dropped.** Every method whose `def` spans more than one
-  line is missing from its class: `OrderService.send_order_data`,
-  `ReportBuilder.insert_report_data`, `DocumentValidator._save_log_result` and
-  `_save_log`, and two `__init__` with keyword defaults over several lines. The single-line methods of the
+  line is missing from its class: four service methods and two `__init__` with keyword defaults over
+  several lines. The single-line methods of the
   same classes are present. Parse the parameter list up to the closing parenthesis, not up to the end of the line.
-- **Python methods whose return annotation has nested brackets are dropped.**
-  `def upload_files(self, files: List[UploadFile], directory: str, order_id: str) -> List[Dict[str, int]]:`
-  is missing, while `def _check_required_documents(self, valid_types: Set[str]) -> List[str]:` in
-  another class is present. Balance the brackets of the annotation.
+- **Python methods whose return annotation contains a space are dropped.**
+  `def upload(self, files: List[UploadFile]) -> List[Dict[str, int]]:` is missing, while
+  `def check(self, valid: Set[str]) -> List[str]:` in another class is present. The `def` pattern reads
+  the annotation as one run of non-space characters, so `Dict[str, int]` breaks it, and a default with
+  parentheses (`x=foo()`) ends the parameter list early. Read the signature up to the final `:` with
+  balanced brackets.
 - **A dropped method is indistinguishable from an absent one.** `flow_find` lists the class with the
   remaining methods and no warning. Report, per file, `def` lines the parser could not turn into nodes.
+
+## Found In Real Use (2026-12-06)
+
+Seen in a Laravel 12 monorepo (DDD layers, ~22k PHPUnit tests) while sizing the blast radius of two changes
+before review.
+
+- **Method-injected dependencies are not resolved, so real callers disappear.** Laravel injects services
+  into `handle()` of queued jobs, listeners and commands, and into controller actions, by the parameter
+  type. `flow_impact` on a builder's `build` method listed one upstream caller and missed a queued job whose
+  `handle(..., PriceBuilder $builder)` calls `$builder->build(...)`. A use case's `execute` reported
+  `fanIn: 0` although a job's `handle(NoticeUseCase $useCase)` is its only caller —
+  an orphan report would call it safe to remove. Resolve `$param->method()` through the declared type of
+  the method parameter (same rule already used for constructor-promoted properties), at least for
+  `handle`, `__invoke` and controller actions; if not resolved, mark the edge as unknown instead of
+  reporting `fanIn: 0`.
+- **Event → listener wiring is invisible, so ordering coupling between listeners is too.** Listeners
+  registered with `Event::listen(Event::class, Listener::class)` in a service provider have no upstream:
+  a listener's `handle` reported `fanIn: 0`. In the same change two listeners of one
+  event became order-dependent — the second reads the session the first creates —
+  and nothing in the graph showed they share a trigger. Model `Event::listen`/`$listen` registrations as
+  edges from the dispatch sites of the event (`dispatch(new X)`, `event(new X)`, `EventDispatcherInterface::dispatch`)
+  to each listener, keeping registration order, so `flow_impact` on a listener lists its siblings.
+
+## Found In Code Review (2026-12-09)
+
+Read while comparing the engine with other code-graph tools and checked on a two-class fixture.
+
+- **Unresolved calls are dropped without a trace.** `MethodCallVisitor` returns without an edge when it
+  cannot infer the receiver's class. `class Job { function handle(Mailer $m) { $m->send(); } }` leaves
+  `Mailer::send` with no caller: only constructor parameters, `new`, `$this`, static properties and assigned locals give a
+  receiver a type. Every `fanIn: 0` above has this path in common. Keep the call as an `unresolved` edge
+  (method name and file:line) and let `impact`/`orphans` count it.
+- **An untyped property invents a same-class edge.** For `$this->mailer->send()` with no known type for
+  `mailer`, inside `function notify()`, the visitor falls back to the current class and records
+  `Job::notify → Job::send`, a call
+  that does not exist. It hides the real callee and inflates the sibling's fan-in. Drop the fallback; the
+  call becomes `unresolved`.
+- **Declared property types are not read.** `private Mailer $mailer;` does not type `$this->mailer`;
+  only constructor parameters and `$this->x = new X()` do.
+- **The Python reader is line-based.** Classes and `def` are matched by regular expressions on one
+  line, so a signature that spans lines, has spaces in its return annotation or parentheses in a
+  default drops the node (see 2026-12-02). Reading up to the final `:` fixes the reported cases; a real parser would close the class of bugs.
 
 ## Longer-Term Public Work
 
 - More deterministic reports
-- Better large-repository performance
+- Better large-repository performance, including a cheaper `watch` heartbeat (memoized engine
+  signature, no change check when no relevant event arrived)
+- Split the TypeScript lexical scanner out of the parser, after the parser regression fixtures land
+- Decide whether the change-risk score and the fan-in/fan-out coupling level should stay two scales
+- Make the test suite pass on Windows (path separators in cache, watch and Docker topology tests)
 - More language fixtures and regression tests
 - Additional local export formats
 - Stronger MCP discovery and lookup workflows
