@@ -103,6 +103,9 @@ Workflow:
   proxy config, or other infrastructure rather than application code.
 - Use flow_find when you need the exact node ID for a class, method, function,
   route, command, or module.
+- `flow_find` returns `didYouMean` suggestions when a valid `type` filter hides
+  matches from another searchable type. For example, `type=method` with a class
+  name can suggest the class result instead of returning only an empty list.
 - Use flow_lookup for focused details about a specific node.
 - Use flow_context when you need compact project context for a task.
 - Use flow_impact before recommending changes to a node.

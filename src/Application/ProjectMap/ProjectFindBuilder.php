@@ -16,6 +16,8 @@ use FlowEngine\Domain\Flow\Node;
  */
 final class ProjectFindBuilder
 {
+    private const DID_YOU_MEAN_THRESHOLD = 3;
+
     private const VALID_TYPES = ['class', 'method', 'namespace', 'symbol'];
 
     /**
@@ -92,16 +94,69 @@ final class ProjectFindBuilder
     ): array {
         if ($query === '') {
             return [
-                'kind'      => 'node_find',
-                'query'     => '',
-                'type'      => $type,
-                'matches'   => [],
-                'truncated' => false,
-                'symbols'   => [],
+                'kind'       => 'node_find',
+                'query'      => '',
+                'type'       => $type,
+                'matches'    => [],
+                'truncated'  => false,
+                'symbols'    => [],
+                'didYouMean' => [],
             ];
         }
 
-        /** @var array<string, array{type: string, id: string, file: string, methods: string[], fan_in: int}> $groups */
+        $nodeMatches = $this->collectNodeMatches($flow, $metricsAnalyzer, $query, $type, $limit);
+        $matches = $nodeMatches['matches'];
+        $truncated = $nodeMatches['truncated'];
+
+        // Symbols are searched alongside nodes whenever the type filter doesn't
+        // exclude them. This avoids hiding imports/top-level symbols (eg. `TriangleAlertIcon`)
+        // behind unrelated class/method matches that share a substring.
+        $symbolMatches = [];
+        if ($type === 'symbol' || $type === null) {
+            $symbolLimit = ($type === 'symbol') ? $limit : min(10, $limit);
+            foreach ($flow->symbols()->findByName($query, $symbolLimit) as $sym) {
+                $symbolMatches[] = $sym->toArray();
+            }
+        }
+
+        // RF-1.2.1: a type filter with fewer than DID_YOU_MEAN_THRESHOLD matches may be
+        // hiding the real target under another type (e.g. the class behind a method query).
+        $didYouMean = [];
+        // With type=symbol the real result set is the symbol list, not the (always empty) node matches.
+        $resultCount = $type === 'symbol' ? count($symbolMatches) : count($matches);
+        if ($resultCount < self::DID_YOU_MEAN_THRESHOLD) {
+            $didYouMean = $this->buildDidYouMean(
+                $flow,
+                $metricsAnalyzer,
+                $query,
+                $type,
+                $limit,
+                array_column($matches, 'id')
+            );
+        }
+
+        return [
+            'kind'          => 'node_find',
+            'query'         => $query,
+            'type'          => $type,
+            'matches'       => $matches,
+            'truncated'     => $truncated,
+            'symbols'       => $symbolMatches,
+            'didYouMean'    => $didYouMean,
+        ];
+    }
+
+    /**
+     * @return array{matches: array<int, array<string, mixed>>, truncated: bool}
+     */
+    private function collectNodeMatches(
+        FlowContract $flow,
+        MetricsAnalyzer $metricsAnalyzer,
+        string $query,
+        ?string $type,
+        int $limit
+    ): array {
+        /** @var array<string, array{type: string, id: string, file: string, methods: string[], fan_in: int, signature: ?string}> $groups */
         $groups = [];
         $matchCount = 0;
         $truncated = false;
@@ -141,27 +196,62 @@ final class ProjectFindBuilder
             }
         }
 
-        $matches = array_values($groups);
+        return [
+            'matches' => array_values($groups),
+            'truncated' => $truncated,
+        ];
+    }
 
-        // Symbols are searched alongside nodes whenever the type filter doesn't
-        // exclude them. This avoids hiding imports/top-level symbols (eg. `TriangleAlertIcon`)
-        // behind unrelated class/method matches that share a substring.
-        $symbolMatches = [];
-        if ($type === 'symbol' || $type === null) {
-            $symbolLimit = ($type === 'symbol') ? $limit : min(10, $limit);
-            foreach ($flow->symbols()->findByName($query, $symbolLimit) as $sym) {
-                $symbolMatches[] = $sym->toArray();
+    /**
+     * @param string[] $returnedIds IDs already present in the matches; never suggested again.
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildDidYouMean(
+        FlowContract $flow,
+        MetricsAnalyzer $metricsAnalyzer,
+        string $query,
+        ?string $type,
+        int $limit,
+        array $returnedIds = []
+    ): array {
+        if ($type === null || !in_array($type, self::VALID_TYPES, true)) {
+            return [];
+        }
+
+        $suggestions = [];
+        $seen = array_fill_keys($returnedIds, true);
+        $suggestionLimit = min(5, $limit);
+
+        foreach (['class', 'method', 'namespace'] as $candidateType) {
+            if ($candidateType === $type) {
+                continue;
+            }
+
+            $nodeMatches = $this->collectNodeMatches(
+                $flow,
+                $metricsAnalyzer,
+                $query,
+                $candidateType,
+                $suggestionLimit
+            );
+
+            foreach ($nodeMatches['matches'] as $match) {
+                if (isset($seen[$match['id']])) {
+                    continue;
+                }
+
+                $seen[$match['id']] = true;
+                $match['matchedType'] = $candidateType;
+                $match['reason'] = "Query matches {$candidateType}, but current type filter is {$type}.";
+                $suggestions[] = $match;
+
+                if (count($suggestions) >= $suggestionLimit) {
+                    return $suggestions;
+                }
             }
         }
 
-        return [
-            'kind'          => 'node_find',
-            'query'         => $query,
-            'type'          => $type,
-            'matches'       => $matches,
-            'truncated'     => $truncated,
-            'symbols'       => $symbolMatches,
-        ];
+        return $suggestions;
     }
 
     private function nodeMatchesQuery(Node $node, string $query, ?string $type): bool

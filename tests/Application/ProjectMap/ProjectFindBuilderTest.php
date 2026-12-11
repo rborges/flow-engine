@@ -145,6 +145,50 @@ final class ProjectFindBuilderTest extends TestCase
         $this->assertContains('App\\Application\\OrderService', $ids);
     }
 
+    public function test_method_filter_suggests_class_match_when_filter_hides_it(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('FlowEngine\\Bootstrap\\Container', 'analyzeProject', __FILE__, 10),
+        ]);
+
+        $result = $this->builder->findInProject('/project', $flow, 'Container', 'method', 10);
+
+        $this->assertSame([], $result['matches']);
+        $this->assertNotEmpty($result['didYouMean']);
+        $this->assertSame('FlowEngine\\Bootstrap\\Container', $result['didYouMean'][0]['id']);
+        $this->assertSame('class', $result['didYouMean'][0]['matchedType']);
+    }
+
+    public function test_method_filter_with_few_matches_still_suggests_hidden_class(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('FlowEngine\\Bootstrap\\Container', 'analyzeProject', __FILE__, 10),
+            new Node('FlowEngine\\Http\\ReadOnlyApi', 'container', __FILE__, 20),
+            new Node('FlowEngine\\Diagram\\Mermaid', 'c4Container', __FILE__, 30),
+        ]);
+
+        $result = $this->builder->findInProject('/project', $flow, 'Container', 'method', 10);
+
+        $this->assertCount(2, $result['matches']);
+        $ids = array_column($result['didYouMean'], 'id');
+        $this->assertContains('FlowEngine\\Bootstrap\\Container', $ids);
+    }
+
+    public function test_method_filter_with_three_matches_has_no_suggestion(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('FlowEngine\\Bootstrap\\Container', 'analyzeProject', __FILE__, 10),
+            new Node('FlowEngine\\Http\\ReadOnlyApi', 'container', __FILE__, 20),
+            new Node('FlowEngine\\Diagram\\Mermaid', 'c4Container', __FILE__, 30),
+            new Node('FlowEngine\\Diagram\\Plant', 'containerBox', __FILE__, 40),
+        ]);
+
+        $result = $this->builder->findInProject('/project', $flow, 'Container', 'method', 10);
+
+        $this->assertCount(3, $result['matches']);
+        $this->assertSame([], $result['didYouMean']);
+    }
+
     public function test_filter_by_type_namespace(): void
     {
         $flow = $this->buildFlow($this->makeNodes());
@@ -245,6 +289,7 @@ final class ProjectFindBuilderTest extends TestCase
         $this->assertSame('usercontroller', $result['query']);
         $this->assertArrayHasKey('matches', $result);
         $this->assertArrayHasKey('truncated', $result);
+        $this->assertArrayHasKey('didYouMean', $result);
 
         $match = $result['matches'][0];
         $this->assertArrayHasKey('type', $match);
@@ -303,5 +348,34 @@ final class ProjectFindBuilderTest extends TestCase
         $this->assertSame([], $result['matches']);
         $this->assertCount(1, $result['symbols']);
         $this->assertSame('lastError', $result['symbols'][0]['name']);
+    }
+
+    public function test_type_symbol_with_three_symbol_matches_has_no_did_you_mean(): void
+    {
+        $symbols = new SymbolIndex([
+            SymbolDTO::make('AlertOne', 'import', '/app/C.tsx', 1, 'lib'),
+            SymbolDTO::make('AlertTwo', 'import', '/app/C.tsx', 2, 'lib'),
+            SymbolDTO::make('AlertThree', 'import', '/app/C.tsx', 3, 'lib'),
+        ]);
+        $flow = $this->buildFlow([
+            new Node('App\\AlertService', 'run', __FILE__, 1),
+        ], $symbols);
+
+        $result = $this->builder->findInProject('/project', $flow, 'alert', 'symbol', 10);
+
+        $this->assertCount(3, $result['symbols']);
+        $this->assertSame([], $result['didYouMean']);
+    }
+
+    public function test_did_you_mean_does_not_repeat_ids_already_in_matches(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('FlowEngine\\Bootstrap\\Container', 'container', __FILE__, 10),
+        ]);
+
+        $result = $this->builder->findInProject('/project', $flow, 'container', 'method', 10);
+
+        $this->assertSame(['FlowEngine\\Bootstrap\\Container'], array_column($result['matches'], 'id'));
+        $this->assertSame([], $result['didYouMean']);
     }
 }
