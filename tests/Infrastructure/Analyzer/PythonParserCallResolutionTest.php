@@ -188,6 +188,31 @@ PY);
         self::assertContains([$run, 'python:app.classes.base.Store::put'], $pairs);
     }
 
+    public function test_calls_inside_string_literals_create_no_edge_but_fstring_expressions_do(): void
+    {
+        $this->write('app/strings.py', <<<'PY'
+def save(value):
+    pass
+
+def log(text):
+    pass
+
+def only_text():
+    log("save(")
+    log('call save(1) later')
+
+def fstring(value):
+    log(f"saved {save(value)} ok")
+PY);
+
+        $pairs = $this->pairs($this->parse('app/strings.py'));
+        $save = 'python:app.strings::save';
+
+        self::assertContains(['python:app.strings::only_text', 'python:app.strings::log'], $pairs);
+        self::assertNotContains(['python:app.strings::only_text', $save], $pairs);
+        self::assertContains(['python:app.strings::fstring', $save], $pairs);
+    }
+
     public function test_unresolved_and_commented_calls_create_no_project_edge(): void
     {
         $result = $this->parse('app/classes/control.py');

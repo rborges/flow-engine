@@ -416,7 +416,7 @@ final class PythonParser implements FileParser
                 continue;
             }
 
-            $code = $this->stripComment($trim);
+            $code = $this->blankStringLiterals($this->stripComment($trim));
             // Inside an open bracket, `name=value` is a keyword argument, not an assignment.
             $isStatementStart = $bracketDepth === 0;
             $bracketDepth = max(0, $bracketDepth + $this->bracketDelta($code));
@@ -901,6 +901,69 @@ final class PythonParser implements FileParser
         }
 
         return $delta;
+    }
+
+    /**
+     * Empties the content of string literals so text such as "save(" is never read as a call.
+     * Expressions inside the braces of an f-string are kept, since they are real code.
+     */
+    private function blankStringLiterals(string $code): string
+    {
+        $result = '';
+        $quote = null;
+        $isFString = false;
+        $braceDepth = 0;
+        $length = strlen($code);
+
+        for ($p = 0; $p < $length; $p++) {
+            $char = $code[$p];
+
+            if ($quote === null) {
+                $result .= $char;
+                if ($char === '"' || $char === "'") {
+                    $quote = $char;
+                    // String prefix letters right before the quote (f, rf, fr, b, u, ...).
+                    preg_match('/(?<![A-Za-z0-9_])([A-Za-z]{1,2})$/', substr($code, 0, $p), $prefix);
+                    $isFString = isset($prefix[1]) && stripos($prefix[1], 'f') !== false;
+                    $braceDepth = 0;
+                }
+                continue;
+            }
+
+            if ($braceDepth > 0) {
+                if ($char === '{') {
+                    $braceDepth++;
+                } elseif ($char === '}') {
+                    $braceDepth--;
+                }
+                if ($char !== $quote || $braceDepth > 0) {
+                    $result .= $char;
+                    continue;
+                }
+            }
+
+            if ($char === '\\') {
+                $p++;
+                continue;
+            }
+
+            if ($char === $quote) {
+                $quote = null;
+                $result .= $char;
+                continue;
+            }
+
+            if ($isFString && $char === '{') {
+                if (($code[$p + 1] ?? '') === '{') {
+                    $p++;
+                    continue;
+                }
+                $braceDepth = 1;
+                $result .= $char;
+            }
+        }
+
+        return $result;
     }
 
     private function stripComment(string $code): string
