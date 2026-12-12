@@ -3,6 +3,7 @@
 namespace FlowEngine\Infrastructure\Analyzer;
 
 use FlowEngine\Domain\Contracts\ProjectContext;
+use FlowEngine\Domain\Project\ComposerAutoloadRoots;
 
 final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsProvider
 {
@@ -106,6 +107,10 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
 
         if ($includes === []) {
             $includes = ['.'];
+        }
+
+        if (in_array('php', $extensions, true)) {
+            array_push($this->warnings, ...$this->composerRootsOutsideScan($root, $includes, $ignored));
         }
 
         $files = [];
@@ -248,6 +253,51 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
     public static function effectiveIgnoredPaths(array $configuredPaths): array
     {
         return array_values(array_unique(array_merge(self::DEFAULT_IGNORED_DIRS, $configuredPaths)));
+    }
+
+    /**
+     * A `psr-4` root of composer.json that the scan does not reach leaves its classes out of the
+     * graph with no sign of it; the warning names the root and what to change.
+     *
+     * @param string[] $includes
+     * @param string[] $ignored
+     * @return string[]
+     */
+    private function composerRootsOutsideScan(string $root, array $includes, array $ignored): array
+    {
+        $normalized = array_map(
+            static fn(string $include): string => trim((string) preg_replace('#^(\./)+#', '', str_replace('\\', '/', trim($include))), '/') ?: '.',
+            $includes
+        );
+
+        $warnings = [];
+        foreach ((new ComposerAutoloadRoots())->psr4Roots($root) as $directory => $namespace) {
+            $covered = false;
+            foreach ($normalized as $include) {
+                if ($include === '.' || $directory === $include || str_starts_with($directory, $include . '/')) {
+                    $covered = true;
+                    break;
+                }
+            }
+
+            if (!$covered) {
+                $warnings[] = sprintf(
+                    "composer.json maps namespace %s to '%s', which is outside scan.include (%s): its classes are missing from the graph. Add '%s' to scan.include in flow-engine.json.",
+                    $namespace,
+                    $directory,
+                    implode(', ', $normalized),
+                    $directory
+                );
+            } elseif ($directory !== '.' && self::isPathIgnored($directory, $ignored)) {
+                $warnings[] = sprintf(
+                    "composer.json maps namespace %s to '%s', which is excluded from the scan (scan.exclude or a default ignored directory): its classes are missing from the graph.",
+                    $namespace,
+                    $directory
+                );
+            }
+        }
+
+        return $warnings;
     }
 
     public function scanWarnings(): array

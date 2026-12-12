@@ -2,6 +2,7 @@
 
 namespace FlowEngine\Infrastructure\Analyzer\Visitors;
 
+use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\UnresolvedCall;
 use PhpParser\Node;
 use PhpParser\PrettyPrinter\Standard as PrettyPrinter;
@@ -23,9 +24,13 @@ use PhpParser\PrettyPrinter\Standard as PrettyPrinter;
  * Quando o receptor não pode ser tipado ($var->method() sem tipo conhecido,
  * $this->prop sem tipo declarado) ou o nome é dinâmico ($obj->$method()), não
  * há aresta: a chamada é registrada como UnresolvedCall.
+ *
+ * Receptor tipado por: new, $this, parâmetro tipado (qualquer método/função),
+ * propriedade tipada, atribuição de um desses e convenção CodeIgniter.
+ * Tipo union/intersection ou convenção geram uma aresta `inferred` por classe.
  * 
  * Limitações:
- * - Não resolve tipo de variáveis arbitrárias ($var->method())
+ * - Não resolve tipo de variáveis sem tipo declarado ($var = $factory->make())
  * - Requer análise estática simples (new, $this, encadeamento)
  * 
  * @internal
@@ -64,24 +69,57 @@ final class MethodCallVisitor implements NodeVisitor
 
         $calledMethod = $node->name->toString();
 
-        // Tentar inferir a classe sendo chamada
-        $calledClass = $this->inferClass($node->var, $context, $calledMethod);
+        // $this->load->library('x') é carga de convenção do CodeIgniter, tratada por
+        // CodeIgniterLoaderVisitor: não é chamada de método de projeto a resolver.
+        if (CodeIgniterLoaderVisitor::isLoaderCall($node)) {
+            return;
+        }
 
-        if (!$calledClass) {
+        // Tentar inferir a(s) classe(s) sendo chamada(s)
+        $binding = $this->inferBinding($node->var, $context, $calledMethod);
+
+        if ($binding === null) {
             $this->recordUnresolved($node, $calledMethod, $context);
             return;
         }
 
-        // Criar edge
+        // Criar edge(s): uma por classe candidata
         $fromId = $context->currentNodeId();
-        $toId = $calledClass . '::' . $calledMethod;
+        $confidence = $binding->inferred ? Edge::INFERRED : Edge::RESOLVED;
 
-        $context->addEdge(new \FlowEngine\Domain\Flow\Edge(
-            $fromId,
-            $toId,
-            $calledMethod,
-            'method_call'
-        ));
+        foreach ($binding->classes as $calledClass) {
+            $context->addEdge(new Edge(
+                $fromId,
+                $calledClass . '::' . $calledMethod,
+                $calledMethod,
+                'method_call',
+                $confidence
+            ));
+        }
+    }
+
+    /**
+     * Tipo(s) do receptor: variável local/parâmetro e $this->prop podem ter mais de uma
+     * classe candidata; o resto vem de inferClass() (uma classe, resolved).
+     */
+    private function inferBinding(Node\Expr $expr, VisitorContext $context, string $targetMethod): ?TypeBinding
+    {
+        if ($expr instanceof Node\Expr\Variable && is_string($expr->name) && $expr->name !== 'this') {
+            return $context->getLocalVariableBinding($expr->name);
+        }
+
+        if (
+            $expr instanceof Node\Expr\PropertyFetch &&
+            $expr->var instanceof Node\Expr\Variable &&
+            $expr->var->name === 'this' &&
+            $expr->name instanceof Node\Identifier
+        ) {
+            return $context->getPropertyBinding($expr->name->toString());
+        }
+
+        $class = $this->inferClass($expr, $context, $targetMethod);
+
+        return $class !== null ? TypeBinding::resolved($class) : null;
     }
 
     private function recordUnresolved(Node\Expr\MethodCall $node, ?string $method, VisitorContext $context): void
@@ -127,9 +165,7 @@ final class MethodCallVisitor implements NodeVisitor
      * - Encadeamento: $obj->foo()->bar() (só com retorno fluente conhecido)
      * - Property: $this->property->method()
      * 
-     * Limitações:
-     * - Não resolve type hints
-     * - Não resolve variáveis ($var->method())
+     * - Variável com tipo conhecido (parâmetro tipado, $var = new Foo()), quando uma só classe
      * 
      * @internal
      */
@@ -178,14 +214,15 @@ final class MethodCallVisitor implements NodeVisitor
                 $expr->var->name === 'this' &&
                 $expr->name instanceof Node\Identifier
             ) {
-                // Tipo declarado da propriedade (via parâmetros do __construct).
-                // Sem tipo: não adivinhar. A chamada vira UnresolvedCall; assumir
+                // Tipo declarado da propriedade (propriedade tipada, promovida ou atribuída
+                // de um parâmetro/propriedade tipado). Sem tipo: não adivinhar. A chamada vira UnresolvedCall; assumir
                 // "mesma classe" inventaria arestas para métodos homônimos.
                 return $context->getPropertyType($expr->name->toString());
             }
 
-            // Tentar resolver recursivamente
-            return $this->inferClass($expr->var, $context, $targetMethod);
+            // `$x->prop->method()` / `$this->a->b->method()`: o tipo de `prop` não é o
+            // de `$x`. Sem tipo de propriedade conhecido para esse receptor, não adivinhar.
+            return null;
         }
 
         // Caso 5: Static property (Class::$instance->method())
@@ -196,19 +233,10 @@ final class MethodCallVisitor implements NodeVisitor
             }
         }
 
-        // Caso 6: Variable with a known type.
-        //
-        // Two sources of type information are checked in priority order:
-        //   a) Local variable: $var = new Foo() tracked by LocalAssignVisitor.
-        //   b) Constructor parameter: __construct(Foo $bar) tracked by MethodVisitor.
-        //      This covers both promoted properties and non-promoted params used
-        //      directly in the constructor body (e.g. $validator->validate()).
+        // Caso 6: Variable with a known type: typed parameter of the current method/function
+        // (ParameterTypeBinder) or `$var = new Foo()` (LocalAssignVisitor).
         if ($expr instanceof Node\Expr\Variable && is_string($expr->name) && $expr->name !== 'this') {
-            $type = $context->getLocalVariableType($expr->name)
-                 ?? $context->getPropertyType($expr->name);
-            if ($type !== null) {
-                return $type;
-            }
+            return $context->getLocalVariableType($expr->name);
         }
 
         // Casos não suportados

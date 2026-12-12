@@ -2,7 +2,7 @@
 
 namespace Tests\Domain\Flow;
 
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 use FlowEngine\Domain\Flow\SymbolIndex;
 use PHPUnit\Framework\TestCase;
 

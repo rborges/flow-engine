@@ -93,8 +93,22 @@ final class FlowBuilder
         }
 
         $resolved = [];
+        $idsByLowercase = null;
 
         foreach ($edges as $edge) {
+            // Aresta `inferred` de method_call/via_callable vem de tipo incerto (union/intersection) ou de
+            // convenção de framework (CodeIgniter), e o visitor não sabe se a classe candidata
+            // é do projeto. Só fica quando o alvo virou nó; a convenção não diferencia
+            // maiúsculas (load->library('mailer') casa com a classe Mailer).
+            if (in_array($edge->type(), ['method_call', 'via_callable'], true) && $edge->isInferred() && !isset($ids[$edge->to()])) {
+                $idsByLowercase ??= $this->idsByLowercase($nodes);
+                $match = $idsByLowercase[strtolower($edge->to())] ?? null;
+                if ($match !== null) {
+                    $resolved[] = $edge->withEndpoints($edge->from(), $match);
+                }
+                continue;
+            }
+
             // include para fora do escopo do scan (vendor, arquivo não analisado):
             // o alvo não virou nó, então a aresta não tem o que ligar.
             if ($edge->type() === 'include') {
@@ -122,6 +136,25 @@ final class FlowBuilder
         }
 
         return $resolved;
+    }
+
+    /**
+     * @param Node[] $nodes
+     * @return array<string, string> lowercase id => id (ids que só diferem em caixa ficam de fora)
+     */
+    private function idsByLowercase(array $nodes): array
+    {
+        $map = [];
+        $ambiguous = [];
+        foreach ($nodes as $node) {
+            $key = strtolower($node->id());
+            if (isset($map[$key]) && $map[$key] !== $node->id()) {
+                $ambiguous[$key] = true;
+            }
+            $map[$key] = $node->id();
+        }
+
+        return array_diff_key($map, $ambiguous);
     }
 
     /**

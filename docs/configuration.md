@@ -14,7 +14,7 @@ Create one on Linux/macOS:
 php bin/engine.php init /home/me/my-app
 ```
 
-`init` writes a minimal, valid file for the detected project type (Composer, Flutter, Python or TypeScript/JavaScript). In a repository with more than one language marker, `context.type` follows the main language (`composer` > `typescript` > `python`) and `scan.extensions` lists every extension found in the scanned roots.
+`init` writes a minimal, valid file for the detected project type (Composer, Flutter, Python or TypeScript/JavaScript). For Composer projects `scan.include` is built from the `autoload.psr-4` and `autoload.classmap` roots of `composer.json` plus the `app` and `application` folders that contain PHP, and `routes` and `config` when there already is such a root (without any root, `src` if it exists, else `.`); an analysis warns when a `psr-4` root is outside `scan.include`. In a repository with more than one language marker, `context.type` follows the main language (`composer` > `typescript` > `python`) and `scan.extensions` lists every extension found in the scanned roots.
 
 ## Minimal File
 

@@ -470,13 +470,13 @@ namespace App;
 class Mailer { public function send(): void {} }
 class Job {
     private $mailer;
-    public function handle(Mailer $m): void { $m->send(); }
+    public function handle($m): void { $m->send(); }
     public function notify(): void { $this->mailer->send(); }
     public function dynamic($o, $n): void { $o->$n(); }
     public function send(): void {}
 }
 class Svc {
-    private Mailer $mailer;
+    private $mailer;
     public function run(): void { $this->mailer->send(); }
 }
 ';
@@ -501,8 +501,7 @@ class Svc {
             $byOrigin[$call->fromNodeId][] = $call;
         }
 
-        // Propriedade tipada so por declaracao (sem __construct) ainda nao e tipada
-        // pelo analisador: vira chamada nao resolvida em vez de aresta inventada.
+        // Propriedade sem tipo: vira chamada nao resolvida em vez de aresta inventada.
         $this->assertSame('$this->mailer', $byOrigin['App\Svc::run'][0]->receiver);
 
         $handle = $byOrigin['App\Job::handle'][0];

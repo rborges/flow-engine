@@ -1,0 +1,12 @@
+{
+  "Mailer::send": [
+    "Welcome::index",
+    "Welcome::viaCallable"
+  ],
+  "User_model::find": [
+    "Welcome::show"
+  ],
+  "Report_builder::run": [
+    "Welcome::build"
+  ]
+}

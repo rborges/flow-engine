@@ -1,14 +1,14 @@
 {
     "php-codeigniter": {
-        "recall": 0,
+        "recall": 1.0,
         "forbidden": 0
     },
     "php-laravel": {
-        "recall": 0,
+        "recall": 1.0,
         "forbidden": 0
     },
     "php-plain": {
-        "recall": 0.67,
+        "recall": 1.0,
         "forbidden": 0
     },
     "python-plain": {

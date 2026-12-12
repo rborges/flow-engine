@@ -81,17 +81,15 @@ final class CallableCallbackVisitor implements NodeVisitor
                 continue;
             }
 
-            $callback = $this->resolveCallback($callbackArg->value, $context);
-            if ($callback === null) {
-                continue;
+            foreach ($this->resolveCallback($callbackArg->value, $context) as $callback) {
+                $context->addEdge(new Edge(
+                    $fromId,
+                    $callback['nodeId'],
+                    $callback['method'],
+                    'via_callable',
+                    $callback['inferred'] ? Edge::INFERRED : Edge::RESOLVED
+                ));
             }
-
-            $context->addEdge(new Edge(
-                $fromId,
-                $callback['nodeId'],
-                $callback['method'],
-                'via_callable'
-            ));
         }
     }
 
@@ -101,43 +99,51 @@ final class CallableCallbackVisitor implements NodeVisitor
     }
 
     /**
-     * @return array{nodeId: string, method: string}|null
+     * One entry per candidate class: a proven receiver gives a single `resolved` entry; a
+     * receiver typed by union or by convention gives one `inferred` entry per class.
+     *
+     * @return list<array{nodeId: string, method: string, inferred: bool}>
      */
-    private function resolveCallback(Node\Expr $expr, VisitorContext $context): ?array
+    private function resolveCallback(Node\Expr $expr, VisitorContext $context): array
     {
         if ($expr instanceof Node\Expr\Array_ && count($expr->items) === 2) {
             $classExpr = $expr->items[0]?->value ?? null;
             $methodExpr = $expr->items[1]?->value ?? null;
 
             if (!$methodExpr instanceof Node\Scalar\String_) {
-                return null;
+                return [];
             }
 
-            $class = $this->resolveCallbackClass($classExpr, $context);
+            $binding = $this->resolveCallbackBinding($classExpr, $context);
             $method = $methodExpr->value;
 
             // PHP allows 'parent::method' as the method name of an array callable.
             // Resolve it to the parent class; any other '::' form cannot be mapped to
             // a single node, so no edge is generated (never an ID with two '::').
             if (str_starts_with(strtolower($method), 'parent::')) {
-                $class = $context->currentParent();
+                $parent = $context->currentParent();
+                $binding = $parent !== null ? TypeBinding::resolved($parent) : null;
                 $method = substr($method, strlen('parent::'));
             }
 
-            if ($class === null || $method === '' || str_contains($method, '::')) {
-                return null;
+            if ($binding === null || $method === '' || str_contains($method, '::')) {
+                return [];
             }
 
-            return [
-                'nodeId' => $class . '::' . $method,
-                'method' => $method,
-            ];
+            return array_map(
+                static fn(string $class): array => [
+                    'nodeId' => $class . '::' . $method,
+                    'method' => $method,
+                    'inferred' => $binding->inferred,
+                ],
+                $binding->classes
+            );
         }
 
         if ($expr instanceof Node\Scalar\String_ && str_contains($expr->value, '::')) {
             [$className, $methodName] = explode('::', $expr->value, 2);
             if ($className === '' || $methodName === '') {
-                return null;
+                return [];
             }
 
             // 'self'/'static'/'parent' are not namespace-relative class names; resolve
@@ -151,48 +157,64 @@ final class CallableCallbackVisitor implements NodeVisitor
                 default => ltrim($className, '\\'),
             };
             if ($class === null || $class === '' || str_contains($methodName, '::')) {
-                return null;
+                return [];
             }
 
-            return [
+            return [[
                 'nodeId' => $class . '::' . $methodName,
                 'method' => $methodName,
-            ];
+                'inferred' => false,
+            ]];
         }
 
-        return null;
+        return [];
     }
 
-    private function resolveCallbackClass(?Node\Expr $expr, VisitorContext $context): ?string
+    /**
+     * Type of the object (or the class) a callable array points at.
+     */
+    private function resolveCallbackBinding(?Node\Expr $expr, VisitorContext $context): ?TypeBinding
     {
         if ($expr instanceof Node\Expr\Variable && $expr->name === 'this') {
-            return $context->currentClass();
+            $class = $context->currentClass();
+
+            return $class !== null ? TypeBinding::resolved($class) : null;
         }
 
         if ($expr instanceof Node\Expr\Variable && is_string($expr->name)) {
-            return $context->getLocalVariableType($expr->name)
-                ?? $context->getPropertyType($expr->name);
+            return $context->getLocalVariableBinding($expr->name);
         }
 
         if ($expr instanceof Node\Expr\New_ && $expr->class instanceof Node\Name) {
-            return $context->resolveClass($expr->class->toString());
+            return TypeBinding::resolved($context->resolveClass($expr->class->toString()));
         }
 
         if ($expr instanceof Node\Expr\PropertyFetch) {
+            // Only `$this->prop` has a type this visitor knows. Unknown property type: leave the
+            // callback unresolved instead of assuming the containing class, which would
+            // fabricate a via_callable edge to CurrentClass::method. `$x->prop` and
+            // `$this->a->b` are not typed by the type of their owner either.
             if (
                 $expr->var instanceof Node\Expr\Variable
                 && $expr->var->name === 'this'
                 && $expr->name instanceof Node\Identifier
             ) {
-                // Unknown property type: leave the callback unresolved instead of
-                // assuming the containing class, which would fabricate a via_callable
-                // edge to CurrentClass::method and could hide real orphan candidates.
-                return $context->getPropertyType($expr->name->toString());
+                return $context->getPropertyBinding($expr->name->toString());
             }
 
-            return $this->resolveCallbackClass($expr->var, $context);
+            return null;
         }
 
+        $class = $this->resolveCallbackClass($expr, $context);
+
+        return $class !== null ? TypeBinding::resolved($class) : null;
+    }
+
+    /**
+     * Class named by a literal: a fully-qualified string or `X::class`.
+     */
+    private function resolveCallbackClass(?Node\Expr $expr, VisitorContext $context): ?string
+    {
         if ($expr instanceof Node\Scalar\String_) {
             // String literal class names are always fully qualified.
             return ltrim($expr->value, '\\');

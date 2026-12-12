@@ -1,9 +1,7 @@
 {
   "App\\Services\\Builder::build": [
     "App\\Jobs\\ProcessReport::handle",
-    "App\\Http\\Controllers\\ReportController::show"
-  ],
-  "App\\Listeners\\SendReceipt::handle": [
-    "App\\Services\\OrderService::pay"
+    "App\\Http\\Controllers\\ReportController::show",
+    "App\\Jobs\\SendInvoice::handle"
   ]
 }

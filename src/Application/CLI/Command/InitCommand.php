@@ -4,6 +4,7 @@ namespace FlowEngine\Application\CLI\Command;
 
 use FlowEngine\Bootstrap\ProjectProfileDetector;
 use FlowEngine\Domain\Contracts\BundledLibraryScanner;
+use FlowEngine\Domain\Project\ComposerAutoloadRoots;
 
 final class InitCommand implements Command
 {
@@ -16,10 +17,20 @@ final class InitCommand implements Command
     // Saída de build, assets públicos e dados: arquivos .js/.py ali não são código do projeto.
     private const NON_SOURCE_DIRS = ['public', 'storage', 'bootstrap', 'database', 'docs'];
 
+    // Pastas de framework que carregam código mesmo sem constar no autoload do composer.json
+    // (`app/` do Laravel, `application/` do CodeIgniter).
+    private const PHP_APPLICATION_DIRS = ['app', 'application'];
+
+    // Pastas que só complementam uma aplicação: rotas e config sozinhas não são o projeto.
+    // Só entram quando já há uma raiz (autoload do Composer ou `app`/`application`); num projeto
+    // legado com `config/` e código em `lib/`, `includes/` e `index.php` elas escondem o resto.
+    private const PHP_SUPPORT_DIRS = ['routes', 'config'];
+
     public function __construct(
         private \FlowEngine\Console\ConsoleIO $io,
         private BundledLibraryScanner $libraryScanner,
-        private ProjectProfileDetector $profileDetector = new ProjectProfileDetector()
+        private ProjectProfileDetector $profileDetector = new ProjectProfileDetector(),
+        private ComposerAutoloadRoots $autoloadRoots = new ComposerAutoloadRoots()
     ) {
     }
 
@@ -85,12 +96,7 @@ final class InitCommand implements Command
      */
     private function buildPhpConfig(string $projectPath, array $detected): array
     {
-        $include = ['src'];
-        if (is_dir($projectPath . DIRECTORY_SEPARATOR . 'app')) {
-            $include = ['app'];
-        } elseif (!is_dir($projectPath . DIRECTORY_SEPARATOR . 'src')) {
-            $include = ['.'];
-        }
+        $include = $this->phpIncludeRoots($projectPath);
 
         $exclude = array_values(array_unique(array_merge(
             ['vendor', 'tests'],
@@ -110,6 +116,73 @@ final class InitCommand implements Command
                 'extensions' => ['php'],
             ],
         ];
+    }
+
+    /**
+     * Raízes do `composer.json` (`autoload.psr-4` e `classmap`) mais as pastas de aplicação
+     * (`app`, `application`) e, havendo alguma raiz, as de apoio (`routes`, `config`) que têm PHP.
+     * Sem raiz nenhuma, `src` se existir, senão a raiz do projeto.
+     *
+     * @return string[]
+     */
+    private function phpIncludeRoots(string $projectPath): array
+    {
+        $roots = $this->autoloadRoots->roots($projectPath);
+
+        foreach (self::PHP_APPLICATION_DIRS as $dir) {
+            if ($this->hasPhp($projectPath, $dir)) {
+                $roots[] = $dir;
+            }
+        }
+
+        if ($roots !== []) {
+            foreach (self::PHP_SUPPORT_DIRS as $dir) {
+                if ($this->hasPhp($projectPath, $dir)) {
+                    $roots[] = $dir;
+                }
+            }
+        }
+
+        $roots = $this->withoutNestedRoots($roots);
+
+        if ($roots === []) {
+            return is_dir($projectPath . DIRECTORY_SEPARATOR . 'src') ? ['src'] : ['.'];
+        }
+
+        return $roots;
+    }
+
+    private function hasPhp(string $projectPath, string $dir): bool
+    {
+        return is_dir($projectPath . DIRECTORY_SEPARATOR . $dir)
+            && in_array('php', $this->profileDetector->detectExtensions($projectPath, [$dir], ['vendor', 'node_modules']), true);
+    }
+
+    /**
+     * Sem repetição e sem pasta que já está dentro de outra da lista (`.` engloba tudo).
+     *
+     * @param string[] $roots
+     * @return string[]
+     */
+    private function withoutNestedRoots(array $roots): array
+    {
+        $roots = array_values(array_unique($roots));
+        if (in_array('.', $roots, true)) {
+            return ['.'];
+        }
+
+        return array_values(array_filter(
+            $roots,
+            static function (string $root) use ($roots): bool {
+                foreach ($roots as $other) {
+                    if ($other !== $root && str_starts_with($root, $other . '/')) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+        ));
     }
 
     /**

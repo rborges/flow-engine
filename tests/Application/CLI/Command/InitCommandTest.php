@@ -75,6 +75,40 @@ final class InitCommandTest extends TestCase
         ], $this->init());
     }
 
+    public function test_legacy_php_project_with_config_folder_and_code_elsewhere_scans_the_root(): void
+    {
+        $this->write('composer.json', '{"require":{"php":">=8"}}');
+        $this->write('index.php', "<?php\nrequire 'lib/A.php';\n");
+        $this->write('lib/A.php', "<?php\nclass A { public function run() {} }\n");
+        $this->write('includes/f.php', "<?php\nfunction helper() {}\n");
+        $this->write('config/app.php', "<?php\nreturn ['name' => 'x'];\n");
+
+        $config = $this->init();
+
+        self::assertSame(['.'], $config['scan']['include']);
+        self::assertGreaterThan(0, $this->nodeCount());
+    }
+
+    public function test_routes_and_config_complement_a_composer_or_application_root(): void
+    {
+        $this->write('composer.json', '{"autoload":{"psr-4":{"App\\\\":"src/"}}}');
+        $this->write('src/Service.php', "<?php\nnamespace App;\nclass Service {}\n");
+        $this->write('routes/web.php', "<?php\n");
+        $this->write('config/app.php', "<?php\nreturn [];\n");
+
+        self::assertSame(['src', 'routes', 'config'], $this->init()['scan']['include']);
+    }
+
+    public function test_routes_and_config_complement_the_app_folder(): void
+    {
+        $this->write('composer.json', '{}');
+        $this->write('app/Service.php', "<?php\nclass Service {}\n");
+        $this->write('routes/web.php', "<?php\n");
+        $this->write('config/app.php', "<?php\nreturn [];\n");
+
+        self::assertSame(['app', 'routes', 'config'], $this->init()['scan']['include']);
+    }
+
     public function test_python_project_gets_python_config_that_analyzes(): void
     {
         $this->write('requirements.txt', "requests\n");
@@ -219,6 +253,100 @@ final class InitCommandTest extends TestCase
         self::assertSame('composer', $config['context']['type']);
         self::assertSame(['app', 'src'], $config['scan']['include']);
         self::assertSame(['php', 'ts'], $config['scan']['extensions']);
+    }
+
+    public function test_scan_include_follows_psr4_roots_of_composer_json(): void
+    {
+        $this->write('composer.json', json_encode(['autoload' => ['psr-4' => [
+            'App\\' => 'src/',
+            'Legacy\\' => ['application/legacy/', './application/'],
+            'Gone\\' => 'missing/',
+            'Vendored\\' => 'vendor/acme/lib/',
+        ]]]));
+        $this->write('src/Service.php', "<?php\nclass Service {}\n");
+        $this->write('application/legacy/Old.php', "<?php\nclass Old {}\n");
+        $this->write('application/Boot.php', "<?php\nclass Boot {}\n");
+
+        $config = $this->init();
+
+        // psr-4 in declaration order; application/legacy sits inside application and is dropped;
+        // missing and vendor roots never appear.
+        self::assertSame(['src', 'application'], $config['scan']['include']);
+        self::assertSame(['php'], $config['scan']['extensions']);
+    }
+
+    public function test_scan_include_adds_classmap_directories_and_framework_folders_with_php(): void
+    {
+        $this->write('composer.json', json_encode(['autoload' => [
+            'psr-4' => ['App\\' => 'app/'],
+            'classmap' => ['database/seeders', 'database/factories', 'lib/not-there'],
+        ]]));
+        $this->write('app/Model.php', "<?php\nclass Model {}\n");
+        $this->write('database/seeders/S.php', "<?php\nclass S {}\n");
+        $this->write('database/factories/F.php', "<?php\nclass F {}\n");
+        $this->write('routes/web.php', "<?php\nRoute::get('/', fn() => 1);\n");
+        $this->write('config/app.php', "<?php\nreturn [];\n");
+        $this->write('application/readme.txt', 'no php here');
+
+        $config = $this->init();
+
+        self::assertSame(['app', 'database/seeders', 'database/factories', 'routes', 'config'], $config['scan']['include']);
+    }
+
+    public function test_scan_include_without_composer_roots_keeps_framework_folder_or_src_fallback(): void
+    {
+        $this->write('composer.json', '{}');
+        $this->write('application/controllers/Home.php', "<?php\nclass Home {}\n");
+
+        self::assertSame(['application'], $this->init()['scan']['include']);
+    }
+
+    public function test_scan_include_of_a_psr4_root_at_the_project_root_collapses_to_dot(): void
+    {
+        $this->write('composer.json', json_encode(['autoload' => ['psr-4' => ['App\\' => '']]]));
+        $this->write('Service.php', "<?php\nclass Service {}\n");
+        $this->write('app/Other.php', "<?php\nclass Other {}\n");
+
+        self::assertSame(['.'], $this->init()['scan']['include']);
+    }
+
+    public function test_generated_config_leaves_no_psr4_root_outside_the_scan(): void
+    {
+        $this->write('composer.json', json_encode(['autoload' => ['psr-4' => ['App\\' => 'src/', 'Legacy\\' => 'application/']]]));
+        $this->write('src/Service.php', "<?php\nnamespace App;\nclass Service {}\n");
+        $this->write('application/Old.php', "<?php\nnamespace Legacy;\nclass Old { public function run(): void {} }\n");
+        $this->init();
+
+        $container = new Container($this->tempDir, useCache: false);
+        $container->analyzeProject()->execute();
+
+        self::assertNotNull($container->getFlow()->node('Legacy\\Old::run'), 'the psr-4 root outside src must be scanned');
+        self::assertSame([], array_values(array_filter(
+            $container->analysisWarnings(),
+            static fn(string $warning): bool => str_contains($warning, 'composer.json maps namespace')
+        )));
+    }
+
+    public function test_flow_map_style_warning_when_include_leaves_a_psr4_root_out(): void
+    {
+        $this->write('composer.json', json_encode(['autoload' => ['psr-4' => ['App\\' => 'src/', 'Legacy\\' => 'application/']]]));
+        $this->write('flow-engine.json', json_encode([
+            'version' => '1.0',
+            'context' => ['type' => 'composer', 'autoload' => null],
+            'scan' => ['include' => ['src'], 'exclude' => ['vendor'], 'extensions' => ['php']],
+        ]));
+        $this->write('src/Service.php', "<?php\nnamespace App;\nclass Service { public function run(): void {} }\n");
+        $this->write('application/Old.php', "<?php\nnamespace Legacy;\nclass Old {}\n");
+
+        $container = new Container($this->tempDir, useCache: false);
+        $container->analyzeProject()->execute();
+
+        $warnings = array_values(array_filter(
+            $container->analysisWarnings(),
+            static fn(string $warning): bool => str_contains($warning, 'composer.json maps namespace')
+        ));
+        self::assertCount(1, $warnings);
+        self::assertStringContainsString("'application'", $warnings[0]);
     }
 
     /**
