@@ -2,11 +2,11 @@
 
 ## Unreleased - Reliability hardening
 
+- CI fixed: `ProjectRelativePath` moved from `Infrastructure\Analyzer` to `Domain\Flow`. `ConfigUrlDetector` (Application) imported it from Infrastructure, and the architecture gate failed CI on `main` since the configuration-file URL detection. Engine version `4.44.4`.
 - Callable edges: `[$this, 'm']`, `[$obj, 'm']` with an inferable class, `'Class::m'` and `Closure::fromCallable(...)` with those shapes produce a `via_callable` edge to the method, so methods used only as callbacks are no longer reported as orphans. `flow_lookup` follows these edges. Cached flows are rebuilt (cache schema `v4.49.0`).
 - `flow_find`: a type-filtered search with fewer than three matches carries `didYouMean` with up to five classes or namespaces matching the same term, so `query=Container type=method` points to the `Container` class the filter hid.
 - Python: calls written inside string literals no longer create edges (f-string expressions are still scanned).
 - Parser regression fixtures for PHP, TypeScript, JavaScript and Python (`tests/fixtures/parser-regression/`), compared against stored snapshots; see [docs/maintainers/parser-regression-snapshots.md](docs/maintainers/parser-regression-snapshots.md).
-- `ProjectRelativePath` moved from `Infrastructure\Analyzer` to `Domain\Flow`: `ConfigUrlDetector` (Application) depended on Infrastructure, and the architecture gate failed CI since the configuration-file URL detection landed.
 - Engine version `4.45.0`.
 - Python call resolution: imports are resolved to the node of the imported project file (absolute from any directory between the importing file and the root, relative, parenthesized multi-line, re-exported), and calls through `self`/`cls`/`super()`, constructed instances (`Repo().save()`), classes, typed locals, parameters and attributes, inherited methods and bound methods passed as callbacks now produce edges. Functions whose signature nests parentheses or spans lines are nodes again. Calls on a receiver of unknown type no longer link to a module-level function of the same name, and calls inside comments are ignored. Python `fanIn`, `fanOut`, orphans, impact and hotspots change accordingly. Cached Python entries are invalidated when any Python source changes, since edges now depend on other files.
 - `change-risk` / `flow_risk`: new `couplingLevel` (same value as `metrics.riskLevel`) and `levelNote` when it differs from `level`, so the two scales are no longer shown as one unexplained disagreement.
