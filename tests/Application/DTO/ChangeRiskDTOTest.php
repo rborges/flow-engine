@@ -47,6 +47,26 @@ final class ChangeRiskDTOTest extends TestCase
         $this->assertArrayHasKey('metrics', $array);
     }
 
+    public function test_divergent_levels_are_named_and_explained(): void
+    {
+        $array = $this->createDTO()->toArray();
+
+        $this->assertSame('MEDIUM', $array['level']);
+        $this->assertSame('LOW', $array['couplingLevel']);
+        $this->assertSame('LOW', $array['metrics']['riskLevel']);
+        $this->assertStringContainsString('MEDIUM', $array['levelNote']);
+        $this->assertStringContainsString('LOW', $array['levelNote']);
+    }
+
+    public function test_matching_levels_carry_no_note(): void
+    {
+        $dto = new ChangeRiskDTO('App\\Service::handle', 10, 'LOW', [], ['riskLevel' => 'LOW']);
+        $array = $dto->toArray();
+
+        $this->assertSame('LOW', $array['couplingLevel']);
+        $this->assertArrayNotHasKey('levelNote', $array);
+    }
+
     public function test_to_json(): void
     {
         $dto = $this->createDTO();

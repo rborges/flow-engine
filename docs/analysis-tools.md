@@ -54,6 +54,11 @@ php bin/engine.php orphans <project> --audit
 ```
 
 Audit mode adds classification and evidence so candidates can be reviewed safely.
+For PHP projects, callable arrays passed to common callback functions such as
+`array_map`, `array_filter`, `usort`, and `call_user_func` are treated as method
+calls when they can be resolved statically. This keeps private callback methods
+from being reported as orphan candidates just because they are invoked through a
+PHP callable instead of direct `$this->method()` syntax.
 
 Benefits:
 

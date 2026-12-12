@@ -114,6 +114,35 @@ A line is skipped when a word of its key names a secret (`PASS`, `CREDENTIAL`, o
 `ENDPOINT`, `HOST`), as in `AUTH_URL_TOKEN`. `PASSPORT_SERVER` and `KEYCLOAK_BASE` are not secrets.
 A comma ends a URL (lists of origins), and a host built by interpolation (`${APP_HOST}`) is ignored.
 
+## Portable output
+
+`appmap <path> --portable` (one or more paths, or `--catalog`) writes a map that can leave the machine:
+
+- `services[].root` is `.`. `fromFile` is relative to the root of `fromService`; `resolvedPath` and a script
+  `target` written as an absolute path are relative to the root of `toService`, or to the longest root that
+  contains them. Paths use `/`;
+- an absolute path outside every root becomes `<external>/<file name>` in a path field and `<external-path>`
+  inside text (`error`, warning and script messages, script `metadata.command`). A `repository` that is a
+  local path or `file://` is masked the same way;
+- http `target` loses user, password, query and fragment, and `metadata.query` keeps only the names of
+  `name=value` pairs (`token&page`); a segment with no `=` is dropped. A URL inside a script command is
+  cleaned the same way;
+- service `name`, `id` and `domain`, node ids, routes and hostnames are never rewritten;
+- `services[].staleness` is left out, and `services[].warnings` are masked like any other text;
+- edges and inconsistencies are sorted again after the rewrite, so the order does not depend on where the
+  services live.
+
+The path of a literal URL is kept, because endpoint matching needs it: a secret written in a path is not
+removed, and neither is a secret passed as a plain command argument (`--token abc`). Messages of contract
+inconsistencies are not masked, because they quote routes. In text, a path with spaces is only recognised
+whole when it starts with a Windows drive, and even then not when the space is in its last segment.
+A command that fails exits with a non-zero status and its output is not portable: discard it.
+
+`nodes <path> --portable` keeps the keys of the default output, with `file` (and any `metadata` string under
+the root) relative to the project root and `snippet` set to `null`. `metadata.params` and `metadata.returnType`
+are kept only for PHP: elsewhere signatures are read from text and a default value could end up in them. `--portable` takes no value:
+`--portable=true` is refused by both commands.
+
 ## Order
 
 Arrays come in a fixed order, so two runs over the same commits differ only in `generatedAt`: services by

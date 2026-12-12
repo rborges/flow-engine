@@ -1,0 +1,74 @@
+{
+    "nodes": [
+        {
+            "id": "typescript:user%2Eservice.UserService::getUser",
+            "class": "user%2Eservice.UserService",
+            "method": "getUser",
+            "file": "typescript/user.service.ts",
+            "line": 6,
+            "language": "typescript",
+            "metadata": {
+                "entrypoint_type": "http",
+                "framework": "nestjs",
+                "http_method": "GET",
+                "http_path": "/users/:id"
+            }
+        },
+        {
+            "id": "typescript:user%2Eservice.UserService::saveUser",
+            "class": "user%2Eservice.UserService",
+            "method": "saveUser",
+            "file": "typescript/user.service.ts",
+            "line": 10,
+            "language": "typescript",
+            "metadata": {
+                "endLine": 12,
+                "framework": "nestjs"
+            }
+        },
+        {
+            "id": "typescript:user%2Eservice::bootstrap",
+            "class": "user%2Eservice",
+            "method": "bootstrap",
+            "file": "typescript/user.service.ts",
+            "line": 15,
+            "language": "typescript",
+            "metadata": {
+                "endLine": 17,
+                "entrypoint_type": "cli"
+            }
+        }
+    ],
+    "edges": [
+        {
+            "from": "typescript:user%2Eservice.UserService::getUser",
+            "to": "http:GET:/api/users/",
+            "method": "fetch",
+            "type": "http_call"
+        },
+        {
+            "from": "typescript:user%2Eservice.UserService::getUser",
+            "to": "ts_import:helpers::normalizeName",
+            "method": "normalizeName",
+            "type": "import_call"
+        }
+    ],
+    "symbols": [
+        {
+            "id": "export_function:typescript/user.service.ts::bootstrap",
+            "name": "bootstrap",
+            "kind": "export_function",
+            "file": "typescript/user.service.ts",
+            "line": 15,
+            "sourceModule": null
+        },
+        {
+            "id": "import:typescript/user.service.ts::normalizeName",
+            "name": "normalizeName",
+            "kind": "import",
+            "file": "typescript/user.service.ts",
+            "line": 1,
+            "sourceModule": "./helpers"
+        }
+    ]
+}

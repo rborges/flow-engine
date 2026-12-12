@@ -39,7 +39,7 @@ a local baseline, or integration with AI tooling.
 
 ## Node Inspection
 
-- `nodes <path>`: list graph nodes.
+- `nodes <path>`: list graph nodes. `--portable` gives file paths relative to the project root, with `snippet` null; the flag may come before or after the path.
 - `flow <path>`: export nodes and edges.
 - `inputs <path> <node>`: show inputs and return type.
 - `impact <path> <node>`: change impact.
@@ -76,6 +76,7 @@ local safety step from graph analysis so `refactor-execute` and
 - `diagram <path> --view=flowchart --entrypoint=<Class::method>`: generate entry-point flowchart (requires `--entrypoint`).
 - `appmap <service-a> <service-b> ...`: build an application map across multiple project paths.
 - `appmap --catalog=flow-services.json`: build the application map from a service catalog.
+- `appmap <path> --portable`: relative paths and HTTP targets without credentials or query values; accepts a single project. See [Portable output](appmap.md#portable-output).
 
 See [System diagrams](system-diagrams.md) for diagram views, multi-project maps, and catalog usage, and [Application map output](appmap.md) for the `appmap` JSON contract.
 

@@ -33,7 +33,7 @@
       "properties": {
         "id": { "type": "string", "description": "Same as name." },
         "name": { "type": "string" },
-        "root": { "type": "string", "description": "Absolute path of the service root." },
+        "root": { "type": "string", "description": "Absolute path of the service root; `.` with `--portable`." },
         "repository": { "type": ["string", "null"], "description": "URL of the `origin` remote of the repository containing the root, without user or password; null without git, without origin, or when git refuses the repository." },
         "commitSha": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$", "description": "HEAD of that repository; uncommitted changes are not reflected. null without git or without commits." },
         "languages": { "type": "array", "items": { "type": "string" } },
@@ -104,10 +104,10 @@
           "type": "string",
           "description": "Id of the node containing the line: method or function, `file:<relative path>` for procedural PHP outside any function and for configuration files, `::unknown` when the file has no node."
         },
-        "fromFile": { "type": "string", "description": "Absolute path." },
+        "fromFile": { "type": "string", "description": "Absolute path; relative to the service root with `--portable`." },
         "fromLine": { "type": "integer", "minimum": 1 },
         "target": { "type": "string", "description": "Raw URL (http) or script path (script)." },
-        "resolvedPath": { "type": ["string", "null"], "description": "Absolute script path when it exists; null for http." },
+        "resolvedPath": { "type": ["string", "null"], "description": "Absolute script path when it exists; null for http. With `--portable`, relative to the root of the target service, or `<external>/<file>` outside every root." },
         "metadata": { "type": "object" },
         "fromService": { "type": "string" },
         "toService": { "type": ["string", "null"], "description": "Target service resolved by hostname or script path; null when external or unknown." },

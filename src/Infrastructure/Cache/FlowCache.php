@@ -9,7 +9,8 @@ use FlowEngine\Infrastructure\Paths\StateDirectory;
 final class FlowCache
 {
     // O hash não cobre o formato dos nós: mudança nele exige bump manual.
-    private const SCHEMA_VERSION = 'v4.48.0';
+    // v4.49.0: via_callable edge type (CallableCallbackVisitor).
+    private const SCHEMA_VERSION = 'v4.49.0';
 
     private string $cacheDir;
     private string $flowFile;
