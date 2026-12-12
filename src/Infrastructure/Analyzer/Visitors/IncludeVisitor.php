@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace FlowEngine\Infrastructure\Analyzer\Visitors;
 
 use FlowEngine\Domain\Flow\Edge;
-use FlowEngine\Infrastructure\Analyzer\ProjectRelativePath;
+use FlowEngine\Domain\Flow\ProjectRelativePath;
 use PhpParser\Node;
 
 /**

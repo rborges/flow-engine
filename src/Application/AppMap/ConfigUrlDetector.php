@@ -2,7 +2,7 @@
 
 namespace FlowEngine\Application\AppMap;
 
-use FlowEngine\Infrastructure\Analyzer\ProjectRelativePath;
+use FlowEngine\Domain\Flow\ProjectRelativePath;
 
 /**
  * URLs em arquivos de configuração fora do scan: `.env` de exemplo, `config/*.php` do Laravel e `.ini`.
