@@ -1,0 +1,163 @@
+name: Release
+
+# Push a tag vX.Y.Z to release. The tag must match FlowEngine\Application\EngineVersion::VALUE
+# and CHANGELOG.md must have a "## X.Y.Z" section; the release notes come from that section.
+on:
+  push:
+    tags: [ 'v*.*.*' ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify version and quality gate
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      latest: ${{ steps.version.outputs.latest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          extensions: inotify
+
+      - name: Tag matches the engine version
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          if ! [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not vMAJOR.MINOR.PATCH"
+            exit 1
+          fi
+          engine=$(php -r 'require "src/Application/EngineVersion.php"; echo FlowEngine\Application\EngineVersion::VALUE;')
+          if [ "$tag" != "$engine" ]; then
+            echo "::error::Tag v$tag does not match EngineVersion::VALUE $engine (src/Application/EngineVersion.php)"
+            exit 1
+          fi
+          highest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          latest=false
+          if [ "$highest" = "$GITHUB_REF_NAME" ]; then latest=true; fi
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+      - name: CHANGELOG has a section for the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          version="$VERSION"
+          # Literal prefix match ("." is not a wildcard), then the next character must end the version.
+          awk -v h="## $version" '
+            !found && index($0, h) == 1 && substr($0, length(h) + 1, 1) !~ /[0-9.]/ { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::CHANGELOG.md has no '## $version' section (rename the Unreleased section before tagging)"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Tests
+        run: composer test
+
+      - name: Architecture gate
+        run: php bin/engine.php architecture-gate . --fail-on=any
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  github-release:
+    name: GitHub release
+    # After the image, so a release is never published without it.
+    needs: [ verify, docker-image ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          LATEST: ${{ needs.verify.outputs.latest }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Flow Engine $VERSION" \
+            --latest="$LATEST" \
+            --notes-file release-notes.md \
+            --verify-tag
+
+  docker-image:
+    name: Docker image (GHCR)
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ needs.verify.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+
+      # Before pushing: a broken image must not become :X.Y.Z or :latest. Output goes to a file,
+      # so a failing `docker run` fails the step (no pipe hiding its exit code).
+      - name: Smoke test
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}:${{ needs.verify.outputs.version }}
+        run: |
+          docker run --rm "$IMAGE" help > help.txt
+          head -5 help.txt
+
+      - name: Push
+        env:
+          NAME: ${{ steps.image.outputs.name }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          LATEST: ${{ needs.verify.outputs.latest }}
+        run: |
+          docker push "$NAME:$VERSION"
+          if [ "$LATEST" = "true" ]; then
+            docker tag "$NAME:$VERSION" "$NAME:latest"
+            docker push "$NAME:latest"
+          fi

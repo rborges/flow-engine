@@ -4,6 +4,13 @@ on:
   push:
     branches: [ main ]
   pull_request:
+  # Weekly run on main: composer.lock is not committed, so dependencies can drift.
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   quality-gate:
@@ -35,6 +42,15 @@ jobs:
       - name: Tests
         run: composer test
 
+      - name: Caller-recall benchmark in the job summary
+        if: matrix.php == '8.5'
+        run: |
+          {
+            echo "### Caller recall"
+            echo
+            php bin/recall-report.php
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Architecture gate (no layer violations)
         run: php bin/engine.php architecture-gate . --fail-on=any
 
@@ -47,3 +63,73 @@ jobs:
         run: |
           php bin/engine.php cycles . > cycles.json
           php -r '$d = json_decode(file_get_contents("cycles.json"), true, 512, JSON_THROW_ON_ERROR); if (!array_key_exists("cycles", $d)) { fwrite(STDERR, "FAIL: missing cycles in output\n"); exit(1); } $bad = 0; foreach ($d["cycles"] as $c) { if (($c["severity"] ?? "") !== "INFO") { $bad++; } } if ($bad > 0) { fwrite(STDERR, "FAIL: {$bad} cross-class cycle(s)\n"); exit(1); } echo "OK: no cross-class cycles\n";'
+
+  docker-build:
+    name: Docker image builds and runs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: flow-engine:ci
+
+      - name: Smoke test
+        run: |
+          docker run --rm flow-engine:ci help > help.txt
+          head -5 help.txt
+
+  track-main:
+    name: Track main failures in an issue
+    needs: [ quality-gate, docker-build ]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the CI regression issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUALITY: ${{ needs.quality-gate.result }}
+          DOCKER: ${{ needs.docker-build.result }}
+        run: |
+          repo="$GITHUB_REPOSITORY"
+          label="ci-regression"
+          run_url="$GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID"
+          # A run for an older commit must not reopen or close the issue after a newer run.
+          head=$(gh api "repos/$repo/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "Run is for $GITHUB_SHA, main is at $head: not touching the issue."
+            exit 0
+          fi
+          gh label create "$label" --repo "$repo" --color B60205 \
+            --description "CI is failing on main" --force
+          issue=$(gh issue list --repo "$repo" --label "$label" --state open \
+            --json number --jq '.[0].number // empty')
+
+          if [ "$QUALITY" = "success" ] && [ "$DOCKER" = "success" ]; then
+            if [ -n "$issue" ]; then
+              gh issue comment "$issue" --repo "$repo" \
+                --body "CI is green again on main at $GITHUB_SHA ($run_url)."
+              gh issue close "$issue" --repo "$repo"
+            fi
+            exit 0
+          fi
+
+          body="CI failed on main ($GITHUB_EVENT_NAME) at $GITHUB_SHA.
+
+          - Tests, gates and recall benchmark: $QUALITY
+          - Docker image build: $DOCKER
+
+          Run: $run_url"
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --repo "$repo" --body "$body"
+          else
+            gh issue create --repo "$repo" --label "$label" \
+              --title "CI failing on main" --body "$body"
+          fi
