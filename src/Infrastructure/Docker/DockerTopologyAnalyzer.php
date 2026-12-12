@@ -3,6 +3,7 @@
 namespace FlowEngine\Infrastructure\Docker;
 
 use FlowEngine\Application\InfraMap\Contract\DockerTopologyReader;
+use FlowEngine\Infrastructure\Analyzer\FilesystemProjectScanner;
 
 final class DockerTopologyAnalyzer implements DockerTopologyReader
 {
@@ -69,13 +70,29 @@ final class DockerTopologyAnalyzer implements DockerTopologyReader
             ],
         ]];
 
-        $result = $this->analyzeEntries($root, $entries, $this->discoverComposeFilesRecursive($root));
-        $result['dockerfiles'] = array_values(array_unique(array_merge(
-            $result['dockerfiles'],
-            $this->discoverDockerfilesRecursive($root)
-        )));
+        $discovered = $this->discoverProjectFiles($root);
+        $result = $this->analyzeEntries($root, $entries, $discovered['composeFiles']);
+        $result['dockerfiles'] = array_values(array_unique(array_merge($result['dockerfiles'], $discovered['dockerfiles'])));
 
         return $result;
+    }
+
+    /**
+     * Compose files and Dockerfiles anywhere under the project root (same discovery as analyzeProject()),
+     * in a single walk of the tree.
+     *
+     * @param string[] $excludedPaths `scan.exclude` entries (relative to the root) whose subtrees are skipped
+     * @return array{composeFiles: string[], dockerfiles: string[]}
+     */
+    public function discoverProjectFiles(string $projectRoot, array $excludedPaths = []): array
+    {
+        $root = realpath($projectRoot) ?: $projectRoot;
+        $found = $this->discoverFilesRecursive($root, [
+            'composeFiles' => static fn(string $baseName): bool => preg_match('/^(docker-compose.*|compose.*)\.ya?ml$/', $baseName) === 1,
+            'dockerfiles' => static fn(string $baseName): bool => $baseName === 'Dockerfile' || str_starts_with($baseName, 'Dockerfile.'),
+        ], $excludedPaths);
+
+        return ['composeFiles' => $found['composeFiles'], 'dockerfiles' => $found['dockerfiles']];
     }
 
     /**
@@ -234,35 +251,21 @@ final class DockerTopologyAnalyzer implements DockerTopologyReader
     }
 
     /**
-     * @return string[]
+     * One walk of the tree, collecting every kind of file the matchers name.
+     *
+     * Dependency and environment trees are not walked: `node_modules`, `vendor`, build outputs, and any
+     * Python environment (`.venv`, `venv`, `site-packages`, a directory with `pyvenv.cfg`).
+     *
+     * @template K of string
+     * @param array<K, callable(string): bool> $matchers file base name => belongs to the group?
+     * @param string[] $excludedPaths relative to `$dir`
+     * @return array<K, string[]> sorted real paths per group
      */
-    private function discoverComposeFilesRecursive(string $dir): array
+    private function discoverFilesRecursive(string $dir, array $matchers, array $excludedPaths = []): array
     {
-        return $this->discoverFilesRecursive(
-            $dir,
-            static fn(string $baseName): bool => preg_match('/^(docker-compose.*|compose.*)\.ya?ml$/', $baseName) === 1
-        );
-    }
-
-    /**
-     * @return string[]
-     */
-    private function discoverDockerfilesRecursive(string $dir): array
-    {
-        return $this->discoverFilesRecursive(
-            $dir,
-            static fn(string $baseName): bool => $baseName === 'Dockerfile' || str_starts_with($baseName, 'Dockerfile.')
-        );
-    }
-
-    /**
-     * @param callable(string): bool $matches
-     * @return string[]
-     */
-    private function discoverFilesRecursive(string $dir, callable $matches): array
-    {
+        $groups = array_map(static fn(callable $matcher): array => [], $matchers);
         if (!is_dir($dir)) {
-            return [];
+            return $groups;
         }
 
         $ignoredDirectories = [
@@ -271,6 +274,9 @@ final class DockerTopologyAnalyzer implements DockerTopologyReader
             '.cache',
             '.pytest_cache',
             '__pycache__',
+            '.venv',
+            'venv',
+            'site-packages',
             'node_modules',
             'vendor',
             'dados',
@@ -283,8 +289,8 @@ final class DockerTopologyAnalyzer implements DockerTopologyReader
             'coverage',
         ];
 
-        $files = [];
-        $queue = [realpath($dir) ?: $dir];
+        $root = realpath($dir) ?: $dir;
+        $queue = [$root];
         $visitedDirectories = [];
         while ($queue !== []) {
             $currentDir = array_pop($queue);
@@ -310,20 +316,51 @@ final class DockerTopologyAnalyzer implements DockerTopologyReader
 
                 if (is_dir($path)) {
                     $realPath = realpath($path) ?: $path;
-                    if (!in_array($entry, $ignoredDirectories, true) && !isset($visitedDirectories[$realPath])) {
+                    if (
+                        !in_array($entry, $ignoredDirectories, true)
+                        && !isset($visitedDirectories[$realPath])
+                        && !is_file($path . DIRECTORY_SEPARATOR . 'pyvenv.cfg')
+                        && !$this->isExcluded($realPath, $root, $excludedPaths)
+                    ) {
                         $queue[] = $path;
                     }
                     continue;
                 }
 
-                if (is_file($path) && $matches($entry)) {
-                    $files[] = realpath($path) ?: $path;
+                if (!is_file($path)) {
+                    continue;
+                }
+                foreach ($matchers as $group => $matches) {
+                    if ($matches($entry)) {
+                        $groups[$group][] = realpath($path) ?: $path;
+                    }
                 }
             }
         }
 
-        sort($files);
-        return array_values(array_unique($files));
+        foreach ($groups as $group => $files) {
+            $files = array_values(array_unique($files));
+            sort($files);
+            $groups[$group] = $files;
+        }
+
+        return $groups;
+    }
+
+    /**
+     * @param string[] $excludedPaths
+     */
+    private function isExcluded(string $directory, string $root, array $excludedPaths): bool
+    {
+        if ($excludedPaths === []) {
+            return false;
+        }
+
+        $relative = str_starts_with($directory, $root . DIRECTORY_SEPARATOR)
+            ? substr($directory, strlen($root) + 1)
+            : $directory;
+
+        return FilesystemProjectScanner::isPathIgnored($relative, $excludedPaths);
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace Tests\Infrastructure\Analyzer;
 
 use FlowEngine\Application\Policy\DefaultNodeVisibilityPolicy;
+use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use PHPUnit\Framework\TestCase;
@@ -119,5 +120,22 @@ final class FlowBuilderTest extends TestCase
         $flow = $builder->build([$node], []);
 
         $this->assertCount(1, $flow->nodes());
+    }
+
+    public function test_leftover_ts_import_placeholder_becomes_an_unresolved_call_not_an_edge(): void
+    {
+        $builder = new FlowBuilder(new DefaultNodeVisibilityPolicy());
+        $caller = new Node('src.app.Page', 'render', __FILE__, 10, 'typescript');
+
+        $flow = $builder->build(
+            [$caller],
+            [new Edge($caller->id(), 'ts_import:src.svc.Svc::inherited', 'inherited', 'import_call', Edge::RESOLVED, 12)]
+        );
+
+        $this->assertSame([], $flow->edges());
+        $this->assertCount(1, $flow->unresolvedCalls());
+        $this->assertSame('inherited', $flow->unresolvedCalls()[0]->method);
+        $this->assertSame(12, $flow->unresolvedCalls()[0]->line);
+        $this->assertSame('src.svc.Svc', $flow->unresolvedCalls()[0]->receiver);
     }
 }

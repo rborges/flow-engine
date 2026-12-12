@@ -79,14 +79,19 @@ final class LanguageSupportCatalog
     }
 
     /**
+     * @param string[] $pythonScriptEntries Python files that a Dockerfile or compose command runs as a script
      * @return array{simple: array<string, object>, compound: array<string, object>}
      */
-    public function parserMaps(DefaultNodeFactory $nodeFactory, string $projectRoot, string $livewireNamespace): array
-    {
+    public function parserMaps(
+        DefaultNodeFactory $nodeFactory,
+        string $projectRoot,
+        string $livewireNamespace,
+        array $pythonScriptEntries = []
+    ): array {
         return [
             'simple' => [
                 'php' => new AstParser($nodeFactory, $projectRoot),
-                'py'  => new PythonParser($nodeFactory, $projectRoot),
+                'py'  => new PythonParser($nodeFactory, $projectRoot, $pythonScriptEntries),
                 'ts'  => new TypeScriptParser($nodeFactory, $projectRoot, 'typescript'),
                 'tsx' => new TypeScriptParser($nodeFactory, $projectRoot, 'typescript'),
                 'js'  => new TypeScriptParser($nodeFactory, $projectRoot, 'javascript'),

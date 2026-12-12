@@ -161,4 +161,31 @@ final class LookupNodesBySymbolTest extends TestCase
         $types = array_unique(array_column($dto->matches, 'type'));
         $this->assertContains('method', $types);
     }
+
+    public function test_decoded_typescript_name_finds_the_encoded_node(): void
+    {
+        $repo = new InMemoryFlowRepository([
+            new Node('user%2Eservice.UserService', 'getUser', '/app/user.service.ts', 1, 'typescript'),
+            new Node('App\\Other', 'run', '/app/Other.php', 1),
+        ], []);
+
+        $classMatch = (new LookupNodesBySymbol($repo))->execute('user.service', 'class');
+        $methodMatch = (new LookupNodesBySymbol($repo))->execute('get-user', 'method');
+
+        $this->assertSame(['user%2Eservice.UserService'], array_column($classMatch->matches, 'id'));
+        $this->assertSame(['typescript:user%2Eservice.UserService::getUser'], array_column($methodMatch->matches, 'id'));
+    }
+
+    public function test_separators_and_case_do_not_change_the_match(): void
+    {
+        $repo = new InMemoryFlowRepository([
+            new Node('src.integrity', 'verifyIntegrity', '/app/a.ts', 1, 'typescript'),
+        ], []);
+
+        foreach (['verify-integrity', 'verify_integrity', 'verifyIntegrity'] as $query) {
+            $dto = (new LookupNodesBySymbol($repo))->execute($query, 'method');
+
+            $this->assertCount(1, $dto->matches, $query);
+        }
+    }
 }

@@ -19,6 +19,10 @@ TypeScript namespaces use an explicit identity boundary, for example
 distinct from file and directory segments. Literal `.`, `~`, and `%` characters inside a path
 segment are encoded as `%2E`, `%7E`, and `%25`; this also distinguishes `a.b/c.ts` from
 `a/b.c.ts`. TypeScript IDs containing dotted filenames therefore change after this release.
+Go escapes every non-alphanumeric byte of a path segment as `_XX` (`my-app` is `my_2Dapp`). The encoding
+lives in one place, `NodeIdCodec`, with the inverse for both languages (`decode(encode(x)) === x`); the ID
+format itself does not change. `flow_find` matches the decoded form too, so `user.service` finds
+`typescript:src.user%2Eservice.UserService::getUser`, which is still the ID returned.
 
 ## Edge
 
@@ -50,7 +54,41 @@ One edge is created per dispatching method and listener, in registration order: 
 
 ### Unresolved calls
 
-A method call whose receiver the analyzer cannot type (`$m->send()` with an untyped `$m`, `$this->mailer->send()` with an untyped property) is not an edge. It is recorded as an unresolved call with the calling node, method name, file, line and receiver text. A dynamic name (`$obj->$name()`) is recorded with a `null` method name and matches no target. Unresolved calls never enter cycles, paths, `fanOut` or the appmap. Flow Engine no longer links an untyped `$this->prop->m()` to a method of the same class.
+A method call whose receiver the analyzer cannot type (`$m->send()` with an untyped `$m`, `$this->mailer->send()` with an untyped property, `client.send()` with an untyped TypeScript or JavaScript parameter) is not an edge. It is recorded as an unresolved call with the calling node, method name, file, line and receiver text. A dynamic name (`$obj->$name()`) is recorded with a `null` method name and matches no target. Unresolved calls never enter cycles, paths, `fanOut` or the appmap. Flow Engine no longer links an untyped `$this->prop->m()` to a method of the same class.
+
+### How the TypeScript and JavaScript analyzer resolves a call
+
+A call belongs to the method, function or arrow property whose body contains it (by the line range of the node), never to the first node of the file. What becomes an edge:
+
+- `this.method()` links to the method of the class that contains the call (`resolved`). A method the class does not declare (inherited) is an unresolved call with receiver `this`; `super.method()` is unresolved too.
+- `this.prop.method()`, `param.method()` and `local.method()` link to the method of the declared class of the receiver when it is a class of the same file, or a class imported from another file of the project (`resolved`, once the target method is a node). The type comes from a constructor parameter with a modifier (`constructor(private repo: Repo)`), a typed property (`private repo: Repo;`, `repo!: Repo`), a typed parameter, `const x: Repo` or `const x = new Repo()`. A union of classes, a function or object type, an `any` or a missing type has no class: the call is unresolved.
+- `fn()` of a symbol imported from a relative or `@/` module links to the node it exports (`resolved`); `ns.fn()` of `import * as ns` too; `Repo.create()` on an imported class links to its method `create` (`resolved`), while `new Repo()` links to `Repo::constructor` (`resolved`) when the class declares a constructor, in the same file or in the imported module, and to nothing otherwise (instantiating a class with no declared constructor is not a lost call; it never links to an arbitrary method). A symbol a barrel file re-exports (`export { X } from './x'`, `export { X as Y } from './x'`, `export * from './x'`, also through other barrels, and `./dir` reaching `dir/index.ts`) is followed to its declaration; a re-export that reaches two different nodes proves nothing and stays unresolved. A parameter or local with the same name hides the import. Calls written on the declaration line itself (`export function f() { g(); }`, `go() { this.helper(); }`) are read; the declared name is not.
+- Calls on a global or a library type (`console.log`, `JSON.stringify`, `string`, `Array<T>`, a receiver typed by an npm import) are outside the application: they are neither an edge nor an unresolved call. A call on the result of another call (`build().then(...)`) is not counted.
+
+An edge is never created to an id that is not a node. An import of a symbol that the project does contain but that does not resolve to a node (a method inherited from an imported base class, a re-export that is not followed) is an unresolved call with its line; an import of a module the project does not contain produces nothing. `callResolution` reports `unresolvedTracked: true` for `typescript` and `javascript`; the language of an unresolved call is `typescript` for `.ts`/`.tsx` and `javascript` for `.js`/`.jsx`. Not resolved: inheritance (`this.inherited()`), a receiver typed by an interface (reported unresolved when the interface is declared in the same file), JSX component usage, and `this.x = new Foo()` assignments without a declared type.
+
+`export default class Foo` and `export default abstract class Foo` are nodes with their methods like `export class`; `export { Foo as Bar } from './x'` creates no node; `satisfies` does not affect detection. An anonymous `export default class {}` stays a parse diagnostic.
+
+A method call whose receiver the analyzer cannot type (`$m->send()` with an untyped `$m`, `$this->mailer->send()` with an untyped property; in Python `client.save()` with an unannotated parameter) is not an edge. It is recorded as an unresolved call with the calling node, method name, file, line and receiver text. A dynamic name (`$obj->$name()`) is recorded with a `null` method name and matches no target. Unresolved calls never enter cycles, paths, `fanOut` or the appmap. Flow Engine no longer links an untyped `$this->prop->m()` to a method of the same class.
+
+### What the Python analyzer resolves
+
+The Python parser reads files line by line (no AST) and resolves a call to an edge only when it can prove the receiver:
+
+- `self.m()`, `cls.m()`, `super().m()` and methods inherited from a parent class of the project.
+- A constructed instance (`Repo().save()`, `pkg.Repo().save()`), a class (`Repo.build()`), a typed parameter (`repo: Repo`, `Optional[Repo]`), a local assigned from a constructor (`repo = Repo()`) or annotated (`repo: Repo = load()`), a module-level instance (`repo = Repo()` at the top of the file) and an attribute typed by `self.repo = Repo()`, by an annotation or by a typed parameter (`self.repo = repo`).
+- Functions and classes of imported project modules (absolute, relative, `import pkg.sub`, parenthesized lists), including a class a package `__init__.py` re-exports (`from .store import Catalog`).
+- A name bound again by a `for` target, `with ... as`, `except ... as`, tuple unpacking, a comprehension (only on its line) or a plain assignment loses its type.
+
+Anything else is an [unresolved call](#unresolved-calls) (`language: "python"`, `receiver` is the text left of the dot, strings blanked), never an edge to a homonymous method: an unannotated parameter, a call result (`get_repo().save()`), `getattr(...)`, a loop variable, an untyped `self.attr`. A receiver of a known external type is not reported: builtin values (`[]`, `""`, `dict()`), builtins (`str(x).lower()`) and imports that do not resolve to a project file (`os.path.join`, `json.dumps`, `Path(x).read_text()`). Because `callResolution.unresolvedTracked` is `true` for Python, a high `unresolvedRatio` there means `fanIn` and orphan results are weak.
+
+A method of a native collection or string (`items.append(x)`, `d.get(k)`, `text.split()`) on a receiver with no declared type (an unannotated parameter, a loop variable) counts as an unresolved call: the analyzer does not guess the type from the method name, so a script full of those has a high `unresolvedRatio` that says nothing about project calls. Annotating the parameter (`items: list[str]`) or building the value in the function (`items = []`) removes it.
+
+Imports resolve only to files of the analysis (`scan.include` and `scan.exclude`): a module outside the scan has no node, so a call into it is unresolved, not an edge. Limits: no return-type inference (`def get() -> Repo` does not type `get().save()`), no `typing` aliases, no decorators that change a signature, no dynamic dispatch.
+
+#### Script entrypoints
+
+A Python repository of scripts has no route decorator. The entrypoint is the module a container runs: a `Dockerfile` `CMD` or `ENTRYPOINT` (`python worker.py`, `python -m pkg.worker`, `sh -c "python worker.py"`, exec or shell form, last build stage) or a `docker-compose*.yml` service `command:` or `entrypoint:`. Flow Engine marks the node `python:<module>::__main__` with `entrypoint_type: script`, and every call at the top level of that module (`while True:` bodies, plain calls, `if __name__ == "__main__":`) is an edge from it. The same node exists for any module with an `if __name__ == "__main__":` block, with the calls of that block. A relative script path or `python -m module` runs from the WORKDIR of the final stage (the compose `working_dir` when present), and that container path is mapped back to the project through what puts files in the image: the `COPY`/`ADD` instructions and the compose bind mounts. `COPY . /app` with `WORKDIR /app/jobs` and `CMD ["python", "nightly.py"]` marks `jobs/nightly.py`; `COPY tool/ /app` with `WORKDIR /app` marks a file of `tool/`. With a WORKDIR the project root is never a fallback base: a `worker.py` at the root is not marked when the container runs `/app/jobs/worker.py`. When the path cannot be mapped (`COPY --from` another stage, an `ADD` of a URL or archive, a WORKDIR using a variable, nothing copying it) nothing is marked and the analysis carries a warning naming the Dockerfile or compose service, the command and the reason. Without a WORKDIR the build context and the project root are tried. The Dockerfile and compose walk happens only when `py` is among the scanned extensions, in one pass that honors `scan.exclude` and skips `.venv`, `venv`, `site-packages`, `node_modules` and any directory with a `pyvenv.cfg`. The container commands are read from files that are not scanned sources (`Dockerfile`, compose), so the set of modules they name is part of the analysis cache key. Not read: a YAML block scalar (`command: >`), a shell script that runs `python`, `uvicorn`/`gunicorn`/`celery` module paths.
 
 ## Flow
 

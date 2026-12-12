@@ -47,7 +47,13 @@
             "type": "http_call"
         },
         {
-            "from": "typescript:user%2Eservice.UserService::getUser",
+            "from": "typescript:user%2Eservice.UserService::saveUser",
+            "to": "ts_import:helpers::normalizeName",
+            "method": "normalizeName",
+            "type": "import_call"
+        },
+        {
+            "from": "typescript:user%2Eservice::bootstrap",
             "to": "ts_import:helpers::normalizeName",
             "method": "normalizeName",
             "type": "import_call"

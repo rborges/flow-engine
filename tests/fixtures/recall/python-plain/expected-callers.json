@@ -1,8 +1,28 @@
 {
-  "python:models.Repo::save": ["python:service::register"],
-  "python:models.Repo::helper": ["python:models.Repo::save"],
-  "python:helpers::clean": ["python:service::register"],
-  "python:service.Runner::finish": ["python:service.Runner::run"],
-  "python:service::apply": ["python:service.Runner::run"],
-  "python:service::register": ["python:run::__main__"]
+  "python:models.Repo::save": [
+    "python:service::register"
+  ],
+  "python:models.Repo::helper": [
+    "python:models.Repo::save"
+  ],
+  "python:helpers::clean": [
+    "python:service::register"
+  ],
+  "python:service.Runner::finish": [
+    "python:service.Runner::run"
+  ],
+  "python:service::apply": [
+    "python:service.Runner::run"
+  ],
+  "python:service::register": [
+    "python:run::__main__",
+    "python:worker::__main__"
+  ],
+  "python:pkg.store.Catalog::build": [
+    "python:service::make"
+  ],
+  "python:pkg.store.Catalog::pack": [
+    "python:service::make_direct",
+    "python:pkg.store.Catalog::build"
+  ]
 }

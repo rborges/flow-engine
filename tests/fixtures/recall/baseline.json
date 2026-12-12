@@ -1,4 +1,8 @@
 {
+    "go-plain": {
+        "recall": 0.6,
+        "forbidden": 0
+    },
     "php-codeigniter": {
         "recall": 1.0,
         "forbidden": 0
@@ -12,11 +16,11 @@
         "forbidden": 0
     },
     "python-plain": {
-        "recall": 0.83,
+        "recall": 1.0,
         "forbidden": 0
     },
     "typescript-plain": {
-        "recall": 0,
-        "forbidden": 1
+        "recall": 1.0,
+        "forbidden": 0
     }
 }

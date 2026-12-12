@@ -32,7 +32,8 @@ final class Edge
         private string $toNodeId,
         private string $method,
         private string $type = 'method_call', // Default: backward compatible
-        private string $confidence = self::RESOLVED
+        private string $confidence = self::RESOLVED,
+        private ?int $line = null
     ) {
         if ($confidence !== self::RESOLVED && $confidence !== self::INFERRED) {
             throw new \InvalidArgumentException(sprintf(
@@ -49,7 +50,16 @@ final class Edge
      */
     public function withEndpoints(string $from, string $to): self
     {
-        return new self($from, $to, $this->method, $this->type, $this->confidence);
+        return new self($from, $to, $this->method, $this->type, $this->confidence, $this->line);
+    }
+
+    /**
+     * Linha do ponto de chamada, quando o parser a registra (hoje só nos placeholders `ts_import:`,
+     * para que o descarte do placeholder vire UnresolvedCall com origem). Nulo nas demais arestas.
+     */
+    public function line(): ?int
+    {
+        return $this->line;
     }
 
     /**

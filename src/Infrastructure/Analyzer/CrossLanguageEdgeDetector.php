@@ -4,6 +4,8 @@ namespace FlowEngine\Infrastructure\Analyzer;
 
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
+use FlowEngine\Domain\Flow\NodeIdCodec;
+use FlowEngine\Domain\Flow\UnresolvedCall;
 
 /**
  * CrossLanguageEdgeDetector
@@ -16,9 +18,23 @@ use FlowEngine\Domain\Flow\Node;
  * 1. Build a route index from all nodes that have `http_path` metadata.
  * 2. For each `http_call` edge, extract the METHOD:path key and look up the index.
  * 3. If a match is found, append a new resolved edge (original virtual edge is kept).
+ *
+ * `ts_import:` edges are the exception: they are placeholders for a symbol of another file,
+ * never a node. The placeholder is replaced by the real edge when the exact symbol exists.
+ * When it does not, the placeholder is dropped (an edge to an id that is not a node would be a
+ * lie in the graph) and the call becomes an UnresolvedCall, so it is not lost without a trace
+ * (method inherited from an imported base class, symbol a barrel file re-exports in a way not followed).
+ * A barrel (`export { X } from './x'`, `export * from './x'`, possibly through other barrels) is
+ * followed to the declaration; a re-export that reaches more than one node resolves to nothing.
+ * The exception is `new X()` (a placeholder to `X::constructor`): instantiating a class that
+ * declares no constructor is not a lost call, so it leaves nothing behind.
+ * There is no "first method of the class" fallback: it would link the caller to an arbitrary method.
  */
 final class CrossLanguageEdgeDetector
 {
+    /** Barrel files followed in a row (a barrel re-exporting another barrel). */
+    private const MAX_BARREL_DEPTH = 5;
+
     /**
      * @param Node[] $nodes
      * @param Edge[] $edges
@@ -26,16 +42,33 @@ final class CrossLanguageEdgeDetector
      */
     public function detect(array $nodes, array $edges): array
     {
+        return $this->detectWithUnresolved($nodes, $edges)['edges'];
+    }
+
+    /**
+     * Same as detect(), also returning the calls whose `ts_import:` placeholder found no node.
+     *
+     * @param Node[] $nodes
+     * @param Edge[] $edges
+     * @return array{edges: Edge[], unresolved: UnresolvedCall[]}
+     */
+    public function detectWithUnresolved(array $nodes, array $edges): array
+    {
         $routeIndex  = $this->buildRouteIndex($nodes);
         $importIndex = $this->buildImportIndex($nodes);
-
-        if ($routeIndex === [] && $importIndex === []) {
-            return $edges;
-        }
+        $reExports   = $this->buildReExportIndex($edges);
 
         $resolved = [];
+        $kept = [];
+        $unresolved = [];
+        $nodesById = null;
 
         foreach ($edges as $edge) {
+            $isImportPlaceholder = $edge->type() === 'import_call' && str_starts_with($edge->to(), 'ts_import:');
+            if (!$isImportPlaceholder && $edge->type() !== 'ts_reexport') {
+                $kept[] = $edge;
+            }
+
             // HTTP call resolution (existing behaviour)
             if ($routeIndex !== [] && $edge->type() === 'http_call') {
                 $to = $edge->to();
@@ -49,19 +82,189 @@ final class CrossLanguageEdgeDetector
             }
 
             // TypeScript/JavaScript import resolution
-            if ($importIndex !== [] && $edge->type() === 'import_call') {
-                $to = $edge->to();
-                if (str_starts_with($to, 'ts_import:')) {
-                    $key           = substr($to, strlen('ts_import:'));
-                    $matchedNodeId = $importIndex[$key] ?? null;
-                    if ($matchedNodeId !== null && $matchedNodeId !== $edge->from()) {
+            if ($isImportPlaceholder) {
+                $key = substr($edge->to(), strlen('ts_import:'));
+                $matchedNodeId = $this->resolveImportKey($key, $importIndex, $reExports);
+                if ($matchedNodeId !== null) {
+                    if ($matchedNodeId !== $edge->from()) {
                         $resolved[] = new Edge($edge->from(), $matchedNodeId, $edge->method(), 'import_call', $edge->confidence());
+                    }
+                } else {
+                    $nodesById ??= $this->indexById($nodes);
+                    $call = self::unresolvedFromPlaceholder($edge, $nodesById[$edge->from()] ?? null);
+                    if ($call !== null) {
+                        $unresolved[] = $call;
                     }
                 }
             }
         }
 
-        return array_merge($edges, $resolved);
+        return ['edges' => array_merge($kept, $resolved), 'unresolved' => $unresolved];
+    }
+
+    /**
+     * The node a `{module}::{symbol}` / `{module}.{Class}::{member}` key names, following the barrel
+     * files (`export { X } from`, `export * from`) between the importer and the declaration. A
+     * re-export that reaches more than one node (a star re-export of two modules declaring the same
+     * name) proves nothing, so it resolves to nothing.
+     *
+     * @param array<string, string> $importIndex
+     * @param array{named: array<string, string[]>, star: array<string, string[]>} $reExports
+     */
+    private function resolveImportKey(string $key, array $importIndex, array $reExports, int $depth = 0): ?string
+    {
+        if (isset($importIndex[$key])) {
+            return $importIndex[$key];
+        }
+        if ($depth >= self::MAX_BARREL_DEPTH) {
+            return null;
+        }
+
+        $found = [];
+        foreach ($this->throughBarrels($key, $reExports) as $candidate) {
+            $id = $this->resolveImportKey($candidate, $importIndex, $reExports, $depth + 1);
+            if ($id !== null) {
+                $found[$id] = true;
+            }
+        }
+
+        return count($found) === 1 ? (string) array_key_first($found) : null;
+    }
+
+    /**
+     * The keys `$key` becomes when its module is a barrel re-exporting what it names.
+     *
+     * @param array{named: array<string, string[]>, star: array<string, string[]>} $reExports
+     * @return string[]
+     */
+    private function throughBarrels(string $key, array $reExports): array
+    {
+        $separator = strrpos($key, '::');
+        if ($separator === false) {
+            return [];
+        }
+        $left = substr($key, 0, $separator);
+        $member = substr($key, $separator + 2);
+
+        // The symbol is exported by the barrel itself: `{barrel}::{symbol}`.
+        $candidates = [];
+        foreach ($reExports['named'][$left . '::' . $member] ?? [] as $target) {
+            $candidates[] = $target;
+        }
+        foreach ($reExports['star'][$left] ?? [] as $targetModule) {
+            $candidates[] = $targetModule . '::' . $member;
+        }
+
+        // The class is exported by the barrel: `{barrel}.{Class}::{member}`.
+        $dot = strrpos($left, '.');
+        if ($dot !== false) {
+            $module = substr($left, 0, $dot);
+            $class = substr($left, $dot + 1);
+            foreach ($reExports['named'][$module . '::' . $class] ?? [] as $target) {
+                $candidates[] = $this->classKey($target, $member);
+            }
+            foreach ($reExports['star'][$module] ?? [] as $targetModule) {
+                $candidates[] = $targetModule . '.' . $class . '::' . $member;
+            }
+        }
+
+        return array_values(array_unique($candidates));
+    }
+
+    /** `{module}::{Class}` + member => `{module}.{Class}::{member}` */
+    private function classKey(string $moduleAndClass, string $member): string
+    {
+        $separator = strrpos($moduleAndClass, '::');
+
+        return substr($moduleAndClass, 0, $separator) . '.' . substr($moduleAndClass, $separator + 2) . '::' . $member;
+    }
+
+    /**
+     * Re-exports the parser emitted as `ts_reexport` edges. An `index` module is also reachable by its
+     * directory (`./utils` imports `utils/index.ts`).
+     *
+     * @param Edge[] $edges
+     * @return array{named: array<string, string[]>, star: array<string, string[]>}
+     */
+    private function buildReExportIndex(array $edges): array
+    {
+        $index = ['named' => [], 'star' => []];
+
+        foreach ($edges as $edge) {
+            if ($edge->type() !== 'ts_reexport') {
+                continue;
+            }
+
+            $from = substr($edge->from(), strlen('ts_reexport:'));
+            $to = substr($edge->to(), strlen('ts_reexport:'));
+            $separator = strrpos($from, '::');
+            if ($separator === false) {
+                continue;
+            }
+            $module = substr($from, 0, $separator);
+            $public = substr($from, $separator + 2);
+
+            $modules = [$module];
+            if (str_ends_with($module, '.index')) {
+                $modules[] = substr($module, 0, -strlen('.index'));
+            }
+
+            foreach ($modules as $barrel) {
+                if ($public === '*') {
+                    $index['star'][$barrel][] = substr($to, 0, (int) strrpos($to, '::'));
+                } else {
+                    $index['named'][$barrel . '::' . $public][] = $to;
+                }
+            }
+        }
+
+        return $index;
+    }
+
+    /**
+     * The call a `ts_import:` placeholder stood for, when its target is not a node.
+     *
+     * Null for `new X()` of a class with no declared constructor (not a lost call) and when the
+     * caller node is unknown (nothing to attribute the call to).
+     *
+     * The `receiver` is the readable module path (decoded with NodeIdCodec), not the source text of the
+     * receiver: the placeholder edge does not carry it.
+     */
+    public static function unresolvedFromPlaceholder(Edge $placeholder, ?Node $caller): ?UnresolvedCall
+    {
+        $target = substr($placeholder->to(), strlen('ts_import:'));
+        $separator = strrpos($target, '::');
+        // The placeholder keeps no source text of the receiver, only the encoded module path; decode
+        // it so the report shows `src.user.service.UserService`, not `src.user%2Eservice.UserService`.
+        $receiver = NodeIdCodec::decodeTypeScriptSegment($separator === false ? $target : substr($target, 0, $separator));
+        $member = $separator === false ? $target : substr($target, $separator + 2);
+
+        if ($caller === null || $member === 'constructor') {
+            return null;
+        }
+
+        return new UnresolvedCall(
+            $caller->id(),
+            $placeholder->method(),
+            $caller->file(),
+            $placeholder->line(),
+            $receiver,
+            $caller->language()
+        );
+    }
+
+    /**
+     * @param Node[] $nodes
+     * @return array<string, Node>
+     */
+    private function indexById(array $nodes): array
+    {
+        $byId = [];
+        foreach ($nodes as $node) {
+            $byId[$node->id()] = $node;
+        }
+
+        return $byId;
     }
 
     /**
@@ -95,13 +298,9 @@ final class CrossLanguageEdgeDetector
     }
 
     /**
-     * Build import index for TypeScript/JavaScript nodes.
-     *
-     * For top-level exported functions/constants:
-     *   key = "{modulePath}::{symbolName}"  →  nodeId
-     *
-     * For class methods (modulePart ends with an UpperCase segment = class name):
-     *   key = "{parentModule}::{ClassName}"  →  first method's nodeId
+     * Build import index for TypeScript/JavaScript nodes: "{modulePath}::{symbolName}" => nodeId,
+     * for top-level exported functions/constants and for each method of a class
+     * (a method's modulePath ends with the class: "src.services.UserService::getUser").
      *
      * @param Node[] $nodes
      * @return array<string, string>
@@ -115,9 +314,8 @@ final class CrossLanguageEdgeDetector
                 continue;
             }
 
-            $id = $node->id();
-
             // Node ID format: "{language}:{modulePart}::{methodName}"
+            $id = $node->id();
             $colonPos = strpos($id, ':');
             if ($colonPos === false) {
                 continue;
@@ -129,26 +327,24 @@ final class CrossLanguageEdgeDetector
                 continue;
             }
 
-            $modulePart = substr($rest, 0, $dcolonPos); // e.g. "src.services.UserService"
-            $methodName = substr($rest, $dcolonPos + 2); // e.g. "getUser"
-
-            // Detect if the last segment of modulePart is a ClassName (starts uppercase)
+            // A class method keeps the first declaration (overloads); a top-level symbol the last.
+            $modulePart = substr($rest, 0, $dcolonPos);
             $dotPos = strrpos($modulePart, '.');
-            if ($dotPos !== false) {
-                $lastSegment = substr($modulePart, $dotPos + 1);
-                if ($lastSegment !== '' && ctype_upper($lastSegment[0])) {
-                    // Class: index by "{parentModule}::{ClassName}" → first method encountered
-                    $parentModule = substr($modulePart, 0, $dotPos);
-                    $classKey     = $parentModule . '::' . $lastSegment;
-                    if (!isset($index[$classKey])) {
-                        $index[$classKey] = $id;
-                    }
-                    continue;
-                }
+            $lastSegment = $dotPos === false ? '' : substr($modulePart, $dotPos + 1);
+            $isClassMember = $lastSegment !== '' && ctype_upper($lastSegment[0]);
+            if ($isClassMember) {
+                $index[$rest] ??= $id;
+            } else {
+                $index[$rest] = $id;
             }
 
-            // Top-level function/const: index by "{modulePart}::{methodName}"
-            $index[$modulePart . '::' . $methodName] = $id;
+            // `import ... from './sub'` names the directory: a declaration made in `sub/index.ts`
+            // (module `src.sub.index`) is also reachable as `src.sub`. A real `sub.ts` wins.
+            $moduleOfSymbol = $isClassMember ? substr($modulePart, 0, (int) $dotPos) : $modulePart;
+            if (str_ends_with($moduleOfSymbol, '.index') && strlen($moduleOfSymbol) > strlen('.index')) {
+                $directory = substr($moduleOfSymbol, 0, -strlen('.index'));
+                $index[$directory . substr($rest, strlen($moduleOfSymbol))] ??= $id;
+            }
         }
 
         return $index;

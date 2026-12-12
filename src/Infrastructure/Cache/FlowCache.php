@@ -13,7 +13,9 @@ final class FlowCache
     // v4.49.0: via_callable edge type (CallableCallbackVisitor).
     // v4.50.0: Edge confidence e Flow::unresolvedCalls (T39/T40).
     // v4.51.0: receptor tipado por parametro/propriedade/CodeIgniter (T49/T50/T52).
-    private const SCHEMA_VERSION = 'v4.51.0';
+    // v4.52.0: TypeScript: chamadas atribuidas ao no que as contem (T64).
+    // v4.53.0: TypeScript: new X() -> X::constructor, re-exports de barrel (ts_reexport), Edge::line.
+    private const SCHEMA_VERSION = 'v4.53.0';
 
     private string $cacheDir;
     private string $flowFile;

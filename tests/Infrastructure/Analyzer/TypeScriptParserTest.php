@@ -2034,7 +2034,9 @@ TS);
         $file = $this->createTempFile('app.ts', <<<'TS'
 import Button from './components/Button';
 
-export function render(): void {}
+export function render(): void {
+    Button();
+}
 TS);
 
         $result = $this->makeParser()->parse($file);
@@ -2065,7 +2067,9 @@ TS);
 import type { User } from './types';
 import { getUser } from './api';
 
-export function load(): void {}
+export function load(): void {
+    getUser();
+}
 TS);
 
         $result = $this->makeParser()->parse($file);
@@ -2088,7 +2092,9 @@ TS);
         file_put_contents($file, <<<'TS'
 import { helper } from '../lib/utils';
 
-export function Page(): void {}
+export function Page(): void {
+    helper();
+}
 TS);
 
         $result = $this->makeParser()->parse($file);
@@ -2105,7 +2111,9 @@ TS);
         $file = $this->createTempFile('admin.ts', <<<'TS'
 import { apiClient } from '@/shared/lib/api-client';
 
-export function Admin(): void {}
+export function Admin(): void {
+    apiClient();
+}
 TS);
 
         $result = $this->makeParser()->parse($file);
@@ -2485,5 +2493,579 @@ TS);
         self::assertContains('typescript:after-long-line::main', $ids);
         self::assertContains('typescript:after-long-line::helper', $ids);
         self::assertContains('typescript:after-long-line::helper', $edgeTos);
+    }
+
+    // -------------------------------------------------------------------------
+    // Call attribution and receiver resolution (T64)
+    // -------------------------------------------------------------------------
+
+    /** @return array<int, array{string, string, string, string}> from, to, type, confidence of each edge */
+    private function edgeTuples(array $result): array
+    {
+        return array_map(
+            fn($e) => [$e->from(), $e->to(), $e->type(), $e->confidence()],
+            $result['edges']
+        );
+    }
+
+    public function test_this_method_call_resolves_to_the_method_of_the_same_class(): void
+    {
+        $file = $this->createTempFile('svc.ts', <<<'TS'
+export class Service {
+  get(id: string): string {
+    return this.normalize(id);
+  }
+
+  normalize(id: string): string {
+    return id;
+  }
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(
+            [['typescript:svc.Service::get', 'typescript:svc.Service::normalize', 'ts_call', 'resolved']],
+            $this->edgeTuples($result)
+        );
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_this_call_to_a_method_the_class_does_not_declare_is_unresolved_not_an_edge(): void
+    {
+        $file = $this->createTempFile('inherit.ts', <<<'TS'
+export class Child extends Parent {
+  run(): void {
+    this.fromParent();
+  }
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame([], $result['edges']);
+        self::assertCount(1, $result['unresolved']);
+        self::assertSame('typescript:inherit.Child::run', $result['unresolved'][0]->fromNodeId);
+        self::assertSame('fromParent', $result['unresolved'][0]->method);
+        self::assertSame('this', $result['unresolved'][0]->receiver);
+        self::assertSame(3, $result['unresolved'][0]->line);
+        self::assertSame('typescript', $result['unresolved'][0]->language);
+    }
+
+    public function test_imported_call_is_attributed_to_the_method_that_makes_it_not_the_first_node(): void
+    {
+        $file = $this->createTempFile('user.service.ts', <<<'TS'
+import { formatName } from './helpers';
+
+export class UserService {
+  getUser(id: string): string {
+    return this.normalize(id);
+  }
+
+  normalize(id: string): string {
+    return formatName(id);
+  }
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertEqualsCanonicalizing(
+            [
+                ['typescript:user%2Eservice.UserService::getUser', 'typescript:user%2Eservice.UserService::normalize', 'ts_call', 'resolved'],
+                ['typescript:user%2Eservice.UserService::normalize', 'ts_import:helpers::formatName', 'import_call', 'resolved'],
+            ],
+            $this->edgeTuples($result)
+        );
+    }
+
+    public function test_aliased_import_call_targets_the_exported_name(): void
+    {
+        $file = $this->createTempFile('alias.ts', <<<'TS'
+import { formatName as fmt } from './helpers';
+
+export function run(): string {
+  return fmt('x');
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(
+            [['typescript:alias::run', 'ts_import:helpers::formatName', 'import_call', 'resolved']],
+            $this->edgeTuples($result)
+        );
+    }
+
+    public function test_imported_name_is_not_a_call_when_a_parameter_shadows_it(): void
+    {
+        $file = $this->createTempFile('shadow.ts', <<<'TS'
+import { format } from './helpers';
+
+export function run(format: (s: string) => string): string {
+  return format('x');
+}
+TS);
+
+        self::assertSame([], $this->makeParser()->parse($file)['edges']);
+    }
+
+    public function test_method_call_does_not_match_a_top_level_function_of_the_same_name(): void
+    {
+        $file = $this->createTempFile('same-name.ts', <<<'TS'
+export function save(): void {}
+
+export function run(repo: Repo): void {
+  repo.save();
+}
+TS);
+
+        self::assertSame([], $this->makeParser()->parse($file)['edges']);
+    }
+
+    public function test_this_prop_call_resolves_through_a_constructor_parameter_property(): void
+    {
+        $file = $this->createTempFile('ctor.ts', <<<'TS'
+class Mailer {
+  send(): void {}
+}
+
+export class Notifier {
+  constructor(private readonly mailer: Mailer, other: Mailer) {}
+
+  notify(): void {
+    this.mailer.send();
+    this.other.send();
+  }
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(
+            [['typescript:ctor.Notifier::notify', 'typescript:ctor.Mailer::send', 'ts_call', 'resolved']],
+            $this->edgeTuples($result)
+        );
+        // `other` has no modifier: it is a plain parameter, not a property.
+        self::assertCount(1, $result['unresolved']);
+        self::assertSame('this.other', $result['unresolved'][0]->receiver);
+    }
+
+    public function test_this_prop_call_resolves_through_a_typed_property(): void
+    {
+        $file = $this->createTempFile('prop.ts', <<<'TS'
+class Mailer {
+  send(): void {}
+}
+
+export class Notifier {
+  private mailer: Mailer | null = null;
+  names: string[] = [];
+  untyped = 1;
+
+  notify(): void {
+    this.mailer.send();
+    this.names.push('a');
+    this.untyped.toFixed();
+  }
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(
+            [['typescript:prop.Notifier::notify', 'typescript:prop.Mailer::send', 'ts_call', 'resolved']],
+            $this->edgeTuples($result)
+        );
+        self::assertSame(['this.untyped'], array_map(fn($u) => $u->receiver, $result['unresolved']));
+    }
+
+    public function test_typed_property_of_an_imported_class_becomes_an_import_placeholder_to_that_method(): void
+    {
+        $file = $this->createTempFile('imported-type.ts', <<<'TS'
+import { UserRepository } from './repos/user.repository';
+import { Logger } from 'winston';
+
+export class Service {
+  constructor(private repo: UserRepository, private log: Logger) {}
+
+  load(id: string): void {
+    this.repo.find(id);
+    this.log.info('x');
+  }
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(
+            [['typescript:imported-type.Service::load', 'ts_import:repos.user%2Erepository.UserRepository::find', 'import_call', 'resolved']],
+            $this->edgeTuples($result),
+            'a typed npm receiver is outside the project: neither edge nor unresolved'
+        );
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_parameter_and_local_types_resolve_the_receiver(): void
+    {
+        $file = $this->createTempFile('locals.ts', <<<'TS'
+class Mailer {
+  send(): void {}
+}
+
+export function run(mailer: Mailer, name: string): void {
+  mailer.send();
+  name.trim();
+  const other = new Mailer();
+  other.send();
+  const typed: Mailer = make();
+  typed.send();
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        $targets = array_map(fn($e) => $e->to(), $result['edges']);
+        self::assertSame(
+            array_fill(0, 3, 'typescript:locals.Mailer::send'),
+            array_values(array_filter($targets, fn($to) => str_contains($to, 'Mailer::send')))
+        );
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_untyped_receiver_is_unresolved_never_an_edge(): void
+    {
+        $file = $this->createTempFile('untyped.ts', <<<'TS'
+class Mailer {
+  send(): void {}
+}
+
+export function run(client, mailer: Mailer): void {
+  client.send();
+  const made = build();
+  made.send();
+  console.log('x');
+  JSON.stringify({});
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame([], $result['edges']);
+        self::assertSame(['client', 'made'], array_map(fn($u) => $u->receiver, $result['unresolved']));
+        self::assertSame(['send', 'send'], array_map(fn($u) => $u->method, $result['unresolved']));
+        self::assertSame([6, 8], array_map(fn($u) => $u->line, $result['unresolved']));
+    }
+
+    public function test_javascript_unresolved_calls_carry_the_javascript_language(): void
+    {
+        $file = $this->createTempFile('plain.js', <<<'JS'
+export function run(client) {
+  client.send();
+}
+JS);
+
+        $result = $this->makeParser('javascript')->parse($file);
+
+        self::assertCount(1, $result['unresolved']);
+        self::assertSame('javascript', $result['unresolved'][0]->language);
+        self::assertSame('javascript:plain::run', $result['unresolved'][0]->fromNodeId);
+    }
+
+    public function test_call_on_the_result_of_a_call_is_not_counted_as_a_receiver(): void
+    {
+        $file = $this->createTempFile('chain.ts', <<<'TS'
+export function run(items: Item[]): void {
+  build().then(done).catch(fail);
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_recursion_does_not_create_a_self_edge(): void
+    {
+        $file = $this->createTempFile('rec.ts', <<<'TS'
+export class Tree {
+  walk(depth: number): void {
+    this.walk(depth - 1);
+  }
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame([], $result['edges']);
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_namespace_import_call_targets_the_module_symbol(): void
+    {
+        $file = $this->createTempFile('ns.ts', <<<'TS'
+import * as utils from './utils';
+
+export function run(): void {
+  utils.slugify('x');
+}
+TS);
+
+        self::assertSame(
+            [['typescript:ns::run', 'ts_import:utils::slugify', 'import_call', 'resolved']],
+            $this->edgeTuples($this->makeParser()->parse($file))
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // export default class, re-exports, satisfies (T31)
+    // -------------------------------------------------------------------------
+
+    public function test_export_default_class_becomes_a_node_with_its_methods(): void
+    {
+        $file = $this->createTempFile('default.ts', <<<'TS'
+export default class Foo {
+  bar(): number {
+    return this.baz();
+  }
+
+  baz(): number {
+    return 1;
+  }
+}
+
+export default abstract class Base {
+  start(): void {
+    this.run();
+  }
+
+  run(): void {}
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(
+            [
+                'typescript:default.Foo::bar',
+                'typescript:default.Foo::baz',
+                'typescript:default.Base::start',
+                'typescript:default.Base::run',
+            ],
+            array_map(fn($n) => $n->id(), $result['nodes'])
+        );
+        self::assertSame([], $result['diagnostics']);
+        self::assertContains(
+            ['typescript:default.Foo::bar', 'typescript:default.Foo::baz', 'ts_call', 'resolved'],
+            $this->edgeTuples($result)
+        );
+    }
+
+    public function test_anonymous_default_class_stays_a_visible_diagnostic(): void
+    {
+        $file = $this->createTempFile('anon.ts', "export default class extends Base {\n  run(): void {}\n}\n");
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame([], $result['nodes']);
+        self::assertSame([['line' => 1, 'text' => 'export default class extends Base {']], $result['diagnostics']);
+    }
+
+    public function test_re_export_does_not_create_a_node_or_a_diagnostic(): void
+    {
+        $file = $this->createTempFile('barrel.ts', <<<'TS'
+export { Foo as Bar } from './x';
+export { Baz } from './y';
+export * from './z';
+
+export class Real {
+  run(): void {}
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(['typescript:barrel.Real::run'], array_map(fn($n) => $n->id(), $result['nodes']));
+        self::assertSame([], $result['diagnostics']);
+        // The re-exports are only pseudo-edges for CrossLanguageEdgeDetector, not calls between nodes.
+        self::assertSame(
+            ['ts_reexport'],
+            array_values(array_unique(array_map(fn($e) => $e->type(), $result['edges'])))
+        );
+    }
+
+    public function test_re_exports_are_recorded_for_the_detector_to_follow(): void
+    {
+        $file = $this->createTempFile('barrel.ts', <<<'TS'
+export { Foo as Bar, type Baz, default as Skipped } from './x';
+export {
+  Multi,
+} from './y';
+export * from './z';
+export * as ns from './w';
+export { External } from 'some-package';
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        $tuples = array_map(fn($e) => [$e->from(), $e->to(), $e->type(), $e->line()], $result['edges']);
+        self::assertSame([
+            ['ts_reexport:barrel::Bar', 'ts_reexport:x::Foo', 'ts_reexport', 1],
+            ['ts_reexport:barrel::Baz', 'ts_reexport:x::Baz', 'ts_reexport', 1],
+            ['ts_reexport:barrel::Multi', 'ts_reexport:y::Multi', 'ts_reexport', 2],
+            ['ts_reexport:barrel::*', 'ts_reexport:z::*', 'ts_reexport', 5],
+        ], $tuples);
+    }
+
+    public function test_satisfies_does_not_break_detection_around_it(): void
+    {
+        $file = $this->createTempFile('sat.ts', <<<'TS'
+const config = {
+  retries: 3,
+  handlers: { a: () => 1 },
+} satisfies Config;
+
+export const one = (n: number) => helper(n) satisfies number;
+
+export default {
+  name: 'x',
+} satisfies Plugin;
+
+export class Svc {
+  run(): void {
+    helper(1);
+  }
+}
+
+export function after(): void {
+  helper(1);
+}
+
+function helper(n: number): number {
+  return n;
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(
+            ['typescript:sat::one', 'typescript:sat.Svc::run', 'typescript:sat::after', 'typescript:sat::helper'],
+            array_map(fn($n) => $n->id(), $result['nodes'])
+        );
+        self::assertSame([], $result['diagnostics']);
+        self::assertEqualsCanonicalizing(
+            [
+                ['typescript:sat::one', 'typescript:sat::helper', 'ts_call', 'resolved'],
+                ['typescript:sat.Svc::run', 'typescript:sat::helper', 'ts_call', 'resolved'],
+                ['typescript:sat::after', 'typescript:sat::helper', 'ts_call', 'resolved'],
+            ],
+            $this->edgeTuples($result)
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // ID segments through the codec (T30)
+    // -------------------------------------------------------------------------
+
+    public function test_ids_with_awkward_file_names_round_trip_through_the_codec(): void
+    {
+        $dir = $this->tempDir . '/src/100%/a~b';
+        mkdir($dir, 0777, true);
+        $file = $dir . '/user.service.v2.ts';
+        file_put_contents($file, "export function run(): void {}\n");
+
+        $result = $this->makeParser()->parse($file);
+
+        $node = $result['nodes'][0];
+        self::assertSame('typescript:src.100%25.a%7Eb.user%2Eservice%2Ev2::run', $node->id());
+        $segments = explode('.', $node->class());
+        self::assertSame(
+            ['src', '100%', 'a~b', 'user.service.v2'],
+            array_map(\FlowEngine\Domain\Flow\NodeIdCodec::decodeTypeScriptSegment(...), $segments)
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // new X() is a call to X::constructor; calls on the declaration line
+    // -------------------------------------------------------------------------
+
+    public function test_new_of_an_imported_class_is_a_constructor_call_not_a_bare_call_to_the_class(): void
+    {
+        $file = $this->createTempFile('src/factory.ts', <<<'TS'
+import { Widget } from './models/widget';
+import * as W from './models/widget';
+
+export function make(): void {
+    const w = new Widget('a');
+    const x = new W.Widget('b');
+    const y = new Widget<string>('c');
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(
+            [
+                ['typescript:src.factory::make', 'ts_import:src.models.widget.Widget::constructor', 'import_call', 'resolved', 5],
+                ['typescript:src.factory::make', 'ts_import:src.models.widget.Widget::constructor', 'import_call', 'resolved', 6],
+                ['typescript:src.factory::make', 'ts_import:src.models.widget.Widget::constructor', 'import_call', 'resolved', 7],
+            ],
+            array_map(
+                static fn($e) => [$e->from(), $e->to(), $e->type(), $e->confidence(), $e->line()],
+                $result['edges']
+            )
+        );
+    }
+
+    public function test_new_of_a_class_of_the_same_file_links_only_a_declared_constructor(): void
+    {
+        $file = $this->createTempFile('same.ts', <<<'TS'
+class WithCtor {
+    constructor(private x: number) {}
+    other(): void {}
+}
+
+class WithoutCtor {
+    first(): void {}
+}
+
+export function run(): void {
+    new WithCtor(1);
+    new WithoutCtor();
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        self::assertSame(
+            [['typescript:same::run', 'typescript:same.WithCtor::constructor', 'ts_call', 'resolved']],
+            $this->edgeTuples($result)
+        );
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_calls_on_the_declaration_line_are_extracted_without_reading_the_name_as_a_call(): void
+    {
+        $file = $this->createTempFile('a.ts', <<<'TS'
+function gamma() { return 3; }
+function go() { return 1; }
+
+export function sameLine() { gamma(); }
+
+export class Svc {
+    go() { this.helper(); gamma(); }
+    helper() {}
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        $tuples = $this->edgeTuples($result);
+        self::assertContains(['typescript:a::sameLine', 'typescript:a::gamma', 'ts_call', 'resolved'], $tuples);
+        self::assertContains(['typescript:a.Svc::go', 'typescript:a.Svc::helper', 'ts_call', 'resolved'], $tuples);
+        self::assertContains(['typescript:a.Svc::go', 'typescript:a::gamma', 'ts_call', 'resolved'], $tuples);
+        // `go() {` declares the method: it is not a call to the top-level function `go`
+        self::assertNotContains(['typescript:a.Svc::go', 'typescript:a::go', 'ts_call', 'resolved'], $tuples);
+        self::assertCount(3, $tuples);
     }
 }
