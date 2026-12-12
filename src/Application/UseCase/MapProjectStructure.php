@@ -68,6 +68,9 @@ final class MapProjectStructure
         // Entrypoints: nodes with fan_in === 0, limit 15
         $fanInMap = [];
         foreach ($flow->edges() as $edge) {
+            if ($edge->isInferred()) {
+                continue; // fan-in = só arestas resolved
+            }
             $target = $edge->to();
             $fanInMap[$target] = ($fanInMap[$target] ?? 0) + 1;
         }

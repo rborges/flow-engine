@@ -1146,7 +1146,9 @@ DESC . ' ' . $supportSummary,
         $fanOut = [];
         foreach ($flow->edges() as $edge) {
             $fanOut[$edge->from()] = ($fanOut[$edge->from()] ?? 0) + 1;
-            $fanIn[$edge->to()] = ($fanIn[$edge->to()] ?? 0) + 1;
+            if (!$edge->isInferred()) { // fan-in = só arestas resolved
+                $fanIn[$edge->to()] = ($fanIn[$edge->to()] ?? 0) + 1;
+            }
         }
 
         $hotspots = [];

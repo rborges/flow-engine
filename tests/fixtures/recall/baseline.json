@@ -1,0 +1,22 @@
+{
+    "php-codeigniter": {
+        "recall": 0,
+        "forbidden": 0
+    },
+    "php-laravel": {
+        "recall": 0,
+        "forbidden": 0
+    },
+    "php-plain": {
+        "recall": 0.67,
+        "forbidden": 0
+    },
+    "python-plain": {
+        "recall": 0.83,
+        "forbidden": 0
+    },
+    "typescript-plain": {
+        "recall": 0,
+        "forbidden": 1
+    }
+}

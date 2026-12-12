@@ -64,6 +64,10 @@ analysis configuration so Docker, proxy, web, scripts, and file inventory stay a
 configuration is invalid or a source root is unreadable. Invalid source configuration is reported as
 a non-blocking warning in the infrastructure response.
 
+## Caller Evidence
+
+`fanIn` is the number of `resolved` callers, a proven minimum. `flow_impact`, `flow_risk` and `flow_lookup` (node and entrypoint targets) add `fanInIsLowerBound` (boolean), `inferredCallers` (node IDs) and `possibleCallers` (up to 20 items with `fromNodeId`, `file`, `line` and `receiver`) with `possibleCallersTotal`. Treat a `true` `fanInIsLowerBound` as "do not conclude this method is unused or safe to change". `flow_map` adds `project.callResolution` with `resolved`, `inferred`, `unresolved`, `unresolvedTracked`, `unresolvedRatio` and, for multi-language projects, `byLanguage` (catalog maps carry one `callResolution` per entry of `structure.services`). Only PHP records unresolved calls today: for other languages `unresolvedTracked` is `false` and `unresolvedRatio` is `null` (not `0`), meaning "unknown", not "all resolved". See [concepts](concepts.md#edge).
+
 ## Tool Annotations
 
 Every tool declares the standard [MCP tool annotations](https://modelcontextprotocol.io/specification/2025-03-26/server/tools#tool-annotations)

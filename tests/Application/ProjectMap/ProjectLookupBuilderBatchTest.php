@@ -280,6 +280,33 @@ final class ProjectLookupBuilderBatchTest extends TestCase
         }
     }
 
+    public function test_catalog_node_lookup_keeps_caller_evidence_and_snippet(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'lookup_');
+        file_put_contents($file, "<?php\nclass Svc {\n    public function run() {}\n}\n");
+
+        try {
+            $target = new Node('App\\Svc', 'run', $file, 3);
+            $caller = new Node('App\\Job', 'handle', $this->f(), 10);
+            $flow = $this->buildFlow(
+                [$target, $caller],
+                [new Edge($caller->id(), $target->id(), 'run', 'method_call')]
+            );
+            $service = new ServiceInfo(name: 'svc-a', root: '/a', flow: $flow, files: []);
+
+            $dto = $this->builder->lookupCatalog('/tmp/catalog.json', [], [$service], 'node', $target->id(), 'json', 1);
+
+            $this->assertInstanceOf(\FlowEngine\Application\DTO\ProjectLookupDTO::class, $dto);
+            $payload = $dto->toArray();
+            $this->assertArrayHasKey('fanInIsLowerBound', $payload, 'callerEvidence lost in catalog mode');
+            $this->assertArrayHasKey('possibleCallersTotal', $payload);
+            $this->assertArrayHasKey('snippet', $payload, 'snippet lost in catalog mode');
+            $this->assertSame('svc-a', $payload['context']['service']);
+        } finally {
+            unlink($file);
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Scenario P2: invalid targetType in batch throws, not silently goes to notFound
     // -------------------------------------------------------------------------

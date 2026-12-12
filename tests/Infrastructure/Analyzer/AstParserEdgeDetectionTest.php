@@ -465,6 +465,116 @@ class BugsCommand {
         $this->assertContains('FlowEngine\Application\UseCase\AnalyzeBugs::execute', $edgeTargets);
     }
 
+    private const UNRESOLVED_FIXTURE = '<?php
+namespace App;
+class Mailer { public function send(): void {} }
+class Job {
+    private $mailer;
+    public function handle(Mailer $m): void { $m->send(); }
+    public function notify(): void { $this->mailer->send(); }
+    public function dynamic($o, $n): void { $o->$n(); }
+    public function send(): void {}
+}
+class Svc {
+    private Mailer $mailer;
+    public function run(): void { $this->mailer->send(); }
+}
+';
+
+    public function test_untyped_receivers_do_not_invent_same_class_edges(): void
+    {
+        $result = $this->parser->parse($this->createTempFile(self::UNRESOLVED_FIXTURE));
+
+        $pairs = array_map(fn($e) => $e->from() . ' -> ' . $e->to(), $result['edges']);
+
+        $this->assertNotContains('App\Job::notify -> App\Job::send', $pairs);
+        $this->assertNotContains('App\Svc::run -> App\Svc::send', $pairs);
+        $this->assertNotContains('App\Job::handle -> App\Job::send', $pairs);
+    }
+
+    public function test_untyped_receivers_are_recorded_as_unresolved_calls(): void
+    {
+        $result = $this->parser->parse($this->createTempFile(self::UNRESOLVED_FIXTURE));
+
+        $byOrigin = [];
+        foreach ($result['unresolved'] as $call) {
+            $byOrigin[$call->fromNodeId][] = $call;
+        }
+
+        // Propriedade tipada so por declaracao (sem __construct) ainda nao e tipada
+        // pelo analisador: vira chamada nao resolvida em vez de aresta inventada.
+        $this->assertSame('$this->mailer', $byOrigin['App\Svc::run'][0]->receiver);
+
+        $handle = $byOrigin['App\Job::handle'][0];
+        $this->assertSame('send', $handle->method);
+        $this->assertSame('$m', $handle->receiver);
+        $this->assertSame('php', $handle->language);
+        $this->assertSame(6, $handle->line);
+
+        $notify = $byOrigin['App\Job::notify'][0];
+        $this->assertSame('send', $notify->method);
+        $this->assertSame('$this->mailer', $notify->receiver);
+
+        $dynamic = $byOrigin['App\Job::dynamic'][0];
+        $this->assertNull($dynamic->method);
+        $this->assertSame('$o', $dynamic->receiver);
+    }
+
+    public function test_constructor_typed_property_still_resolves_to_an_edge(): void
+    {
+        $result = $this->parser->parse($this->createTempFile('<?php
+namespace App;
+class Mailer { public function send(): void {} }
+class Svc {
+    public function __construct(private Mailer $mailer) {}
+    public function run(): void { $this->mailer->send(); }
+}
+'));
+
+        $pairs = array_map(fn($e) => $e->from() . ' -> ' . $e->to(), $result['edges']);
+
+        $this->assertContains('App\Svc::run -> App\Mailer::send', $pairs);
+        $this->assertSame([], $result['unresolved']);
+    }
+
+    public function test_chain_through_non_fluent_method_is_unresolved_not_invented(): void
+    {
+        $result = $this->parser->parse($this->createTempFile('<?php
+namespace App;
+class Svc {
+    private $loose;
+    public function run(): void { $this->repo()->save(); }
+    public function repo() { return $this->loose; }
+    public function save(): void {}
+}
+'));
+
+        $pairs = array_map(fn($e) => $e->from() . ' -> ' . $e->to(), $result['edges']);
+
+        $this->assertNotContains('App\Svc::run -> App\Svc::save', $pairs);
+        $this->assertContains('App\Svc::run -> App\Svc::repo', $pairs);
+
+        $unresolved = array_values(array_filter($result['unresolved'], fn($c) => $c->method === 'save'));
+        $this->assertCount(1, $unresolved);
+        $this->assertSame('$this->repo()', $unresolved[0]->receiver);
+    }
+
+    public function test_chain_through_self_typed_fluent_method_resolves(): void
+    {
+        $result = $this->parser->parse($this->createTempFile('<?php
+namespace App;
+class Svc {
+    public function run(): void { $this->with()->save(); }
+    public function with(): static { return clone $this; }
+    public function save(): void {}
+}
+'));
+
+        $pairs = array_map(fn($e) => $e->from() . ' -> ' . $e->to(), $result['edges']);
+
+        $this->assertContains('App\Svc::run -> App\Svc::save', $pairs);
+    }
+
     private function createTempFile(string $content): string
     {
         $file = $this->tempDir . '/' . uniqid('test_', true) . '.php';

@@ -7,6 +7,7 @@ use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;
 use FlowEngine\Domain\Flow\ProjectRelativePath;
+use FlowEngine\Domain\Flow\UnresolvedCall;
 
 /**
  * Contexto compartilhado entre todos os visitors.
@@ -30,6 +31,9 @@ final class VisitorContext
 
     /** @var Edge[] Edges coletadas */
     private array $edges = [];
+
+    /** @var UnresolvedCall[] Chamadas cujo receptor não foi tipado */
+    private array $unresolvedCalls = [];
 
     /** @var SymbolDTO[] Top-level symbols (imports, exports, functions, consts) */
     private array $symbols = [];
@@ -75,6 +79,14 @@ final class VisitorContext
      * @var array<string, string>
      */
     private array $propertyTypes = [];
+
+    /**
+     * Metodos da classe atual que devolvem a propria instancia
+     * (`return $this` ou tipo de retorno self/static), chaveados em minusculas.
+     *
+     * @var array<string, true>
+     */
+    private array $selfReturningMethods = [];
 
     /**
      * Maps local variable name → resolved FQN within the current method.
@@ -274,6 +286,29 @@ final class VisitorContext
         $this->currentClassIsTrait = false;
         $this->classHttpBasePath = null;
         $this->propertyTypes = [];
+        $this->selfReturningMethods = [];
+    }
+
+    /**
+     * @internal
+     * @param string[] $methods nomes de metodos que devolvem a propria instancia
+     */
+    public function setSelfReturningMethods(array $methods): void
+    {
+        $this->selfReturningMethods = [];
+        foreach ($methods as $method) {
+            $this->selfReturningMethods[strtolower($method)] = true;
+        }
+    }
+
+    /**
+     * True quando o metodo da classe atual declara devolver a propria instancia.
+     *
+     * @internal
+     */
+    public function isSelfReturningMethod(string $method): bool
+    {
+        return isset($this->selfReturningMethods[strtolower($method)]);
     }
 
     /**
@@ -531,6 +566,25 @@ final class VisitorContext
     public function getEdges(): array
     {
         return $this->edges;
+    }
+
+    /**
+     * Registra uma chamada de método cujo receptor não pôde ser tipado.
+     *
+     * @internal
+     */
+    public function addUnresolvedCall(UnresolvedCall $call): void
+    {
+        $this->unresolvedCalls[] = $call;
+    }
+
+    /**
+     * @internal
+     * @return UnresolvedCall[]
+     */
+    public function getUnresolvedCalls(): array
+    {
+        return $this->unresolvedCalls;
     }
 
     /**

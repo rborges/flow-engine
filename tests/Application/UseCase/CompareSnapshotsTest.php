@@ -8,6 +8,7 @@ use FlowEngine\Application\UseCase\AnalyzeCycles;
 use FlowEngine\Application\UseCase\AnalyzeArchitecture;
 use FlowEngine\Application\UseCase\AnalyzeOrphans;
 use FlowEngine\Application\DTO\SnapshotComparisonDTO;
+use FlowEngine\Domain\Flow\NodeIdFormat;
 use FlowEngine\Infrastructure\Cache\SnapshotStore;
 use FlowEngine\Domain\Flow\Node;
 use Tests\Support\InMemoryFlowRepository;
@@ -83,7 +84,7 @@ final class CompareSnapshotsTest extends TestCase
             ],
         ];
 
-        $store->save('baseline', $baselineData);
+        $store->save('baseline', ['analyzerSchemaVersion' => NodeIdFormat::VERSION] + $baselineData);
 
         $useCase = new CompareSnapshots(
             new AnalyzeMetrics($repo),
@@ -128,7 +129,7 @@ final class CompareSnapshotsTest extends TestCase
             'complexity' => ['avgComplexity' => 0, 'complexMethods' => []],
         ];
 
-        $store->save('baseline', $baselineData);
+        $store->save('baseline', ['analyzerSchemaVersion' => NodeIdFormat::VERSION] + $baselineData);
 
         $useCase = new CompareSnapshots(
             new AnalyzeMetrics($repo),

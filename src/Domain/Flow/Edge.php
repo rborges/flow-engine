@@ -21,12 +21,50 @@ namespace FlowEngine\Domain\Flow;
  */
 final class Edge
 {
+    /** Alvo determinado pelo código (tipo declarado, new, $this). */
+    public const RESOLVED = 'resolved';
+
+    /** Alvo deduzido por hierarquia (CHA) ou convenção de framework, sem tipo explícito. */
+    public const INFERRED = 'inferred';
+
     public function __construct(
         private string $fromNodeId,
         private string $toNodeId,
         private string $method,
-        private string $type = 'method_call' // Default: backward compatible
+        private string $type = 'method_call', // Default: backward compatible
+        private string $confidence = self::RESOLVED
     ) {
+        if ($confidence !== self::RESOLVED && $confidence !== self::INFERRED) {
+            throw new \InvalidArgumentException(sprintf(
+                "Invalid edge confidence '%s'; expected '%s' or '%s'.",
+                $confidence,
+                self::RESOLVED,
+                self::INFERRED
+            ));
+        }
+    }
+
+    /**
+     * Nova aresta com outros extremos, preservando method, type e confidence.
+     */
+    public function withEndpoints(string $from, string $to): self
+    {
+        return new self($from, $to, $this->method, $this->type, $this->confidence);
+    }
+
+    /**
+     * 'resolved' ou 'inferred'.
+     *
+     * @api
+     */
+    public function confidence(): string
+    {
+        return $this->confidence;
+    }
+
+    public function isInferred(): bool
+    {
+        return $this->confidence === self::INFERRED;
     }
     
     /**

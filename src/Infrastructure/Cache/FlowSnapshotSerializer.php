@@ -11,6 +11,7 @@ use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Flow;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\SymbolIndex;
+use FlowEngine\Domain\Flow\UnresolvedCall;
 use FlowEngine\Domain\Node\NodeVisibility;
 
 final class FlowSnapshotSerializer implements FlowSnapshotExporterPort
@@ -35,6 +36,11 @@ final class FlowSnapshotSerializer implements FlowSnapshotExporterPort
             $flow->symbols()->all()
         );
 
+        $unresolvedCalls = array_map(
+            fn(UnresolvedCall $call) => $call->toArray(),
+            $flow->unresolvedCalls()
+        );
+
         return [
             'stats' => [
                 'nodeCount'   => $flow->nodeCount(),
@@ -44,6 +50,7 @@ final class FlowSnapshotSerializer implements FlowSnapshotExporterPort
             'nodes'   => $nodes,
             'edges'   => $edges,
             'symbols' => $symbols,
+            'unresolvedCalls' => $unresolvedCalls,
         ];
     }
 
@@ -125,7 +132,8 @@ final class FlowSnapshotSerializer implements FlowSnapshotExporterPort
                 $edgeData['from'] ?? '',
                 $edgeData['to'] ?? '',
                 $edgeData['method'] ?? '',
-                $edgeData['type'] ?? 'method_call'
+                $edgeData['type'] ?? 'method_call',
+                $edgeData['confidence'] ?? Edge::RESOLVED
             );
         }
 
@@ -141,7 +149,12 @@ final class FlowSnapshotSerializer implements FlowSnapshotExporterPort
             );
         }
 
-        return new Flow($nodes, $edges, new SymbolIndex($symbols));
+        $unresolvedCalls = array_map(
+            static fn(array $call) => UnresolvedCall::fromArray($call),
+            $data['unresolvedCalls'] ?? []
+        );
+
+        return new Flow($nodes, $edges, new SymbolIndex($symbols), $unresolvedCalls);
     }
 
     /** @param array<string, mixed> $data */
@@ -152,6 +165,7 @@ final class FlowSnapshotSerializer implements FlowSnapshotExporterPort
             || !is_array($data['nodes'] ?? null)
             || !is_array($data['edges'] ?? null)
             || !is_array($data['symbols'] ?? null)
+            || (array_key_exists('unresolvedCalls', $data) && !is_array($data['unresolvedCalls']))
             || !is_int($data['stats']['nodeCount'] ?? null)
             || !is_int($data['stats']['edgeCount'] ?? null)
             || !is_int($data['stats']['symbolCount'] ?? null)
@@ -182,8 +196,16 @@ final class FlowSnapshotSerializer implements FlowSnapshotExporterPort
             $nodeIds[$node['id']] = true;
         }
         foreach ($data['edges'] as $edge) {
-            if (!$this->hasStringFields($edge, ['from', 'to', 'method', 'type'])) {
+            if (
+                !$this->hasStringFields($edge, ['from', 'to', 'method', 'type'])
+                || (isset($edge['confidence']) && !in_array($edge['confidence'], [Edge::RESOLVED, Edge::INFERRED], true))
+            ) {
                 throw new \RuntimeException('Invalid flow cache edge structure');
+            }
+        }
+        foreach ($data['unresolvedCalls'] ?? [] as $call) {
+            if (!UnresolvedCall::isValidArray($call)) {
+                throw new \RuntimeException('Invalid flow cache unresolved call structure');
             }
         }
         foreach ($data['symbols'] as $symbol) {

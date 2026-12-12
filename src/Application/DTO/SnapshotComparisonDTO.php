@@ -18,6 +18,8 @@ final readonly class SnapshotComparisonDTO
      * @param array{new: array, resolved: array, totalDelta: int} $orphans Orphan changes
      * @param array{improved: array, degraded: array, avgDelta: float} $complexity Complexity changes
      * @param array{improved: int, degraded: int, unchanged: int} $summary Overall summary
+     * @param bool $comparable False when the baseline node-id format differs from the current one; diffs are then empty
+     * @param string[] $warnings Why the comparison is not trustworthy, if so
      */
     public function __construct(
         public string $baselineLabel,
@@ -27,7 +29,9 @@ final readonly class SnapshotComparisonDTO
         public array $violations,
         public array $orphans,
         public array $complexity,
-        public array $summary
+        public array $summary,
+        public bool $comparable = true,
+        public array $warnings = []
     ) {
     }
 
@@ -45,6 +49,8 @@ final readonly class SnapshotComparisonDTO
             'orphans' => $this->orphans,
             'complexity' => $this->complexity,
             'summary' => $this->summary,
+            'comparable' => $this->comparable,
+            'warnings' => $this->warnings,
         ];
     }
 

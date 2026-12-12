@@ -17,6 +17,7 @@ final readonly class ProjectLookupDTO
      * @param string[] $warnings
      * @param array<string, mixed>|null $context
      * @param array<string, mixed> $metadata
+     * @param array<string, mixed> $callerEvidence CallerEvidence::payload() for node targets; empty otherwise
      */
     public function __construct(
         public string $kind,
@@ -33,6 +34,7 @@ final readonly class ProjectLookupDTO
         public ?array $context = null,
         public array $metadata = [],
         public ?string $snippet = null,
+        public array $callerEvidence = [],
     ) {
     }
 
@@ -64,6 +66,8 @@ final readonly class ProjectLookupDTO
         if ($this->snippet !== null) {
             $payload['snippet'] = $this->snippet;
         }
+
+        $payload = array_merge($payload, $this->callerEvidence);
 
         return $payload;
     }

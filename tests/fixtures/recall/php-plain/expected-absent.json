@@ -1,0 +1,6 @@
+[
+  { "from": "App\\Notifier::notifyUntyped", "to": "App\\Notifier::send" },
+  { "from": "App\\Notifier::notifySetter", "to": "App\\Notifier::send" },
+  { "from": "App\\Notifier::notifyParam", "to": "App\\Notifier::send" },
+  { "from": "App\\Notifier::notifyChained", "to": "App\\Notifier::save" }
+]

@@ -1,0 +1,4 @@
+[
+  { "from": "App\\Jobs\\ProcessReport::handle", "to": "App\\Jobs\\ProcessReport::build" },
+  { "from": "App\\Http\\Controllers\\ReportController::show", "to": "App\\Http\\Controllers\\ReportController::build" }
+]

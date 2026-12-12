@@ -23,6 +23,7 @@ final readonly class NodeImpactReportDTO
      * @param array<string, mixed> $riskSummary RiskScore->toArray()
      * @param array<int, array<string, mixed>> $potentialBugs Bug entries from BugReportDTO (optional)
      * @param array<string, mixed> $metadata Optional transport metadata
+     * @param array<string, mixed> $callerEvidence CallerEvidence::payload(): fanInIsLowerBound, inferredCallers, possibleCallers, possibleCallersTotal
      */
     public function __construct(
         public string $nodeId,
@@ -38,6 +39,7 @@ final readonly class NodeImpactReportDTO
         public array $riskSummary,
         public array $potentialBugs = [],
         public array $metadata = [],
+        public array $callerEvidence = [],
     ) {
     }
 
@@ -60,6 +62,8 @@ final readonly class NodeImpactReportDTO
             'riskSummary'   => $this->riskSummary,
             'potentialBugs' => $this->potentialBugs,
         ];
+
+        $payload = array_merge($payload, $this->callerEvidence);
 
         if ($this->metadata !== []) {
             $payload['metadata'] = $this->metadata;

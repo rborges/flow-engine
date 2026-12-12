@@ -163,6 +163,7 @@ final class PredictViolationsTest extends TestCase
     {
         // Save a baseline that already contains the violation
         $this->store->save('baseline-same', [
+            'analyzerSchemaVersion' => \FlowEngine\Domain\Flow\NodeIdFormat::VERSION,
             'architecture' => [
                 'isClean'          => false,
                 'totalViolations'  => 1,
@@ -194,6 +195,7 @@ final class PredictViolationsTest extends TestCase
     {
         // Baseline had no violations
         $this->store->save('baseline-clean', [
+            'analyzerSchemaVersion' => \FlowEngine\Domain\Flow\NodeIdFormat::VERSION,
             'architecture' => [
                 'isClean'          => true,
                 'totalViolations'  => 0,
@@ -215,6 +217,7 @@ final class PredictViolationsTest extends TestCase
     {
         // Baseline had a violation that is now gone (clean codebase)
         $this->store->save('baseline-dirty', [
+            'analyzerSchemaVersion' => \FlowEngine\Domain\Flow\NodeIdFormat::VERSION,
             'architecture' => [
                 'isClean'          => false,
                 'totalViolations'  => 1,

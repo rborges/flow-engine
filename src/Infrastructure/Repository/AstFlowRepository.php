@@ -7,6 +7,7 @@ use FlowEngine\Domain\Contracts\FlowRepository;
 use FlowEngine\Domain\Contracts\Flow as FlowContract;
 use FlowEngine\Domain\Flow\Flow;
 use FlowEngine\Domain\Flow\SymbolIndex;
+use FlowEngine\Domain\Flow\UnresolvedCall;
 
 use FlowEngine\Domain\Contracts\ProjectContext;
 use FlowEngine\Domain\Flow\Edge;
@@ -102,6 +103,7 @@ final class AstFlowRepository implements FlowRepository
         $newMap  = [];
         $nodesByFile = [];
         $edgesByFile = [];
+        $unresolvedByFile = [];
         $symbols = [];
         $guard = new SourceFileGuard();
         $skipped = [];
@@ -140,15 +142,21 @@ final class AstFlowRepository implements FlowRepository
                     'to'     => $e->to(),
                     'method' => $e->method(),
                     'type'   => $e->type(),
+                    'confidence' => $e->confidence(),
                 ], $ast['edges'] ?? []);
+                $rawUnresolved = array_map(
+                    fn(UnresolvedCall $c) => $c->toArray(),
+                    $ast['unresolved'] ?? []
+                );
                 $rawSymbols = array_map(fn(SymbolDTO $s) => $s->toArray(), $ast['symbols'] ?? []);
-                $entry = ['fp' => $fp, 'nodes' => $rawNodes, 'edges' => $rawEdges, 'symbols' => $rawSymbols];
+                $entry = ['fp' => $fp, 'nodes' => $rawNodes, 'edges' => $rawEdges, 'symbols' => $rawSymbols, 'unresolved' => $rawUnresolved];
             }
 
             $newMap[$file] = $entry;
 
             $nodesByFile[$file] = [];
             $edgesByFile[$file] = [];
+            $unresolvedByFile[$file] = [];
 
             foreach ($entry['nodes'] as $nd) {
                 $nodesByFile[$file][] = new Node(
@@ -162,7 +170,16 @@ final class AstFlowRepository implements FlowRepository
                 );
             }
             foreach ($entry['edges'] as $ed) {
-                $edgesByFile[$file][] = new Edge($ed['from'], $ed['to'], $ed['method'], $ed['type']);
+                $edgesByFile[$file][] = new Edge(
+                    $ed['from'],
+                    $ed['to'],
+                    $ed['method'],
+                    $ed['type'],
+                    $ed['confidence'] ?? Edge::RESOLVED
+                );
+            }
+            foreach ($entry['unresolved'] ?? [] as $ud) {
+                $unresolvedByFile[$file][] = UnresolvedCall::fromArray($ud);
             }
             foreach ($entry['symbols'] ?? [] as $sd) {
                 $symbols[] = new SymbolDTO(
@@ -181,7 +198,8 @@ final class AstFlowRepository implements FlowRepository
         $disambiguated = (new NodeIdDisambiguator())->apply(
             $nodesByFile,
             $edgesByFile,
-            $this->context->rootPath()
+            $this->context->rootPath(),
+            $unresolvedByFile
         );
 
         $nodes = $disambiguated['nodes'];
@@ -198,7 +216,7 @@ final class AstFlowRepository implements FlowRepository
         }
 
         $symbolIndex = new SymbolIndex($symbols);
-        $flow = $this->builder->build($nodes, $edges, $symbolIndex);
+        $flow = $this->builder->build($nodes, $edges, $symbolIndex, $disambiguated['unresolved']);
         $duplicateIds = $this->builder->lastDuplicateIds();
 
         $this->assertSourceStateUnchanged($sourceFingerprints, $configPath, $configFingerprint);

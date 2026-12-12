@@ -170,6 +170,7 @@ final class AstParser implements FileParser
             'nodes'   => $context->getNodes(),
             'edges'   => $context->getEdges(),
             'symbols' => $context->getSymbols(),
+            'unresolved' => $context->getUnresolvedCalls(),
         ];
     }
 

@@ -3,6 +3,7 @@
 namespace FlowEngine\Application\UseCase;
 
 use FlowEngine\Application\DTO\PredictViolationsDTO;
+use FlowEngine\Domain\Analysis\BaselineCompatibility;
 use FlowEngine\Domain\Contracts\SnapshotStorePort;
 
 /**
@@ -43,6 +44,11 @@ final class PredictViolations
 
         if ($baselineLabel !== null) {
             $snapshot           = $this->snapshotStore->load($baselineLabel);
+            BaselineCompatibility::assertComparable(
+                $baselineLabel,
+                $snapshot,
+                $this->snapshotStore->analyzerSchemaVersion()
+            );
             $baselineViolations = $snapshot['architecture']['violations'] ?? [];
 
             $currentKeys  = $this->violationKeys($currentViolations);

@@ -69,6 +69,9 @@ final class ClassVisitor implements NodeVisitor
         // Extrair atributos PHP 8 da classe (#[Controller], #[AsCommand], etc.)
         $context->setClassAttributes($this->extractAttributeNames($node->attrGroups));
 
+        // Metodos fluentes (devolvem $this): permitem resolver $this->a()->b()
+        $context->setSelfReturningMethods($this->findSelfReturningMethods($node));
+
         // Extract HTTP base path from class-level #[Route('/prefix')] if present
         $context->setClassHttpBasePath($this->extractHttpBasePath($node->attrGroups));
 
@@ -88,6 +91,61 @@ final class ClassVisitor implements NodeVisitor
                 $this->processInterfaceImplementation($interface, $context);
             }
         }
+    }
+
+    /**
+     * Metodos da classe que devolvem a propria instancia: tipo de retorno
+     * self/static ou corpo cujos `return` sao todos `return $this;`.
+     *
+     * @return string[]
+     */
+    private function findSelfReturningMethods(Node\Stmt\Class_ $class): array
+    {
+        $methods = [];
+        foreach ($class->getMethods() as $method) {
+            $returnType = $method->returnType;
+            if ($returnType instanceof Node\Name && in_array(strtolower($returnType->toString()), ['self', 'static'], true)) {
+                $methods[] = $method->name->toString();
+                continue;
+            }
+
+            if ($returnType === null && $this->onlyReturnsThis($method)) {
+                $methods[] = $method->name->toString();
+            }
+        }
+
+        return $methods;
+    }
+
+    private function onlyReturnsThis(Node\Stmt\ClassMethod $method): bool
+    {
+        $collector = new class extends \PhpParser\NodeVisitorAbstract {
+            public int $returns = 0;
+            public int $returnsThis = 0;
+
+            public function enterNode(Node $node)
+            {
+                if ($node instanceof Node\Expr\Closure
+                    || $node instanceof Node\Expr\ArrowFunction
+                    || $node instanceof Node\Stmt\Function_
+                    || $node instanceof Node\Stmt\Class_) {
+                    return \PhpParser\NodeVisitor::DONT_TRAVERSE_CHILDREN;
+                }
+                if ($node instanceof Node\Stmt\Return_) {
+                    $this->returns++;
+                    if ($node->expr instanceof Node\Expr\Variable && $node->expr->name === 'this') {
+                        $this->returnsThis++;
+                    }
+                }
+
+                return null;
+            }
+        };
+
+        $traverser = new \PhpParser\NodeTraverser($collector);
+        $traverser->traverse($method->stmts ?? []);
+
+        return $collector->returns > 0 && $collector->returns === $collector->returnsThis;
     }
 
     /**

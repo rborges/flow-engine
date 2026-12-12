@@ -1,0 +1,4 @@
+{
+  "typescript:src.user%2Eservice.UserService::normalize": ["typescript:src.user%2Eservice.UserService::getUser"],
+  "typescript:src.helpers::formatName": ["typescript:src.user%2Eservice.UserService::normalize"]
+}

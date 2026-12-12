@@ -2,7 +2,9 @@
 
 namespace Tests\Application\CLI;
 
+use FlowEngine\Infrastructure\Cache\SnapshotStore;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\TestProjectContext;
 
 final class CliExitCodeContractTest extends TestCase
 {
@@ -22,6 +24,37 @@ final class CliExitCodeContractTest extends TestCase
     {
         [$code] = $this->runCli(['remediation-proposals', '.', '--format=xml']);
         $this->assertSame(1, $code);
+    }
+
+    public function test_snapshot_compare_exits_non_zero_when_baseline_is_not_comparable(): void
+    {
+        $tmp = sys_get_temp_dir() . '/cli-snapshot-' . uniqid();
+        $project = $tmp . '/project';
+        mkdir($project . '/src', 0777, true);
+        file_put_contents($project . '/src/A.php', "<?php\nnamespace App;\nclass A { public function a(): void {} }\n");
+
+        $previous = getenv('FLOW_ENGINE_STATE_DIR');
+        putenv('FLOW_ENGINE_STATE_DIR=' . $tmp . '/state');
+
+        try {
+            // Baseline without analyzerSchemaVersion: saved by an older engine.
+            (new SnapshotStore(new TestProjectContext($project)))->save('legacy', ['metrics' => ['totalNodes' => 1]]);
+
+            [$code, $stdout] = $this->runCli(['snapshot', $project, '--compare=legacy']);
+
+            $this->assertStringContainsString('"comparable": false', $stdout);
+            $this->assertSame(1, $code);
+
+            // A snapshot saved by this engine stays comparable and exits 0.
+            [$saveCode] = $this->runCli(['snapshot', $project, '--save=fresh']);
+            $this->assertSame(0, $saveCode);
+            [$okCode, $okOut] = $this->runCli(['snapshot', $project, '--compare=fresh']);
+            $this->assertStringContainsString('"comparable": true', $okOut);
+            $this->assertSame(0, $okCode);
+        } finally {
+            putenv($previous === false ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $previous);
+            exec('rm -rf ' . escapeshellarg($tmp));
+        }
     }
 
     /**
