@@ -5,6 +5,7 @@ namespace Tests\Infrastructure\Repository;
 use FlowEngine\Domain\Flow\DefaultNodeFactory;
 use PHPUnit\Framework\TestCase;
 use FlowEngine\Infrastructure\Repository\AstFlowRepository;
+use FlowEngine\Infrastructure\Repository\SourcesChangedDuringAnalysisException;
 use FlowEngine\Infrastructure\Analyzer\ProjectScanner;
 use FlowEngine\Infrastructure\Analyzer\FileParser;
 use FlowEngine\Infrastructure\Analyzer\AstParser;
@@ -106,7 +107,7 @@ final class AstFlowRepositoryTest extends TestCase
         try {
             $repository->analyze();
             self::fail('Analysis should reject a source mutation');
-        } catch (\RuntimeException $error) {
+        } catch (SourcesChangedDuringAnalysisException $error) {
             self::assertStringContainsString('changed during analysis', $error->getMessage());
             $cacheDirectory = StateDirectory::forProjectRoot($root) . '/cache';
             self::assertFileDoesNotExist($cacheDirectory . '/flow.json.gz');
@@ -203,7 +204,7 @@ final class AstFlowRepositoryTest extends TestCase
         try {
             $repository->analyze();
             self::fail('Cache hit should reject changed scan membership');
-        } catch (\RuntimeException $error) {
+        } catch (SourcesChangedDuringAnalysisException $error) {
             self::assertStringContainsString('changed during analysis', $error->getMessage());
         } finally {
             putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);
@@ -249,7 +250,7 @@ final class AstFlowRepositoryTest extends TestCase
         try {
             $repository->analyze();
             self::fail('Analysis should reject a mutation during graph construction');
-        } catch (\RuntimeException $error) {
+        } catch (SourcesChangedDuringAnalysisException $error) {
             self::assertStringContainsString('changed during analysis', $error->getMessage());
         } finally {
             putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);

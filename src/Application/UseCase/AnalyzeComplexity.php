@@ -4,19 +4,24 @@ namespace FlowEngine\Application\UseCase;
 
 use FlowEngine\Application\DTO\ComplexityReportDTO;
 use FlowEngine\Domain\Analysis\ComplexityAnalyzer;
+use FlowEngine\Domain\Contracts\BranchComplexityCounter;
 use FlowEngine\Domain\Contracts\FlowRepository;
 
 final class AnalyzeComplexity
 {
+    /**
+     * @param BranchComplexityCounter[] $counters Contadores de ramos para linguagens nao-PHP
+     */
     public function __construct(
-        private FlowRepository $repository
+        private FlowRepository $repository,
+        private array $counters = []
     ) {
     }
 
     public function execute(): ComplexityReportDTO
     {
         $flow = $this->repository->getFlow();
-        $analyzer = new ComplexityAnalyzer($flow);
+        $analyzer = new ComplexityAnalyzer($flow, $this->counters);
 
         $stats = $analyzer->stats();
         $complexMethods = [];
@@ -37,7 +42,8 @@ final class AnalyzeComplexity
             maxComplexity: $stats['maxComplexity'],
             minComplexity: $stats['minComplexity'],
             byLevel: $stats['byLevel'],
-            complexMethods: $complexMethods
+            complexMethods: $complexMethods,
+            notComputed: $stats['notComputed']
         );
     }
 }

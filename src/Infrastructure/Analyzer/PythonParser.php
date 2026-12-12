@@ -29,7 +29,8 @@ use FlowEngine\Domain\Flow\NodeFactory;
  *   classes: array<string, array{methods: array<string, string>, parents: string[], attrs: array<string, string>}>,
  *   imports: array<string, array{module: string, name: ?string}>,
  *   signatureEnd: array<int, int>,
- *   paramTypes: array<int, array<string, string>>
+ *   paramTypes: array<int, array<string, string>>,
+ *   diagnostics: array<int, array{line: int, text: string}>
  * }
  * @phpstan-type PyContext array{file: string, index: PyIndex}
  */
@@ -50,13 +51,16 @@ final class PythonParser implements FileParser
     }
 
     /**
-     * @return array{nodes: Node[], edges: Edge[]}
+     * `diagnostics` lists declarations (`def`/`async def`/`class`) the parser saw by
+     * prefix but could not model, so a silent gap in the graph becomes a visible one.
+     *
+     * @return array{nodes: Node[], edges: Edge[], diagnostics: array<int, array{line: int, text: string}>}
      */
     public function parse(string $file): array
     {
         $lines = $this->readLines($file);
         if ($lines === null) {
-            return ['nodes' => [], 'edges' => []];
+            return ['nodes' => [], 'edges' => [], 'diagnostics' => []];
         }
 
         $context = ['file' => $file, 'index' => $this->buildIndex($file, $lines)];
@@ -64,6 +68,7 @@ final class PythonParser implements FileParser
         return [
             'nodes' => $context['index']['nodes'],
             'edges' => $this->collectEdges($lines, $context),
+            'diagnostics' => $context['index']['diagnostics'],
         ];
     }
 
@@ -107,6 +112,9 @@ final class PythonParser implements FileParser
         $pendingDecorator = null;
         $pendingPropertyAccessor = null;
         $skipUntil = -1;
+        $diagnostics = [];
+        $calledAtModuleLevel = $this->functionNamesCalledAtModuleLevel($lines);
+        $startsInsideString = $this->linesStartingInsideTripleQuotes($lines);
 
         foreach ($lines as $idx => $line) {
             if ($idx <= $skipUntil) {
@@ -131,6 +139,10 @@ final class PythonParser implements FileParser
                 $currentClassParents = '';
                 $classIndent = null;
                 $classMethodIndent = null;
+            }
+
+            if (!isset($startsInsideString[$idx]) && $this->isUnmodeledDeclaration($trim)) {
+                $diagnostics[] = ['line' => $lineNo, 'text' => $this->diagnosticText($trim)];
             }
 
             // `self.repo = Repo()` types the attribute for later `self.repo.save()` calls.
@@ -251,6 +263,10 @@ final class PythonParser implements FileParser
                 }
 
                 if ($indent === 0) {
+                    // `main()` at module level runs on import/execution: the function is an entrypoint.
+                    if (isset($calledAtModuleLevel[$fn])) {
+                        $metadata = array_merge(['entrypoint_type' => 'script'], $metadata ?? []);
+                    }
                     $node = $this->nodeFactory->create($module, $fn, $file, $lineNo, 'python', $metadata);
                     $nodes[] = $node;
                     $functions[$fn] = $node->id();
@@ -278,7 +294,124 @@ final class PythonParser implements FileParser
             'imports' => $this->collectImportAliases($lines),
             'signatureEnd' => $signatureEnd,
             'paramTypes' => $paramTypes,
+            'diagnostics' => $diagnostics,
         ];
+    }
+
+    /**
+     * The code of one line without strings and comments; `$tripleQuote` carries the open
+     * triple-quoted string (docstring) from one line to the next.
+     */
+    private function codeOutsideStrings(string $line, ?string &$tripleQuote): string
+    {
+        $code = '';
+        $length = strlen($line);
+        $i = 0;
+        while ($i < $length) {
+            if ($tripleQuote !== null) {
+                $end = strpos($line, $tripleQuote, $i);
+                if ($end === false) {
+                    break;
+                }
+                $i = $end + 3;
+                $tripleQuote = null;
+                continue;
+            }
+            $char = $line[$i];
+            if ($char === '#') {
+                break;
+            }
+            if ($char === '"' || $char === "'") {
+                if (substr($line, $i, 3) === str_repeat($char, 3)) {
+                    $tripleQuote = str_repeat($char, 3);
+                    $i += 3;
+                    continue;
+                }
+                $i++;
+                while ($i < $length && $line[$i] !== $char) {
+                    $i += $line[$i] === '\\' ? 2 : 1;
+                }
+                $i++;
+                $code .= ' ';
+                continue;
+            }
+            $code .= $char;
+            $i++;
+        }
+
+        return $code;
+    }
+
+    /**
+     * Lines that begin inside a triple-quoted string (docstring body): not code, whatever they look like.
+     *
+     * @param string[] $lines
+     * @return array<int, true>
+     */
+    private function linesStartingInsideTripleQuotes(array $lines): array
+    {
+        $inside = [];
+        $tripleQuote = null;
+        foreach ($lines as $idx => $line) {
+            if ($tripleQuote !== null) {
+                $inside[$idx] = true;
+            }
+            $this->codeOutsideStrings($line, $tripleQuote);
+        }
+
+        return $inside;
+    }
+
+    /**
+     * Names called by statements at module level (column 0, outside `def`/`class`, strings
+     * and docstrings): `main()`, `sys.exit(main())`, `asyncio.run(main())`, `x = build()`.
+     *
+     * @param string[] $lines
+     * @return array<string, true>
+     */
+    private function functionNamesCalledAtModuleLevel(array $lines): array
+    {
+        $names = [];
+        $tripleQuote = null;
+
+        foreach ($lines as $line) {
+            $startsInString = $tripleQuote !== null;
+            $code = $this->codeOutsideStrings($line, $tripleQuote);
+
+            if ($startsInString || $line === '' || $this->indentOf($line) !== 0) {
+                continue;
+            }
+            if (preg_match('/^(?:async\s+def\b|def\b|class\b|@|import\b|from\b|[)\]}])/', $code) === 1) {
+                continue;
+            }
+            if (preg_match_all('/(?<![\w.])([A-Za-z_]\w*)\s*\(/', $code, $matches) > 0) {
+                foreach ($matches[1] as $name) {
+                    $names[$name] = true;
+                }
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * A line that opens a declaration by prefix (`def name`, `async def name`, `class Name`)
+     * but is not in a shape buildIndex() understands, e.g. PEP 695 generics
+     * (`def f[T](x)`) or a class header split across lines (`class A(` ... `):`).
+     */
+    private function isUnmodeledDeclaration(string $trim): bool
+    {
+        if (!preg_match('/^(?:async\s+def|def|class)\s+[A-Za-z_]\w*\s*(?:[(\[:]|$)/', $trim)) {
+            return false;
+        }
+
+        return !preg_match('/^(?:async\s+)?def\s+[A-Za-z_][A-Za-z0-9_]*\s*\(/', $trim)
+            && !preg_match('/^class\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:\([^)]*\))?\s*:/', $trim);
+    }
+
+    private function diagnosticText(string $trim): string
+    {
+        return strlen($trim) > 120 ? substr($trim, 0, 117) . '...' : $trim;
     }
 
     /**

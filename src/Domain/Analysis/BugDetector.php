@@ -29,7 +29,7 @@ final class BugDetector
             $nodeId     = $finding['nodeId'];
             $confidence = (float) $finding['confidence'];
 
-            if ($finding['type'] === Bug::TYPE_GRACEFUL_DEGRADATION) {
+            if (in_array($finding['type'], Bug::INFO_TYPES, true)) {
                 $bugs[] = new Bug(
                     nodeId:      $nodeId,
                     type:        $finding['type'],

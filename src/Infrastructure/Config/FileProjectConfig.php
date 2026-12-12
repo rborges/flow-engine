@@ -86,6 +86,16 @@ final class FileProjectConfig implements ProjectConfig
         return $this->data['architecture']['layers'] ?? [];
     }
 
+    public function architectureUnknownThreshold(): float
+    {
+        return UnknownThresholdSetting::from($this->data['architecture'] ?? null)['value'];
+    }
+
+    public function architectureUnknownThresholdWarning(): ?string
+    {
+        return UnknownThresholdSetting::from($this->data['architecture'] ?? null)['warning'];
+    }
+
     public function livewireNamespace(): string
     {
         return $this->data['livewire']['namespace'] ?? 'App\\Http\\Livewire';

@@ -72,7 +72,9 @@ final class PredictViolations
             $newViolations = $currentViolations;
         }
 
-        $shouldFail = $this->evaluate($failOn, $currentViolations, $newViolations);
+        // Gate sem regra avaliada nao e gate verde: falha explicitamente.
+        $notEvaluated = $report->status === 'not_evaluated';
+        $shouldFail = $notEvaluated || $this->evaluate($failOn, $currentViolations, $newViolations);
 
         return new PredictViolationsDTO(
             currentViolations:  $currentViolations,
@@ -85,7 +87,10 @@ final class PredictViolations
             baselineLabel:      $baselineLabel,
             shouldFail:         $shouldFail,
             failOn:             $failOn,
-            isClean:            count($currentViolations) === 0,
+            isClean:            $notEvaluated ? null : count($currentViolations) === 0,
+            status:             $report->status,
+            reason:             $report->reason,
+            warnings:           $report->warnings,
         );
     }
 

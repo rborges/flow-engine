@@ -112,6 +112,16 @@ final class JsonProjectConfig implements ProjectConfig
         return $this->config['architecture']['layers'] ?? [];
     }
 
+    public function architectureUnknownThreshold(): float
+    {
+        return UnknownThresholdSetting::from($this->config['architecture'] ?? null)['value'];
+    }
+
+    public function architectureUnknownThresholdWarning(): ?string
+    {
+        return UnknownThresholdSetting::from($this->config['architecture'] ?? null)['warning'];
+    }
+
     public function livewireNamespace(): string
     {
         return $this->config['livewire']['namespace'] ?? 'App\\Http\\Livewire';

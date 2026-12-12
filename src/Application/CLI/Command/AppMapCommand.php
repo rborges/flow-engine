@@ -72,7 +72,7 @@ final class AppMapCommand implements Command
         $this->io->json([
             'status' => 'ok',
             'appmap' => $map,
-        ]);
+        ], false); // raiz fechada pelo schema publicado; warnings de análise vão para stderr
 
         // Mapa parcial: o JSON sai, mas stderr e o exit code avisam quem automatiza.
         foreach ($services as $service) {

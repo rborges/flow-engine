@@ -64,4 +64,20 @@ final class AnalyzeReportsTest extends TestCase
 
         $this->assertInstanceOf(OrphanReportDTO::class, $result);
     }
+
+    public function test_orphans_warn_when_candidate_rate_is_atypical(): void
+    {
+        $nodes = [
+            new \FlowEngine\Domain\Flow\Node('App\\HomeController', 'index', __FILE__, 1),
+            new \FlowEngine\Domain\Flow\Node('App\\A', 'one', __FILE__, 2),
+            new \FlowEngine\Domain\Flow\Node('App\\B', 'two', __FILE__, 3),
+        ];
+
+        $result = (new AnalyzeOrphans($this->repositoryWithFlow(new Flow($nodes, []))))->execute()->toArray();
+
+        $this->assertSame('ok', $result['status']);
+        $this->assertGreaterThan(30, $result['percentageOrphans']);
+        $this->assertStringContainsString('Atypical orphan rate', $result['warnings'][0]);
+        $this->assertStringContainsString('Unresolved call rate', $result['warnings'][0]);
+    }
 }

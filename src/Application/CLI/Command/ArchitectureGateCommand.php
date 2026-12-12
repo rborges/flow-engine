@@ -5,6 +5,7 @@ namespace FlowEngine\Application\CLI\Command;
 use FlowEngine\Application\DTO\PredictViolationsDTO;
 use FlowEngine\Bootstrap\Container;
 use FlowEngine\Console\ConsoleIO;
+use FlowEngine\Domain\Analysis\ArchitectureValidator;
 
 /**
  * CI-friendly architecture gate.
@@ -73,6 +74,16 @@ final class ArchitectureGateCommand implements Command
                 $this->io->json($dto->toArray());
             }
 
+            if ($dto->status === 'not_evaluated') {
+                $this->io->error(
+                    'Architecture gate NOT EVALUATED (' . ($dto->reason ?? 'unknown reason') . '): '
+                    . 'no layer rule was applied, so the gate cannot pass. '
+                    . ($dto->reason === 'no nodes analyzed'
+                        ? ArchitectureValidator::SCAN_SCOPE_HINT
+                        : 'Configure architecture.layers in flow-engine.json.')
+                );
+            }
+
             if ($dto->shouldFail) {
                 exit(1);
             }
@@ -84,7 +95,9 @@ final class ArchitectureGateCommand implements Command
 
     private function formatMarkdown(PredictViolationsDTO $dto): string
     {
-        $status = $dto->shouldFail ? '❌ GATE FAILED' : '✅ GATE PASSED';
+        $status = $dto->status === 'not_evaluated'
+            ? '❌ GATE NOT EVALUATED'
+            : ($dto->shouldFail ? '❌ GATE FAILED' : '✅ GATE PASSED');
         $md     = "# Architecture Gate — {$status}\n\n";
 
         $md .= "| Metric | Value |\n|---|---|\n";
@@ -98,6 +111,19 @@ final class ArchitectureGateCommand implements Command
         }
 
         $md .= "\n";
+
+        foreach ($dto->warnings as $warning) {
+            $md .= "> WARNING: {$warning}\n";
+        }
+        if ($dto->warnings !== []) {
+            $md .= "\n";
+        }
+
+        if ($dto->status === 'not_evaluated') {
+            $md .= "Architecture NOT EVALUATED ({$dto->reason}): the gate cannot pass without evaluated layers."
+                . ($dto->reason === 'no nodes analyzed' ? ' ' . ArchitectureValidator::SCAN_SCOPE_HINT : '') . "\n\n";
+            return $md;
+        }
 
         if ($dto->isClean) {
             $md .= "No architecture violations detected.\n\n";

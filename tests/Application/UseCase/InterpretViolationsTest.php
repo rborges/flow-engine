@@ -17,7 +17,7 @@ final class InterpretViolationsTest extends TestCase
     public function test_early_return_when_clean_architecture(): void
     {
         $repo = new InMemoryFlowRepository([
-            new Node('App\\Service', 'handle', __FILE__, 1),
+            new Node('App\\Domain\\Service', 'handle', __FILE__, 1),
         ]);
 
         $useCase = new InterpretViolations(
@@ -33,6 +33,27 @@ final class InterpretViolationsTest extends TestCase
         $this->assertSame('violations', $result->type);
         $this->assertStringContainsString('No architecture violations', $result->interpretation);
         $this->assertSame(0, $result->tokensUsed);
+    }
+
+    public function test_not_evaluated_architecture_is_not_reported_as_clean(): void
+    {
+        $repo = new InMemoryFlowRepository([
+            new Node('App\\Service', 'handle', __FILE__, 1),
+        ]);
+
+        $useCase = new InterpretViolations(
+            new AnalyzeArchitecture($repo),
+            new NullLLMProvider(),
+            new ContextAssembler(),
+            new PromptBuilder(),
+            $repo->getFlow()
+        );
+
+        $result = $useCase->execute();
+
+        $this->assertStringContainsString('not evaluated', $result->interpretation);
+        $this->assertStringNotContainsString('No architecture violations', $result->interpretation);
+        $this->assertSame('not_evaluated', $result->context['status']);
     }
 
     public function test_result_is_interpretation_result_dto(): void

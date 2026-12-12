@@ -24,7 +24,10 @@ final readonly class PredictViolationsDTO
      * @param string|null        $baselineLabel       Snapshot label used as baseline, or null
      * @param bool               $shouldFail          True when the gate policy is triggered
      * @param string             $failOn              Policy used: 'any' | 'new' | 'critical'
-     * @param bool               $isClean             True when there are zero current violations
+     * @param bool|null          $isClean             True when there are zero current violations; null when not evaluated
+     * @param string             $status              'evaluated' | 'not_evaluated' (not_evaluated always fails the gate)
+     * @param string|null        $reason              Why the architecture was not evaluated
+     * @param string[]           $warnings            Visible coverage warnings
      */
     public function __construct(
         public array   $currentViolations,
@@ -37,13 +40,17 @@ final readonly class PredictViolationsDTO
         public ?string $baselineLabel,
         public bool    $shouldFail,
         public string  $failOn,
-        public bool    $isClean,
+        public ?bool   $isClean,
+        public string  $status = 'evaluated',
+        public ?string $reason = null,
+        public array   $warnings = [],
     ) {}
 
     /** @return array<string, mixed> */
     public function toArray(): array
     {
-        return [
+        $report = [
+            'status'              => $this->status,
             'isClean'             => $this->isClean,
             'shouldFail'          => $this->shouldFail,
             'failOn'              => $this->failOn,
@@ -56,6 +63,15 @@ final readonly class PredictViolationsDTO
             'newViolations'       => $this->newViolations,
             'resolvedViolations'  => $this->resolvedViolations,
         ];
+
+        if ($this->reason !== null) {
+            $report['reason'] = $this->reason;
+        }
+        if ($this->warnings !== []) {
+            $report['warnings'] = $this->warnings;
+        }
+
+        return $report;
     }
 
     public function toJson(): string

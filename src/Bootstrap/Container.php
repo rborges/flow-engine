@@ -39,6 +39,7 @@ use FlowEngine\Domain\Framework\Framework;
 use FlowEngine\Infrastructure\Config\SchemaValidator;
 use FlowEngine\Infrastructure\Analyzer\FilesystemProjectScanner;
 use FlowEngine\Infrastructure\Analyzer\MultiLanguageParser;
+use FlowEngine\Infrastructure\Analyzer\PythonBranchCounter;
 use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use FlowEngine\Infrastructure\Analyzer\CrossLanguageEdgeDetector;
 use FlowEngine\Infrastructure\Cache\FlowCache;
@@ -101,6 +102,7 @@ use FlowEngine\Infrastructure\BugDetection\PhpBugScanner;
 use FlowEngine\Infrastructure\BugDetection\PythonBugScanner;
 use FlowEngine\Domain\Analysis\RiskScorer;
 use FlowEngine\Infrastructure\Cache\SnapshotStore;
+use FlowEngine\Infrastructure\Watch\WatchLoop;
 use FlowEngine\Infrastructure\Watch\WatcherFactory;
 use FlowEngine\AI\Prompt\PromptBuilder;
 use FlowEngine\Infrastructure\LLM\AnthropicConfig;
@@ -188,6 +190,11 @@ final class Container
             new CrossLanguageEdgeDetector(),
             $useCache ? new PerFileCache($this->context) : null,
             $this->analysisContext,
+            function (): void {
+                if (AnalysisWarningRegistry::enabled()) {
+                    AnalysisWarningRegistry::record($this->analysisWarnings());
+                }
+            },
         );
     }
 
@@ -238,6 +245,22 @@ final class Container
             $configPath,
             AnalysisSignature::compute($this->analysisContext),
         );
+    }
+
+    /**
+     * Cobertura do parse: declarações vistas por prefixo (`def`, `class`, `function`...) que não
+     * viraram nó. `total` conta todas; `items` traz só as primeiras `$limit`.
+     *
+     * @return array{total: int, items: array<int, array{file: string, line: int, text: string}>}
+     */
+    public function parseDiagnostics(int $limit = 20): array
+    {
+        $all = $this->flowRepository->parseDiagnostics();
+
+        return [
+            'total' => count($all),
+            'items' => array_slice($all, 0, max(0, $limit)),
+        ];
     }
 
     /**
@@ -295,7 +318,7 @@ final class Container
 
     public function analyzeComplexity(): AnalyzeComplexity
     {
-        return new AnalyzeComplexity($this->flowRepository);
+        return new AnalyzeComplexity($this->flowRepository, [new PythonBranchCounter()]);
     }
 
     public function analyzeCycles(): AnalyzeCycles
@@ -307,7 +330,9 @@ final class Container
     {
         return new AnalyzeArchitecture(
             $this->flowRepository,
-            $this->config->architectureLayers()
+            $this->config->architectureLayers(),
+            $this->config->architectureUnknownThreshold(),
+            array_values(array_filter([$this->config->architectureUnknownThresholdWarning()]))
         );
     }
 
@@ -700,6 +725,38 @@ final class Container
     public function watcherFactory(): WatcherFactory
     {
         return WatcherFactory::createDefault();
+    }
+
+    /**
+     * Laço do `watch`: watcher do modo pedido, com troca para polling quando o nativo degrada.
+     *
+     * @param callable():bool $hasChanged
+     * @param string[] $watchPaths
+     * @param string $projectRoot raiz como informada ao comando (os caminhos observados derivam dela)
+     * @param \Closure(): array<string, mixed> $analyze reanalisa e devolve o evento `change`
+     * @param \Closure(array<string, mixed>): void $emit
+     */
+    public function watchLoop(
+        string $watcherMode,
+        int $interval,
+        callable $hasChanged,
+        array $watchPaths,
+        string $projectRoot,
+        \Closure $analyze,
+        \Closure $emit,
+    ): WatchLoop {
+        $factory = $this->watcherFactory();
+        $ignoredPaths = $this->effectiveIgnoredPaths();
+
+        return new WatchLoop(
+            $factory->create($watcherMode, $hasChanged, $watchPaths, $ignoredPaths, $projectRoot),
+            static fn() => $factory->create('polling', $hasChanged, $watchPaths, $ignoredPaths, $projectRoot),
+            $analyze,
+            $emit,
+            $interval,
+            $watcherMode,
+            $factory->fallbackReason(),
+        );
     }
 
     public function assessNodeImpact(): AssessNodeImpact

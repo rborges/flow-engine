@@ -17,7 +17,7 @@ final readonly class NodeImpactReportDTO
      * @param int $fanIn Number of callers
      * @param int $fanOut Number of dependencies
      * @param string $riskLevel LOW/MEDIUM/HIGH/CRITICAL
-     * @param int $complexityScore 0-100 complexity score
+     * @param int|null $complexityScore 0-100 complexity score; null when the node language has no computed complexity
      * @param array<int, array<string, mixed>> $cyclesInvolved Cycles containing this node
      * @param array<int, array<string, mixed>> $violationsInvolved Violations involving this node
      * @param array<string, mixed> $riskSummary RiskScore->toArray()
@@ -33,7 +33,7 @@ final readonly class NodeImpactReportDTO
         public int $fanIn,
         public int $fanOut,
         public string $riskLevel,
-        public int $complexityScore,
+        public ?int $complexityScore,
         public array $cyclesInvolved,
         public array $violationsInvolved,
         public array $riskSummary,

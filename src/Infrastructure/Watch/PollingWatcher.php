@@ -22,4 +22,9 @@ final class PollingWatcher implements Watcher
     {
         return 'polling';
     }
+
+    public function drainSignals(): array
+    {
+        return [];
+    }
 }

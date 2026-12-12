@@ -2,6 +2,7 @@
 
 namespace FlowEngine\Application\CLI\Command;
 
+use FlowEngine\Bootstrap\AnalysisWarningRegistry;
 use FlowEngine\Bootstrap\Container;
 use FlowEngine\Domain\Contracts\BundledLibraryScanner;
 
@@ -95,6 +96,7 @@ final class InteractiveCommand implements Command
 
     private function runAnalyze(string $path): void
     {
+        AnalysisWarningRegistry::reset();
         $container = new Container($path);
         $container->analyzeProject()->execute();
 
@@ -106,6 +108,8 @@ final class InteractiveCommand implements Command
 
     private function runAnalysis(string $path, string $analysis): void
     {
+        // Cada analise da sessao mostra so os warnings da propria analise.
+        AnalysisWarningRegistry::reset();
         $container = new Container($path);
         $container->analyzeProject()->execute();
 
@@ -123,6 +127,7 @@ final class InteractiveCommand implements Command
 
     private function runCompare(string $pathA): void
     {
+        AnalysisWarningRegistry::reset();
         $pathB = $this->prompt("Second project path: ");
 
         if (!$pathB) {

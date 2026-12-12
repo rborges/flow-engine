@@ -40,12 +40,26 @@ php bin/engine.php architecture <project>
 
 Architecture checks compare detected dependencies against configured layer rules.
 
+A report only says "clean" when something was evaluated:
+
+- When no node maps to a layer, `status` is `not_evaluated`, `isClean` is `null` and `reason` is `no layers configured`, `no node matched a layer` or `no nodes analyzed`. `architecture-gate` then exits `1` with a `NOT EVALUATED` message on stderr: a gate with no rule applied is not a green gate.
+- `coverage` (`classified`, `unknown`, `ratio`) is always present. When the share of `Unknown` nodes is above `architecture.unknownThreshold` in `flow-engine.json` (default `0.5`), `warnings` says the result covers only the classified part; `isClean` is still computed.
+- Layers come from `architecture.layers` (namespace prefixes) plus the default `Domain`/`Application`/`Infrastructure` namespace convention. Projects without that convention (for example plain Python scripts) must configure `architecture.layers`.
+
 Benefits:
 
 - Make architecture rules visible and executable.
 - Catch new layer violations before they become normal.
 - Use the same checks locally and in CI.
 - Explain why a dependency crosses a boundary.
+
+## Complexity
+
+```bash
+php bin/engine.php complexity <project>
+```
+
+Cyclomatic complexity is measured for PHP (AST) and Python (decision points counted in the method body: `if`, `elif`, statement `for` and `while`, `except`, `and`, `or`, ternary and comprehension `if`; strings, docstrings and comments are ignored). Nodes of any other language have complexity `null`: they are left out of `avgComplexity`, `maxComplexity`, `minComplexity` and `byLevel`, and are counted per language in `notComputed` (for example `{"typescript": 12}`). When nothing was measured the averages and extremes are `null`, not `0`. `metrics` reports `complexityScore: null` for those nodes instead of deriving it from `fanOut`.
 
 ## Orphans
 
@@ -59,6 +73,11 @@ For PHP projects, callable arrays passed to common callback functions such as
 calls when they can be resolved statically. This keeps private callback methods
 from being reported as orphan candidates just because they are invoked through a
 PHP callable instead of direct `$this->method()` syntax.
+
+Orphan reports say when they cannot be trusted:
+
+- With no detected entrypoint (script or page, framework metadata, attribute, `entrypoints.patterns` match, controller/command/handler/listener/job class, framework lifecycle method), `status` is `no_entrypoints`, nothing is `safeToRemove` and `suggestion` asks for `entrypoints.patterns` in `flow-engine.json`. With zero analyzed nodes, `status` is `empty` and the suggestion points to `context.type`/`scan.include`. Go `main` in `package main` and Python functions called from module top-level code count as entrypoints.
+- When more than 30% of the nodes are candidates, `warnings` flags an atypical rate and a probable call resolution failure, with the project's unresolved-call rate (`not tracked` for languages whose parser does not record unresolved calls).
 
 Benefits:
 
@@ -104,7 +123,9 @@ Benefits:
 php bin/engine.php bugs <project>
 ```
 
-Bug detection reports static patterns that may deserve review.
+Bug detection reports static patterns that may deserve review. The output is JSON by default, like every other analysis command; `--format=text` prints the old text report.
+
+`python_missing_return_type` and `graceful_degradation` are `INFO` findings: they have no score, never count in `totalBugs`, and are left out of `bugs` unless you pass `--include-info` or filter with `--type=<type>`. Their count stays in `bySeverity.INFO` and `infoOmitted` says how many entries the list omitted.
 
 Benefits:
 

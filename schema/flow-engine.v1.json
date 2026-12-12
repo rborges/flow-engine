@@ -95,6 +95,13 @@
             "type": "array",
             "items": { "type": "string", "minLength": 1 }
           }
+        },
+        "unknownThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5,
+          "description": "Share of Unknown nodes (0-1) above which the architecture report warns about low coverage. An invalid value falls back to 0.5 with a warning."
         }
       }
     },

@@ -190,4 +190,21 @@ final class MetricsAnalyzerTest extends TestCase
         $this->assertEquals(0, $metrics->blastRadius);
         $this->assertEquals('LOW', $metrics->riskLevel);
     }
+
+    public function test_complexity_score_is_null_for_languages_without_computed_complexity(): void
+    {
+        $nodes = [
+            new Node('mod', 'a', __FILE__, 1, 'typescript'),
+            new Node('mod', 'b', __FILE__, 2, 'typescript'),
+            new Node('Cls', 'm', __FILE__, 3),
+        ];
+        $edges = [new Edge('typescript:mod::a', 'typescript:mod::b', 'ts_call')];
+        $analyzer = new MetricsAnalyzer(new Flow($nodes, $edges));
+
+        $ts = $analyzer->metricsFor('typescript:mod::a');
+        $this->assertNull($ts->complexityScore());
+        $this->assertNull($ts->toArray()['complexityScore']);
+        $this->assertSame(1, $ts->fanOut, 'coupling metrics are still reported');
+        $this->assertNotNull($analyzer->metricsFor('Cls::m')->complexityScore());
+    }
 }

@@ -115,7 +115,14 @@ final class OrphanCodeDetector
      */
     private array $classHasExternalCallers = [];
 
+    /** @var string[] Class-name markers that count as a real runtime entrypoint (subset of LEGITIMATE_ENTRY_PATTERNS) */
+    private const RUNTIME_ENTRYPOINT_CLASS_MARKERS = [
+        'Controller', 'Command', 'Handler', 'Listener', 'Job', 'Migration', 'Seeder',
+    ];
+
     private CallerEvidence $callerEvidence;
+
+    private ?bool $hasEntrypoints = null;
 
     public function __construct(
         private Flow $flow,
@@ -157,10 +164,77 @@ final class OrphanCodeDetector
             }
         }
 
+        // Sem nenhum entrypoint detectado, fan-in zero descreve o projeto inteiro, nao codigo morto:
+        // nada e sugerido para remocao.
+        if (!$this->hasDetectedEntrypoints()) {
+            $orphans = array_map(
+                fn(OrphanMethod $o): OrphanMethod => new OrphanMethod(
+                    nodeId: $o->nodeId,
+                    reason: $o->reason . '; no entrypoint detected in the project',
+                    confidence: min($o->confidence, OrphanMethod::SAFE_TO_REMOVE_THRESHOLD - 0.01),
+                    possibleCallersTotal: $o->possibleCallersTotal
+                ),
+                $orphans
+            );
+        }
+
         // Ordenar por confiança (maior primeiro)
         usort($orphans, fn($a, $b) => $b->confidence <=> $a->confidence);
 
         return $orphans;
+    }
+
+    /**
+     * O projeto tem ao menos um entrypoint de runtime reconhecido? (script/pagina, metadado de
+     * framework, atributo, padrao configurado, nome de classe ou metodo de framework.)
+     * Construtores, DTOs e testes nao contam: existem em qualquer projeto.
+     */
+    public function hasDetectedEntrypoints(): bool
+    {
+        if ($this->hasEntrypoints !== null) {
+            return $this->hasEntrypoints;
+        }
+
+        foreach ($this->flow->nodes() as $node) {
+            if ($this->isRuntimeEntrypoint($node)) {
+                return $this->hasEntrypoints = true;
+            }
+        }
+
+        return $this->hasEntrypoints = false;
+    }
+
+    private function isRuntimeEntrypoint(Node $node): bool
+    {
+        if ($node->type() === Node::TYPE_FILE) {
+            return true;
+        }
+
+        $metadata = $node->metadata();
+        if (($metadata['entrypoint_type'] ?? null) !== null) {
+            return true;
+        }
+
+        foreach ($metadata['attributes'] ?? [] as $attribute) {
+            if (in_array($attribute, self::FRAMEWORK_ATTRIBUTES, true)) {
+                return true;
+            }
+        }
+
+        $nodeId = $this->patternTarget($node);
+        foreach ($this->entrypointPatterns as $pattern) {
+            if (str_contains($nodeId, $pattern)) {
+                return true;
+            }
+        }
+
+        foreach (self::RUNTIME_ENTRYPOINT_CLASS_MARKERS as $marker) {
+            if (str_contains($this->extractClassName($nodeId), $marker)) {
+                return true;
+            }
+        }
+
+        return in_array($this->extractMethodName($nodeId), self::FRAMEWORK_ENTRY_METHODS, true);
     }
 
     /**
@@ -246,7 +320,7 @@ final class OrphanCodeDetector
             'totalOrphans' => count($orphans),
             // Orfao com chamador possivel/inferred nao e "alta confianca": o teto
             // (SAFE_TO_REMOVE_THRESHOLD - 0.01) ainda passaria de 0.7.
-            'highConfidenceOrphans' => count(array_filter(
+            'highConfidenceOrphans' => !$this->hasDetectedEntrypoints() ? 0 : count(array_filter(
                 $orphans,
                 fn($o) => $o->confidence > 0.7
                     && $o->possibleCallersTotal === 0
