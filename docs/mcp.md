@@ -78,6 +78,52 @@ even when a `permissions.allow` rule matches the tool. With the annotations in
 place, plan mode falls back to the regular permission flow, where a
 server-level allow rule such as `mcp__flow-engine` removes the prompts.
 
+## Claude Code Permissions
+
+Every Flow Engine MCP tool is read-only, so you may prefer to pre-approve the
+whole server instead of confirming each call.
+
+In Claude Code, add a server-level allow rule to the project's
+`.claude/settings.json`, or to `~/.claude/settings.json` to apply it to every
+project:
+
+```json
+{
+  "permissions": {
+    "allow": ["mcp__flow-engine"]
+  }
+}
+```
+
+The rule `mcp__flow-engine` matches all tools from the server;
+`mcp__flow-engine__*` is an equivalent wildcard form. To allow a single tool
+instead, use the full tool name, for example `mcp__flow-engine__flow_map`.
+See the [Claude Code permissions reference](https://code.claude.com/docs/en/permissions#mcp)
+for the rule syntax.
+
+Note that the tools accept arbitrary local paths in their `project` argument,
+not just the current repository. A user-wide allow rule therefore lets any
+Claude Code session analyze any readable source tree without a prompt. If you
+work with untrusted repositories, prefer the per-project rule.
+
+Known limitation: Claude Code plan mode hard-blocks MCP tools that do not
+declare `readOnlyHint` in their `tools/list` annotations ("Cannot call ...
+while in plan mode"), even when an allow rule matches, and this also applies
+to subagents spawned from a plan mode session. Flow Engine releases that
+include [#7](https://github.com/rborges/flow-engine/pull/7) declare the
+read-only annotations on every tool, so plan mode falls back to the regular
+permission flow and the allow rules above apply — verified on Claude Code
+2.1.212 for the main agent and for Agent/Task subagents in both normal and
+plan mode. On older Flow Engine releases, interactive plan mode escalates each
+call to a manual approval prompt, and non-interactive (`-p`) runs deny it
+outright; approve each call, run the tools outside plan mode, or upgrade.
+Older Claude Code versions also had reports of subagents not
+inheriting allow rules at all
+([anthropics/claude-code#5465](https://github.com/anthropics/claude-code/issues/5465),
+[anthropics/claude-code#14714](https://github.com/anthropics/claude-code/issues/14714));
+if subagent calls still prompt for you, update Claude Code before changing
+permission rules.
+
 ## Recommended AI Workflow
 
 1. Call `flow_map` to understand project shape.
