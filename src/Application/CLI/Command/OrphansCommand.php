@@ -3,6 +3,7 @@
 namespace FlowEngine\Application\CLI\Command;
 
 use FlowEngine\AI\Export\MarkdownFormatter;
+use FlowEngine\Application\Service\ExternalCallers;
 use FlowEngine\Application\Service\OrphanAuditService;
 use FlowEngine\Bootstrap\Container;
 use FlowEngine\Console\ConsoleIO;
@@ -24,9 +25,15 @@ final class OrphansCommand implements Command
         $projectPath = $argv[2] ?? null;
         $withAudit = in_array('--audit', $argv, true);
         $withContext = in_array('--context', $argv, true);
+        $appmapPath = null;
+        foreach ($argv as $arg) {
+            if (str_starts_with($arg, '--appmap=')) {
+                $appmapPath = substr($arg, strlen('--appmap='));
+            }
+        }
 
         if (!$projectPath) {
-            $this->io->error('Usage: flow orphans <project_path> [--context] [--audit]');
+            $this->io->error('Usage: flow orphans <project_path> [--context] [--audit] [--appmap=<appmap.json>]');
             return;
         }
 
@@ -38,7 +45,17 @@ final class OrphansCommand implements Command
         $container = new Container($projectPath);
         $container->analyzeProject()->execute();
 
-        $result = $container->analyzeOrphans()->execute();
+        $externalCallers = [];
+        if ($appmapPath !== null) {
+            try {
+                $externalCallers = ExternalCallers::fromAppMapFile($appmapPath, $container->projectRoot());
+            } catch (\InvalidArgumentException $e) {
+                $this->io->error($e->getMessage());
+                return;
+            }
+        }
+
+        $result = $container->analyzeOrphans()->execute($externalCallers);
 
         if ($withContext) {
             echo (new MarkdownFormatter())->formatOrphans($result);

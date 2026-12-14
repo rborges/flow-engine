@@ -141,6 +141,9 @@ final class ExportContext
                     totalOrphans: count($or), highConfidenceOrphans: $hc,
                     suspiciousLeafNodes: count($sl), percentageOrphans: $r->percentageOrphans,
                     orphans: $or, suspiciousLeaves: $sl,
+                    suppressedOrphans: array_values(array_filter($r->suppressedOrphans, fn($o) => isset($subgraphIds[$o['nodeId'] ?? '']))),
+                    unresolvedExternalCallers: $r->unresolvedExternalCallers,
+                    entrypointsDetected: $r->entrypointsDetected,
                     status: $r->status, warnings: $r->warnings, suggestion: $r->suggestion
                 );
             }

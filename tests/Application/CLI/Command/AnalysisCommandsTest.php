@@ -69,7 +69,7 @@ final class AnalysisCommandsTest extends TestCase
         $io = $this->createMock(ConsoleIO::class);
         $io->expects($this->once())
             ->method('error')
-            ->with('Usage: flow orphans <project_path> [--context] [--audit]');
+            ->with('Usage: flow orphans <project_path> [--context] [--audit] [--appmap=<appmap.json>]');
 
         $command = new OrphansCommand($io);
 

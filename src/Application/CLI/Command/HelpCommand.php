@@ -297,7 +297,7 @@ Example:
 HELP,
 
             'orphans' => <<<'HELP'
-flow orphans <project_path> [--context] [--audit]
+flow orphans <project_path> [--context] [--audit] [--appmap=<appmap.json>]
 
 Find orphan nodes (unreferenced code).
 
@@ -307,10 +307,12 @@ Arguments:
 Options:
   --context         Output as markdown (for AI context)
   --audit           Add audit information (roots, summary)
+  --appmap=<file>   Appmap JSON: nodes another service calls move to suppressedOrphans
 
 Description:
   Identifies nodes that have no incoming edges (not called by anyone).
-  Useful for finding dead code or unused methods.
+  Useful for finding dead code or unused methods. Routes and nodes listed in
+  entrypoints.externalCallers (flow-engine.json) are suppressed the same way.
 
   With no entrypoint detected the report has status "no_entrypoints" and nothing is
   safeToRemove; declare entrypoints in flow-engine.json (entrypoints.patterns). A candidate
