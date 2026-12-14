@@ -25,6 +25,14 @@
                     "depth": {
                         "type": "integer",
                         "description": "Optional structural depth. Default: 1."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
                     }
                 }
             },
@@ -70,6 +78,14 @@
                             }
                         ],
                         "description": "Optional sections: all, files, docker, proxy, web, scripts. Accepts comma-separated string or array."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
                     }
                 }
             },
@@ -130,6 +146,14 @@
                     "limit": {
                         "type": "integer",
                         "description": "Maximum number of items to process in batch or all mode. Default: 20, clamp [1, 50]. Ignored when using single `target`."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
                     }
                 },
                 "required": [
@@ -171,6 +195,14 @@
                     "limit": {
                         "type": "integer",
                         "description": "Max results to return (default 10, max 50)."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
                     }
                 },
                 "required": [
@@ -205,6 +237,14 @@
                     "minimal": {
                         "type": "boolean",
                         "description": "When true, return a compact context (metrics only)."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
                     }
                 },
                 "required": [
@@ -231,6 +271,14 @@
                     "node": {
                         "type": "string",
                         "description": "Node identifier as returned by flow_map or flow_find. PHP uses `Namespace\\Class::method` (no prefix); every other code language prefixes the id, in the form `<lang>:<module.path>[.<Class>]::<member>` (e.g. `typescript:user%2Eservice.UserService::getUser`, `python:App.src.sample::a`, `go:main::Hello`, `dart:lib.presentation.bloc.library_bloc::module`). Blade templates appear only as edge sources (`blade:...`), not as standalone nodes — do not pass them here. Use flow_find first if you do not know the exact ID. A target that is not an exact id (`build`, `UserService.build`) is resolved with the flow_find ranking when one node matches best (the payload then carries `resolvedTarget`); otherwise the error lists `ambiguous` ids or `didYouMean`."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
                     }
                 },
                 "required": [
@@ -258,6 +306,14 @@
                     "node": {
                         "type": "string",
                         "description": "Node identifier as returned by flow_map or flow_find. PHP uses `Namespace\\Class::method` (no prefix); every other code language prefixes the id, in the form `<lang>:<module.path>[.<Class>]::<member>` (e.g. `typescript:user%2Eservice.UserService::getUser`, `python:App.src.sample::a`, `go:main::Hello`, `dart:lib.presentation.bloc.library_bloc::module`). Blade templates appear only as edge sources (`blade:...`), not as standalone nodes — do not pass them here. Use flow_find first if you do not know the exact ID. A target that is not an exact id (`build`, `UserService.build`) is resolved with the flow_find ranking when one node matches best (the payload then carries `resolvedTarget`); otherwise the error lists `ambiguous` ids or `didYouMean`."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
                     }
                 },
                 "required": [
@@ -285,6 +341,14 @@
                     "node": {
                         "type": "string",
                         "description": "Node identifier as returned by flow_map or flow_find. PHP uses `Namespace\\Class::method` (no prefix); every other code language prefixes the id, in the form `<lang>:<module.path>[.<Class>]::<member>` (e.g. `typescript:user%2Eservice.UserService::getUser`, `python:App.src.sample::a`, `go:main::Hello`, `dart:lib.presentation.bloc.library_bloc::module`). Blade templates appear only as edge sources (`blade:...`), not as standalone nodes — do not pass them here. Use flow_find first if you do not know the exact ID."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
                     }
                 },
                 "required": [

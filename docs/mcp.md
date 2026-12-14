@@ -186,6 +186,51 @@ over a project that has source files adds the warning `0 nodes from N source fil
 When no `scan.include` entry exists the warning is `scan.include path not found: '<path>' (under <root>); nothing was
 scanned ...`, and when the entries hold no source file it is `0 source files scanned (scan.include: ...; scan.extensions: ...)`.
 
+## Response Budget
+
+Every tool accepts two optional arguments that cap the size of the text it returns, whatever the payload type
+(JSON, Markdown, Mermaid or plain text). The tool-specific size options (`mode: summary` in the map tools, `minimal`
+in `flow_context`, `limit` in the search tools) keep working and are applied first.
+
+| Argument | Notes |
+|---|---|
+| `max_chars` | Maximum length of the returned text, in characters (Unicode code points, never a split multibyte character). Minimum `512`; a lower value is rejected with `max_chars must be at least 512.` |
+| `offset` | Character offset into the full result. Only valid with `max_chars` (`offset requires max_chars.` otherwise). |
+
+Without `max_chars` the response is exactly what it was before. With `max_chars` and a result that fits, the result
+comes back unchanged. A result that does not fit comes back as a JSON envelope that always fits:
+
+```json
+{"truncated": true, "maxChars": 2000, "originalChars": 48211, "originalHash": "9f2c4e1ab0d37c55",
+ "format": "json", "continuation": {"arguments": {"max_chars": 2000, "offset": 0}},
+ "digest": {"kind": "project_map", "nodes": [{"id": "App\\Http\\OrderController::store"}], "nodesOmitted": 311},
+ "omitted": {"items": 311, "keys": 0, "stringsShortened": 0, "containersCollapsed": 0}}
+```
+
+- `format` is `json` (the result is a JSON object or array), `markdown` (it has a heading or a code fence) or `text`.
+- JSON digest: the top-level keys are all kept; long lists keep their first items and a sibling `<key>Omitted` counts
+  the rest (`{"omittedItems": n}` is appended inside a list that is not under a key); nested objects with many keys
+  keep the first ones plus `omittedKeys`; a shortened string ends with `… [+N chars]`; a container below the depth
+  limit becomes `"[list of N items collapsed]"` or `"{object with N keys collapsed}"`. `omitted` totals what was cut.
+  The digest gets coarser until it fits; when even the coarsest does not fit, `digest` is `null`.
+- Markdown and text digest: `{"head", "lineCut", "linesShown", "linesOmitted", "charsOmitted"}`. `head` is an exact
+  prefix of the result cut at a line boundary; only when the first line alone does not fit it is cut inside the line,
+  with `lineCut: true` and `linesShown: 0`.
+- Errors honour the budget too: a longer error message ends with `… [error message truncated: N chars omitted]`.
+
+To read the full result, call the same tool with the same arguments plus `continuation.arguments`. Each call returns
+a raw window of the result, as a JSON envelope that fits `max_chars`:
+
+```json
+{"truncated": true, "maxChars": 2000, "originalChars": 48211, "originalHash": "9f2c4e1ab0d37c55",
+ "offset": 0, "chunk": "{\"kind\":\"project_map\", ...", "continuation": {"arguments": {"max_chars": 2000, "offset": 1873}}}
+```
+
+Concatenating the `chunk` values until `continuation` is `null` gives back the original text exactly. The server keeps
+no state: each call recomputes the result and slices it, so a window with an `originalHash` different from the first
+one means the project changed between calls (start again). `truncated` is `false` only for a window that holds the
+whole result. Invalid UTF-8 in a result is replaced by U+FFFD inside the envelope.
+
 ## Tool Annotations
 
 Every tool declares the standard [MCP tool annotations](https://modelcontextprotocol.io/specification/2025-03-26/server/tools#tool-annotations)

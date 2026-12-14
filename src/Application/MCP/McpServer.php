@@ -278,7 +278,9 @@ final class McpServer
     {
         $onProgress = fn(string $phase, int $done, int $total) => $this->reportAnalysisProgress($phase, $done, $total, $this->originalParent);
 
-        return array_map(static fn(McpToolUnit $unit): McpTool => $unit->definition(), McpTools::all($onProgress));
+        $budgeted = new BudgetedTool();
+
+        return array_map(static fn(McpToolUnit $unit): McpTool => $budgeted->decorate($unit->definition()), McpTools::all($onProgress));
     }
 
     // -------------------------------------------------------------------------
