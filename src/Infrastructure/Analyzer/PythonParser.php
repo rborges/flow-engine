@@ -759,6 +759,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $nestedInBody = $currentNodeId !== null && $currentDefIndent !== null
                     && $indent > $currentDefIndent && !($moduleMode && $indent === 0);
                 if ($nestedInBody) {
+                    // A nested def binds its name in the enclosing function and shadows a module function of that name.
+                    $localTypes[$fn] = null;
                     $ignoredScopeIndent = $indent;
                     $pendingPropertyAccessor = null;
                     continue;

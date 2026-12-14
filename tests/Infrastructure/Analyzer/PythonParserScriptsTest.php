@@ -314,6 +314,29 @@ PY);
         self::assertNotContains(['python:worker::__main__', 'python:lib.repo::cleanup'], $pairs);
     }
 
+    public function test_nested_def_shadows_the_module_function_of_the_same_name(): void
+    {
+        $this->write('jobs.py', <<<'PY'
+def helper():
+    return 1
+
+
+def main():
+    def helper():
+        return 2
+
+    run(helper)
+
+
+def other():
+    run(helper)
+PY);
+        $pairs = $this->pairs($this->parse('jobs.py'));
+
+        self::assertNotContains(['python:jobs::main', 'python:jobs::helper'], $pairs);
+        self::assertContains(['python:jobs::other', 'python:jobs::helper'], $pairs);
+    }
+
     public function test_stdlib_name_resolves_to_a_project_file_only_at_the_root_or_beside_a_script(): void
     {
         $net = $this->pairs($this->parse('utils/net.py'));
