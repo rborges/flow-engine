@@ -58,6 +58,19 @@ PY;
         self::assertSame(3, $this->complexity($source));
     }
 
+    public function test_comprehension_for_on_its_own_continuation_line_is_not_a_loop(): void
+    {
+        $source = <<<'PY'
+def collect(items):
+    return [
+        helper(x)
+        for x in items
+    ]
+PY;
+
+        self::assertSame(1, $this->complexity($source));
+    }
+
     public function test_ignores_strings_docstrings_and_comments(): void
     {
         $source = <<<'PY'

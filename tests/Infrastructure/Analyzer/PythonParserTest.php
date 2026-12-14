@@ -351,6 +351,7 @@ PY);
         $main = $nodeMap["{$prefix}::__main__"] ?? null;
         self::assertNotNull($main, '__main__ synthetic node must exist');
         self::assertSame('script', $main->metadata()['entrypoint_type']);
+        self::assertSame(['main_guard'], $main->metadata()['evidence']);
     }
 
     public function test_function_called_at_module_level_is_a_script_entrypoint(): void

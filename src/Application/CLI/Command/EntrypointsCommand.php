@@ -58,7 +58,12 @@ final class EntrypointsCommand implements Command
                 $ep['framework'] = $framework;
             }
 
-            unset($meta['entrypoint_type'], $meta['framework']);
+            // Dockerfiles and compose services whose command runs this script.
+            if (isset($meta['started_by'])) {
+                $ep['startedBy'] = $meta['started_by'];
+            }
+
+            unset($meta['entrypoint_type'], $meta['framework'], $meta['started_by']);
             if (!empty($meta)) {
                 $ep['metadata'] = $meta;
             }
@@ -86,8 +91,9 @@ final class EntrypointsCommand implements Command
         foreach ($nodes as $node) {
             // Constructors and magic methods are graph roots, not actionable runtime
             // entrypoints. File nodes use the synthetic __file method and are the exact
-            // opposite: the page the user actually hits.
-            if ($node->type() === Node::TYPE_METHOD && str_starts_with($node->method(), '__')) {
+            // opposite: the page the user actually hits. A Python `__main__` entry block is the
+            // script the user runs, not a magic method.
+            if ($node->type() === Node::TYPE_METHOD && str_starts_with($node->method(), '__') && $node->method() !== '__main__') {
                 continue;
             }
 

@@ -59,6 +59,36 @@ final class PythonParser implements FileParser, ProjectScopeAware
         'Exception', 'BaseException', 'ValueError', 'TypeError', 'KeyError', 'RuntimeError',
     ];
 
+    /** Top-level standard library modules (Python 3.14 plus ones removed since 3.12). */
+    private const STDLIB_MODULES = [
+        'abc', 'aifc', 'annotationlib', 'antigravity', 'argparse', 'array', 'ast', 'asynchat',
+        'asyncio', 'asyncore', 'atexit', 'audioop', 'base64', 'bdb', 'binascii', 'bisect', 'builtins',
+        'bz2', 'cProfile', 'calendar', 'cgi', 'cgitb', 'chunk', 'cmath', 'cmd', 'code', 'codecs',
+        'codeop', 'collections', 'colorsys', 'compileall', 'compression', 'concurrent', 'configparser',
+        'contextlib', 'contextvars', 'copy', 'copyreg', 'crypt', 'csv', 'ctypes', 'curses',
+        'dataclasses', 'datetime', 'dbm', 'decimal', 'difflib', 'dis', 'distutils', 'doctest', 'email',
+        'encodings', 'ensurepip', 'enum', 'errno', 'faulthandler', 'fcntl', 'filecmp', 'fileinput',
+        'fnmatch', 'fractions', 'ftplib', 'functools', 'gc', 'genericpath', 'getopt', 'getpass',
+        'gettext', 'glob', 'graphlib', 'grp', 'gzip', 'hashlib', 'heapq', 'hmac', 'html', 'http',
+        'idlelib', 'imaplib', 'imghdr', 'imp', 'importlib', 'inspect', 'io', 'ipaddress', 'itertools',
+        'json', 'keyword', 'lib2to3', 'linecache', 'locale', 'logging', 'lzma', 'mailbox', 'mailcap',
+        'marshal', 'math', 'mimetypes', 'mmap', 'modulefinder', 'msilib', 'msvcrt', 'multiprocessing',
+        'netrc', 'nis', 'nntplib', 'nt', 'ntpath', 'nturl2path', 'numbers', 'opcode', 'operator',
+        'optparse', 'os', 'ossaudiodev', 'pathlib', 'pdb', 'pickle', 'pickletools', 'pipes', 'pkgutil',
+        'platform', 'plistlib', 'poplib', 'posix', 'posixpath', 'pprint', 'profile', 'pstats', 'pty',
+        'pwd', 'py_compile', 'pyclbr', 'pydoc', 'pydoc_data', 'pyexpat', 'queue', 'quopri', 'random',
+        're', 'readline', 'reprlib', 'resource', 'rlcompleter', 'runpy', 'sched', 'secrets', 'select',
+        'selectors', 'shelve', 'shlex', 'shutil', 'signal', 'site', 'smtpd', 'smtplib', 'sndhdr',
+        'socket', 'socketserver', 'spwd', 'sqlite3', 'sre_compile', 'sre_constants', 'sre_parse',
+        'ssl', 'stat', 'statistics', 'string', 'stringprep', 'struct', 'subprocess', 'sunau',
+        'symtable', 'sys', 'sysconfig', 'syslog', 'tabnanny', 'tarfile', 'telnetlib', 'tempfile',
+        'termios', 'textwrap', 'this', 'threading', 'time', 'timeit', 'tkinter', 'token', 'tokenize',
+        'tomllib', 'trace', 'traceback', 'tracemalloc', 'tty', 'turtle', 'turtledemo', 'types',
+        'typing', 'unicodedata', 'unittest', 'urllib', 'uu', 'uuid', 'venv', 'warnings', 'wave',
+        'weakref', 'webbrowser', 'winreg', 'winsound', 'wsgiref', 'xdrlib', 'xml', 'xmlrpc', 'zipapp',
+        'zipfile', 'zipimport', 'zlib', 'zoneinfo',
+    ];
+
     /** @var array<string, array{stamp: string, context: PyContext}> */
     private array $contextCache = [];
 
@@ -71,16 +101,24 @@ final class PythonParser implements FileParser, ProjectScopeAware
     /** @var array<string, true> Real paths of the modules a Dockerfile/compose command runs as a script */
     private array $scriptEntryFiles = [];
 
+    /** @var array<string, string[]> Real path of a script entry => Dockerfiles and compose services that run it */
+    private array $scriptStarters = [];
+
     /**
      * @param string[] $scriptEntryFiles Python files run by a Dockerfile or compose command
+     * @param array<string, string[]> $scriptStarters file => Dockerfiles and compose services that run it
      */
     public function __construct(
         private readonly NodeFactory $nodeFactory,
         private readonly string $projectRoot,
-        array $scriptEntryFiles = []
+        array $scriptEntryFiles = [],
+        array $scriptStarters = []
     ) {
         foreach ($scriptEntryFiles as $file) {
             $this->scriptEntryFiles[$this->pathKey($file)] = true;
+        }
+        foreach ($scriptStarters as $file => $origins) {
+            $this->scriptStarters[$this->pathKey($file)] = $origins;
         }
     }
 
@@ -171,31 +209,33 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $startsInsideString = $this->linesStartingInsideTripleQuotes($lines);
 
         foreach ($lines as $idx => $line) {
-            if ($idx <= $skipUntil) {
+            // A docstring line (`def fake():` in the text) is neither a declaration nor a scope end.
+            if ($idx <= $skipUntil || isset($startsInsideString[$idx])) {
                 continue;
             }
 
             $lineNo = $idx + 1;
             $indent = $this->indentOf($line);
             $trim = ltrim($line);
+            $closesScope = !$this->isBlankOrComment($trim);
 
-            if ($ignoredScopeIndent !== null && trim($line) !== '' && $indent <= $ignoredScopeIndent) {
+            if ($ignoredScopeIndent !== null && $closesScope && $indent <= $ignoredScopeIndent) {
                 $ignoredScopeIndent = null;
             }
             if ($ignoredScopeIndent !== null) {
                 continue;
             }
-            if ($functionScopeIndent !== null && trim($line) !== '' && $indent <= $functionScopeIndent) {
+            if ($functionScopeIndent !== null && $closesScope && $indent <= $functionScopeIndent) {
                 $functionScopeIndent = null;
             }
-            if ($currentClass !== null && $classIndent !== null && trim($line) !== '' && $indent <= $classIndent) {
+            if ($currentClass !== null && $classIndent !== null && $closesScope && $indent <= $classIndent) {
                 $currentClass = null;
                 $currentClassParents = '';
                 $classIndent = null;
                 $classMethodIndent = null;
             }
 
-            if (!isset($startsInsideString[$idx]) && $this->isUnmodeledDeclaration($trim)) {
+            if ($this->isUnmodeledDeclaration($trim)) {
                 $diagnostics[] = ['line' => $lineNo, 'text' => $this->diagnosticText($trim)];
             }
 
@@ -250,9 +290,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
 
             // Detect __main__ script entry block
             if ($indent === 0 && preg_match('/^if\s+__name__\s*==\s*[\'"]__main__[\'"]\s*:/', $trim)) {
-                $nodes[] = $this->nodeFactory->create($module, '__main__', $file, $lineNo, 'python', [
-                    'entrypoint_type' => 'script',
-                ]);
+                $nodes[] = $this->nodeFactory->create($module, '__main__', $file, $lineNo, 'python', $this->entryBlockMetadata($file, true));
                 // Synthetic entry block, not a callable function: stays out of $functions.
                 continue;
             }
@@ -363,9 +401,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
         if ($mainId === null && $isScriptEntry) {
             $codeLine = $this->firstModuleLevelCodeLine($lines);
             if ($codeLine !== null) {
-                $main = $this->nodeFactory->create($module, '__main__', $file, $codeLine, 'python', [
-                    'entrypoint_type' => 'script',
-                ]);
+                $main = $this->nodeFactory->create($module, '__main__', $file, $codeLine, 'python', $this->entryBlockMetadata($file, false));
                 $nodes[] = $main;
                 $mainId = $main->id();
             }
@@ -384,6 +420,52 @@ final class PythonParser implements FileParser, ProjectScopeAware
             'scriptEntry' => $isScriptEntry,
             'diagnostics' => $diagnostics,
         ];
+    }
+
+    /**
+     * Metadata of a `__main__` entry block: why it is one (`evidence`) and, when a container runs
+     * the module, which Dockerfiles and compose services do (`started_by`).
+     *
+     * @return array{entrypoint_type: string, evidence: string[], started_by?: string[]}
+     */
+    private function entryBlockMetadata(string $file, bool $hasMainGuard): array
+    {
+        $key = $this->pathKey($file);
+        $evidence = $hasMainGuard ? ['main_guard'] : [];
+        if (isset($this->scriptEntryFiles[$key])) {
+            $evidence[] = 'container_command';
+        }
+
+        $metadata = ['entrypoint_type' => 'script', 'evidence' => $evidence];
+        if (($this->scriptStarters[$key] ?? []) !== []) {
+            $metadata['started_by'] = $this->scriptStarters[$key];
+        }
+
+        return $metadata;
+    }
+
+    /**
+     * Index of the last line of the import statement at `$idx` (its closing parenthesis).
+     *
+     * @param string[] $lines
+     */
+    private function importEnd(array $lines, int $idx): int
+    {
+        $depth = 0;
+        $count = count($lines);
+        for ($i = $idx; $i < $count; $i++) {
+            $depth += $this->bracketDelta($this->stripComment((string) $lines[$i]));
+            if ($depth <= 0) {
+                return $i;
+            }
+        }
+
+        return $count - 1;
+    }
+
+    private function isBlankOrComment(string $trim): bool
+    {
+        return $trim === '' || $trim[0] === '#';
     }
 
     /**
@@ -620,12 +702,13 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $startsInsideString = $this->linesStartingInsideTripleQuotes($lines);
 
         foreach ($lines as $idx => $line) {
-            if ($idx <= $skipUntil || isset($startsInsideString[$idx])) {
+            $trim = ltrim($line);
+            // A comment at column 0 inside a class or function does not end it.
+            if ($idx <= $skipUntil || isset($startsInsideString[$idx]) || $this->isBlankOrComment($trim)) {
                 continue;
             }
 
             $indent = $this->indentOf($line);
-            $trim = ltrim($line);
 
             if ($ignoredScopeIndent !== null && trim($line) !== '' && $indent <= $ignoredScopeIndent) {
                 $ignoredScopeIndent = null;
@@ -734,6 +817,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $isImport = preg_match('/^(?:import|from)\b/', $trim) === 1;
 
                 if ($isImport && $moduleMode) {
+                    $skipUntil = $this->importEnd($lines, $idx);
                     continue;
                 }
                 if ($index['scriptEntry'] && !$isImport) {
@@ -764,6 +848,12 @@ final class PythonParser implements FileParser, ProjectScopeAware
             if ($indent <= $currentDefIndent && trim($line) !== '') {
                 $currentNodeId = null;
                 $currentDefIndent = null;
+                continue;
+            }
+
+            // `from m import (a, b)`: the imported names are not references of the body.
+            if (preg_match('/^(?:from\s+[\w.]+\s+)?import\b/', $trim) === 1) {
+                $skipUntil = $this->importEnd($lines, $idx);
                 continue;
             }
 
@@ -886,7 +976,62 @@ final class PythonParser implements FileParser, ProjectScopeAware
             }
         }
 
+        // run(handler) / Thread(target=work) / {"a": cleanup}: a function passed by name is a
+        // dependency too, unless a parameter, local, comprehension, lambda or walrus name shadows it.
+        if (preg_match_all('/(?<![\w.])([A-Za-z_]\w*)\b(?!\s*(?:[.(]|=(?!=)))/', $code, $ms)) {
+            $shadowed = $types;
+            foreach ($this->lineBoundNames($code) as $name) {
+                $shadowed[$name] = null;
+            }
+            foreach (array_unique($ms[1]) as $name) {
+                if (array_key_exists($name, $shadowed)) {
+                    continue;
+                }
+                $target = $index['functions'][$name] ?? $this->importedFunction($name, $context);
+                if ($target !== null) {
+                    $calls[] = ['to' => $target, 'label' => $name, 'type' => 'py_ref'];
+                }
+            }
+        }
+
         return $calls;
+    }
+
+    /**
+     * @return string[] names a lambda (`lambda y: y`) or an assignment expression (`z := f()`) binds in the line
+     */
+    private function lineBoundNames(string $code): array
+    {
+        $names = [];
+        if (preg_match_all('/([A-Za-z_]\w*)\s*:=/', $code, $ms) > 0) {
+            array_push($names, ...$ms[1]);
+        }
+        if (preg_match_all('/\blambda\b([^:]*):/', $code, $ms) > 0) {
+            foreach ($ms[1] as $params) {
+                array_push($names, ...$this->targetNames((string) preg_replace('/=[^,]*/', '', $params)));
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Node id of the project function an import alias names (`from lib.repo import cleanup`).
+     *
+     * @param PyContext $context
+     */
+    private function importedFunction(string $alias, array $context): ?string
+    {
+        if (!isset($context['index']['imports'][$alias])) {
+            return null;
+        }
+
+        $imported = $this->resolveImport($alias, $context);
+        if ($imported === null || $imported['symbol'] === null) {
+            return null;
+        }
+
+        return $imported['context']['index']['functions'][$imported['symbol']] ?? null;
     }
 
     /**
@@ -1153,6 +1298,19 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 return;
             }
 
+            // lib.repo.cleanup() after `import lib.repo`: a function of a dotted module import.
+            if (count($segments) > 1 && isset($index['imports'][$receiver])) {
+                $imported = $this->resolveImport($receiver, $context);
+                if ($imported !== null && $imported['symbol'] === null) {
+                    $target = $this->callableIn($imported['context'], $method);
+                    if ($target !== null) {
+                        $calls[] = $edge($target, 'py_import_call');
+                    }
+
+                    return;
+                }
+            }
+
             // helpers.fmt(): a function of an imported project module.
             if (count($segments) === 1) {
                 $imported = $this->resolveImport($first, $context);
@@ -1367,7 +1525,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
             return null;
         }
 
-        $moduleFile = $this->resolveModuleFile($import['module'], $context['file']);
+        // A script's directory is sys.path[0]: only there a file can shadow a standard library module.
+        $fromScript = $context['index']['mainId'] !== null;
+        $moduleFile = $this->resolveModuleFile($import['module'], $context['file'], $fromScript);
 
         if ($import['name'] === null) {
             $target = $moduleFile !== null ? $this->contextFor($moduleFile) : null;
@@ -1389,7 +1549,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
 
         // `from pkg import module`
         $separator = str_ends_with($import['module'], '.') ? '' : '.';
-        $submoduleFile = $this->resolveModuleFile($import['module'] . $separator . $import['name'], $context['file']);
+        $submoduleFile = $this->resolveModuleFile($import['module'] . $separator . $import['name'], $context['file'], $fromScript);
         $submodule = $submoduleFile !== null ? $this->contextFor($submoduleFile) : null;
 
         return $submodule !== null ? ['context' => $submodule, 'symbol' => null] : null;
@@ -1398,11 +1558,14 @@ final class PythonParser implements FileParser, ProjectScopeAware
     /**
      * Find the project file of a dotted module, searching from the importing file's directory up to
      * the project root (Python resolves against sys.path, which is usually one of those).
+     *
+     * A standard library name only resolves to a file at the root or beside a script: sys.path[0],
+     * the running script's directory, is the one entry searched before the standard library.
      */
-    private function resolveModuleFile(string $module, string $fromFile): ?string
+    private function resolveModuleFile(string $module, string $fromFile, bool $fromScript = false): ?string
     {
         $fromDir = dirname($this->normalizePath($fromFile));
-        $key = $fromDir . '|' . $module;
+        $key = $fromDir . '|' . $module . '|' . (int) $fromScript;
         if (array_key_exists($key, $this->moduleFileCache)) {
             return $this->moduleFileCache[$key];
         }
@@ -1418,6 +1581,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $base = dirname($base);
             }
             $bases[] = $base;
+        } elseif (in_array(explode('.', $module)[0], self::STDLIB_MODULES, true)) {
+            $bases = array_unique($fromScript ? [$fromDir, $root] : [$root]);
         } else {
             $dir = $fromDir;
             while (true) {
@@ -1628,6 +1793,11 @@ final class PythonParser implements FileParser, ProjectScopeAware
                     preg_match('/(?<![A-Za-z0-9_])([A-Za-z]{1,2})$/', substr($code, 0, $p), $prefix);
                     $isFString = isset($prefix[1]) && stripos($prefix[1], 'f') !== false;
                     $braceDepth = 0;
+                    // `f"x"` must not leave a name `f` behind.
+                    if (isset($prefix[1]) && preg_match('/^[rRbBuUfF]{1,2}$/', $prefix[1]) === 1) {
+                        $prefixLength = strlen($prefix[1]);
+                        $result = substr($result, 0, -($prefixLength + 1)) . str_repeat(' ', $prefixLength) . $char;
+                    }
                 }
                 continue;
             }

@@ -78,6 +78,8 @@ final class PythonBranchCounter implements BranchComplexityCounter
 
             $code = $this->stripStringsAndComments($raw, $tripleQuote);
             $depthBefore = $bracketDepth;
+            // A line inside open brackets or after `\` continues a statement: its `for` is a comprehension's.
+            $isStatementStart = $depthBefore <= 0 && !$continuesLine;
             $bracketDepth += $this->bracketDelta($code);
             $continuesLine = str_ends_with(rtrim($code), '\\');
 
@@ -89,9 +91,10 @@ final class PythonBranchCounter implements BranchComplexityCounter
                 $inHeader = false;
                 // One-liner (`def f(x): return x if x else 0`): the body shares the header line.
                 $code = $tail;
+                $isStatementStart = true;
             }
 
-            $count += $this->branchesIn($code);
+            $count += $this->branchesIn($code, $isStatementStart);
         }
 
         return 1 + $count;
@@ -125,12 +128,16 @@ final class PythonBranchCounter implements BranchComplexityCounter
         return null;
     }
 
-    private function branchesIn(string $code): int
+    private function branchesIn(string $code, bool $isStatementStart = true): int
     {
         $trimmed = ltrim($code);
         $count = 0;
 
         $count += preg_match_all('/\b(?:if|elif|except|and|or)\b/', $code);
+
+        if (!$isStatementStart) {
+            return $count;
+        }
 
         if (preg_match('/^(?:async\s+)?(?:for|while)\b/', $trimmed) === 1) {
             $count++;

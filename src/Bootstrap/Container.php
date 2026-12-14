@@ -162,14 +162,16 @@ final class Container
         // parser emits, but those files are not scanned sources: their effect joins the cache key.
         // Only a scan that reads Python can use them: without it the Dockerfile/compose walk is skipped.
         $pythonScriptEntries = [];
+        $pythonScriptStarters = [];
         if (in_array('py', array_map('strtolower', $this->context->extensions()), true)) {
             $dockerScripts = new DockerScriptEntrypoints();
             $pythonScriptEntries = $dockerScripts->pythonFiles($this->config->rootPath(), $this->context->ignoredPaths());
+            $pythonScriptStarters = $dockerScripts->startedBy();
             $this->dockerScriptWarnings = $dockerScripts->warnings();
         }
         $this->analysisContext = $framework->value();
         if ($pythonScriptEntries !== []) {
-            $this->analysisContext .= '|python-scripts:' . DockerScriptEntrypoints::fingerprint($pythonScriptEntries);
+            $this->analysisContext .= '|python-scripts:' . DockerScriptEntrypoints::fingerprint($pythonScriptEntries, $pythonScriptStarters);
         }
 
         /* 4. Visibility policy (governança) */
@@ -193,7 +195,8 @@ final class Container
             $nodeFactory,
             $this->config->rootPath(),
             $this->config->livewireNamespace(),
-            $pythonScriptEntries
+            $pythonScriptEntries,
+            $pythonScriptStarters
         );
 
         $parser = new MultiLanguageParser(
@@ -803,7 +806,8 @@ final class Container
         return new AssessNodeImpact(
             $this->analyzeImpact(),
             new RiskScorer(),
-            $this->flowRepository
+            $this->flowRepository,
+            [new PythonBranchCounter()]
         );
     }
 
@@ -811,7 +815,8 @@ final class Container
     {
         return new ScoreChangeRisk(
             new RiskScorer(),
-            $this->flowRepository
+            $this->flowRepository,
+            [new PythonBranchCounter()]
         );
     }
 

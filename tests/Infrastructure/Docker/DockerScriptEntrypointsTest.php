@@ -230,6 +230,33 @@ YML);
         );
     }
 
+    public function test_started_by_names_each_dockerfile_and_compose_service_that_runs_a_script(): void
+    {
+        $this->write('Dockerfile', "FROM python:3.12\nCMD [\"python\", \"worker.py\"]\n");
+        $this->write('docker/Dockerfile', "FROM python:3.12\nENTRYPOINT python -m pkg.runner \\\n    --verbose\n");
+        $this->write('svc/docker-compose.yml', <<<'YML'
+services:
+  poller:
+    build:
+      context: ..
+    command: python ./worker.py --interval 5
+  web:
+    image: nginx
+YML);
+
+        $scripts = new DockerScriptEntrypoints();
+        $scripts->pythonFiles($this->root);
+
+        self::assertSame([
+            $this->root . '/pkg/runner.py' => ['docker/Dockerfile'],
+            $this->root . '/worker.py' => ['Dockerfile', 'svc/docker-compose.yml (service poller)'],
+        ], $scripts->startedBy());
+        self::assertNotSame(
+            DockerScriptEntrypoints::fingerprint(['/a.py'], ['/a.py' => ['Dockerfile']]),
+            DockerScriptEntrypoints::fingerprint(['/a.py'], ['/a.py' => ['docker-compose.yml (service a)']])
+        );
+    }
+
     public function test_project_without_docker_files_has_no_script_entrypoints(): void
     {
         self::assertSame([], $this->files());

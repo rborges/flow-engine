@@ -6,6 +6,7 @@ use FlowEngine\Application\DTO\ChangeRiskDTO;
 use FlowEngine\Domain\Analysis\RiskScorer;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
+use FlowEngine\Infrastructure\Analyzer\PythonBranchCounter;
 use Tests\Support\InMemoryFlowRepository;
 
 final class ScoreChangeRiskTest extends TestCase
@@ -97,5 +98,21 @@ final class ScoreChangeRiskTest extends TestCase
         $this->assertJson($json);
         $decoded = json_decode($json, true);
         $this->assertSame('App\\Service::handle', $decoded['nodeId']);
+    }
+
+    public function test_python_node_complexity_comes_from_the_branch_counter(): void
+    {
+        $file = sys_get_temp_dir() . '/score-risk-' . uniqid() . '.py';
+        file_put_contents($file, "def save(item):\n    if item and item.ok:\n        return 1\n    return 0\n");
+
+        try {
+            $repo = new InMemoryFlowRepository([new Node('jobs.repo', 'save', $file, 1, 'python')]);
+            $result = (new ScoreChangeRisk(new RiskScorer(), $repo, [new PythonBranchCounter()]))->execute('python:jobs.repo::save');
+        } finally {
+            unlink($file);
+        }
+
+        $factors = array_column($result->factors, 'value', 'name');
+        $this->assertSame(3.0, $factors['cyclomaticComplexity']);
     }
 }
