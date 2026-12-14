@@ -97,7 +97,7 @@ A class id passed to `flow_lookup` keeps the error above. Batch lookups (`target
 | Tool | Purpose |
 | --- | --- |
 | `flow_map` | Structural map of the project: areas, entrypoints, languages. Single-project maps also carry `parseDiagnostics` (declarations the parser saw and did not turn into nodes). |
-| `flow_find` | Find nodes by name substring when the exact ID is unknown. The match is tolerant: it also tries the decoded ID and ignores separators and case. |
+| `flow_find` | Find nodes by name substring when the exact ID is unknown. The match is tolerant: it also tries the decoded ID and ignores separators and case. `type: literal` searches string literals instead (see below). |
 | `flow_lookup` | Focused details for a node, area, or entrypoint. |
 | `flow_context` | Compact, AI-ready context for the project or an area. |
 | `flow_impact` | Change impact (affected nodes) for a target node (exact or [approximate](#approximate-node-targets) id). |
@@ -132,6 +132,31 @@ one per schedule line (comments and `VAR=value` lines are skipped):
 Each `resolvedNode` also gets an edge `{from: "script:<crontab>", to, type: "schedules_script", source, schedule}`,
 and `summary.cronEntryCount` counts the entries. A user column (system crontab, `cron.d`) is left in
 `command`. Laravel `$schedule->command(...)` is not read.
+
+## Searching String Literals
+
+`flow_find` with `type: literal` searches string literals instead of names, for data-driven code where the
+behaviour hangs on rule ids, keys or event names (`query: "order.created"`). It is opt-in: the default
+`flow_find` (no `type`) never returns literals. The term is a case-insensitive substring of at least 3
+characters; a shorter term is an error. The files of the project's scan scope are read at query time, nothing
+is stored in the graph or cache. Comments, PHP docblocks and Python docstrings are excluded; in a template
+literal (`` `a ${b}` ``) the interpolated code is not part of the literal.
+
+```json
+{"kind": "literal_find", "query": "order.created", "type": "literal", "truncated": false,
+ "matches": [{"file": "/repo/src/bus.ts", "line": 4, "node": "typescript:bus::emit", "literal": "order.created"}]}
+```
+
+| Field | Notes |
+|---|---|
+| `file`, `line` | file as scanned and the line of the term (1-based) |
+| `node` | node whose line span contains the literal; outside any node, the file node of procedural PHP (`file:...`) or `null`. Python nodes have no end line, so the node is the last one declared before the literal |
+| `literal` | literal text, cut at 120 characters |
+
+`limit` caps the matches (default 10, max 50) and `truncated` says more exist; matches come in file path and
+line order. `queries` returns a `literal_find_batch` with one result per term. PHP is read through the AST
+(a file that does not parse is skipped); Python, TypeScript/JavaScript, Go and Dart through the comment and
+string scanner of the AppMap detectors. Other extensions are not searched.
 
 ## Reports That Were Not Evaluated
 

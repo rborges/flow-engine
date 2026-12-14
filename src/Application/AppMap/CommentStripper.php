@@ -35,6 +35,19 @@ final class CommentStripper
         return $syntax === null ? $content : (new CommentScanner($content, $syntax))->strip();
     }
 
+    /**
+     * Trechos de texto das strings fora de comentário ([início, fim) em bytes); null quando a extensão
+     * não tem varredura própria (PHP inclusive: lá a fonte é o AST).
+     *
+     * @return array<int, array{int, int}>|null
+     */
+    public function stringSegments(string $content, string $extension): ?array
+    {
+        $syntax = self::SYNTAX[$extension] ?? null;
+
+        return $syntax === null ? null : (new CommentScanner($content, $syntax))->stringSegments();
+    }
+
     private function stripPhp(string $content): string
     {
         $out = '';

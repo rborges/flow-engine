@@ -11,6 +11,9 @@ final class CommentScanner
     private int $length;
     private string $out = '';
 
+    /** @var array<int, array{int, int}> */
+    private array $segments = [];
+
     /**
      * @param array<string, mixed> $syntax
      */
@@ -31,6 +34,20 @@ final class CommentScanner
         $this->code(false);
 
         return $this->out;
+    }
+
+    /**
+     * Trechos de texto das strings fora de comentário, como [início, fim) em bytes; sem delimitadores,
+     * interpolações `${...}` e docstrings.
+     *
+     * @return array<int, array{int, int}>
+     */
+    public function stringSegments(): array
+    {
+        $this->code(false);
+        usort($this->segments, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
+
+        return $this->segments;
     }
 
     /**
@@ -98,9 +115,13 @@ final class CommentScanner
         $start = strlen($this->out);
 
         $this->emit(strlen($delimiter));
+        $segments = [];
+        $segmentStart = strlen($this->out);
+        $segmentEnd = null;
 
         while ($this->i < $this->length) {
             if ($this->at($delimiter)) {
+                $segmentEnd = strlen($this->out);
                 $this->emit(strlen($delimiter));
                 break;
             }
@@ -113,8 +134,10 @@ final class CommentScanner
             }
 
             if ($interpolates && $this->at('${')) {
+                $segments[] = [$segmentStart, strlen($this->out)];
                 $this->emit(2);
                 $this->code(true);
+                $segmentStart = strlen($this->out);
                 continue;
             }
 
@@ -128,7 +151,11 @@ final class CommentScanner
 
         if ($docstring) {
             $this->out = substr($this->out, 0, $start) . self::blank(substr($this->out, $start));
+            return;
         }
+
+        $segments[] = [$segmentStart, $segmentEnd ?? strlen($this->out)];
+        array_push($this->segments, ...$segments);
     }
 
     /**

@@ -8,6 +8,7 @@ use FlowEngine\Application\AppMap\GitRevisionReader;
 use FlowEngine\Application\DTO\StalenessReport;
 use FlowEngine\Application\EngineVersion;
 use FlowEngine\Application\InfraMap\InfraMapBuilder;
+use FlowEngine\Application\ProjectMap\LiteralFinder;
 use FlowEngine\Application\ProjectMap\NodeTargetResolution;
 use FlowEngine\Application\ProjectMap\NodeTargetResolver;
 use FlowEngine\Application\ProjectMap\ProjectFindBuilder;
@@ -664,7 +665,7 @@ DESC . ' ' . $supportSummary,
 
             new McpTool(
                 name: 'flow_find',
-                description: '[STEP 2 - PRIMARY ALT] Use after flow_map when you know an approximate class or method name but not the exact ID. Pass query for one term or queries for several terms in one analyzed project. Returns matching nodes by substring, grouped by class. Also searches imports and top-level identifiers (type=symbol) — ideal for locating framework icons, utility functions, or grep-style searches (e.g. TriangleAlertIcon, lastError). Complements flow_lookup (which requires an exact ID): use flow_find first to discover the ID, then flow_lookup for depth. ' . $supportSummary,
+                description: '[STEP 2 - PRIMARY ALT] Use after flow_map when you know an approximate class or method name but not the exact ID. Pass query for one term or queries for several terms in one analyzed project. Returns matching nodes by substring, grouped by class. Also searches imports and top-level identifiers (type=symbol) — ideal for locating framework icons, utility functions, or grep-style searches (e.g. TriangleAlertIcon, lastError). Complements flow_lookup (which requires an exact ID): use flow_find first to discover the ID, then flow_lookup for depth. Opt-in type=literal searches string literals (rule ids, keys, event names) outside comments and returns file:line with the containing node. ' . $supportSummary,
                 inputSchema: [
                     'type' => 'object',
                     'properties' => [
@@ -675,7 +676,7 @@ DESC . ' ' . $supportSummary,
                             'items'       => ['type' => 'string'],
                             'description' => 'Batch of case-insensitive substrings to search in one analyzed project. Mutually exclusive with query.',
                         ],
-                        'type'    => ['type' => 'string', 'description' => 'Optional filter: class, method, namespace, or symbol. Default: all. Use symbol to search imports and top-level identifiers (functions, consts).'],
+                        'type'    => ['type' => 'string', 'description' => 'Optional filter: class, method, namespace, symbol, or literal. Default: all (literal is never included). Use symbol to search imports and top-level identifiers (functions, consts). Use literal to search string literals outside comments (term of at least 3 characters; PHP, Python, TypeScript/JavaScript, Go, Dart).'],
                         'limit'   => ['type' => 'integer', 'description' => 'Max results to return (default 10, max 50).'],
                     ],
                     'required' => ['project'],
@@ -687,18 +688,26 @@ DESC . ' ' . $supportSummary,
                     $type = isset($args['type']) ? strtolower(trim((string) $args['type'])) : null;
                     $limit = min(50, max(1, (int) ($args['limit'] ?? 10)));
 
-                    if ($type !== null && !in_array($type, ['class', 'method', 'namespace', 'symbol'], true)) {
+                    if ($type !== null && !in_array($type, ['class', 'method', 'namespace', 'symbol', 'literal'], true)) {
                         throw new \InvalidArgumentException(
-                            "Invalid type '{$type}': must be one of class, method, namespace, symbol."
+                            "Invalid type '{$type}': must be one of class, method, namespace, symbol, literal."
                         );
                     }
 
                     [$container, $stalenessReport] = $this->prepareProject($projectPath);
 
-                    $builder = new ProjectFindBuilder();
-                    $result = $isBatch
-                        ? $builder->findManyInProject($projectPath, $container->getFlow(), $queries, $type ?: null, $limit)
-                        : $builder->findInProject($projectPath, $container->getFlow(), $queries[0], $type ?: null, $limit);
+                    if ($type === 'literal') {
+                        $literalFinder = new LiteralFinder();
+                        $files = $container->projectFiles();
+                        $result = $isBatch
+                            ? $literalFinder->findMany($container->getFlow(), $files, $queries, $limit)
+                            : $literalFinder->find($container->getFlow(), $files, $queries[0], $limit);
+                    } else {
+                        $builder = new ProjectFindBuilder();
+                        $result = $isBatch
+                            ? $builder->findManyInProject($projectPath, $container->getFlow(), $queries, $type ?: null, $limit)
+                            : $builder->findInProject($projectPath, $container->getFlow(), $queries[0], $type ?: null, $limit);
+                    }
 
                     $result = $this->attachProjectWarnings($result, $container, $stalenessReport);
 

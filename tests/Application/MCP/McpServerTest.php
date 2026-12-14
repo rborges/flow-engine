@@ -2160,6 +2160,56 @@ PHP);
         $this->assertStringContainsString('query', $response['result']['content'][0]['text']);
     }
 
+    public function test_flow_find_type_literal_lists_string_literals_with_containing_node(): void
+    {
+        $this->tmpDir ??= sys_get_temp_dir() . '/flow-engine-mcp-' . uniqid('', true);
+        $project = $this->tmpDir . '/literal-project';
+        $this->writeFile($project . '/flow-engine.json', '{"version":"1.0","context":{"type":"php"},"scan":{"include":["src"],"extensions":["php"]}}');
+        $this->writeFile($project . '/src/Rules.php', <<<'PHP'
+<?php
+
+namespace App;
+
+final class Rules
+{
+    public function decide(): string
+    {
+        // rule-42 is the fallback
+        return 'rule-42';
+    }
+}
+PHP);
+
+        $payload = $this->dispatchJsonTool('flow_find', [
+            'project' => $project,
+            'query'   => 'rule-42',
+            'type'    => 'literal',
+        ]);
+
+        $this->assertSame('literal_find', $payload['kind']);
+        $this->assertCount(1, $payload['matches']);
+        $this->assertSame(10, $payload['matches'][0]['line']);
+        $this->assertSame('App\\Rules::decide', $payload['matches'][0]['node']);
+        $this->assertStringEndsWith('Rules.php', $payload['matches'][0]['file']);
+    }
+
+    public function test_flow_find_type_literal_rejects_short_query(): void
+    {
+        $project = $this->createProjectFixture();
+        $response = $this->server->dispatch([
+            'jsonrpc' => '2.0',
+            'id'      => 2,
+            'method'  => 'tools/call',
+            'params'  => [
+                'name'      => 'flow_find',
+                'arguments' => ['project' => $project, 'query' => 'ab', 'type' => 'literal'],
+            ],
+        ]);
+
+        $this->assertTrue($response['result']['isError'] ?? false);
+        $this->assertStringContainsString('at least 3 characters', $response['result']['content'][0]['text']);
+    }
+
     // -------------------------------------------------------------------------
     // flow_map summary size assertion
     // -------------------------------------------------------------------------
