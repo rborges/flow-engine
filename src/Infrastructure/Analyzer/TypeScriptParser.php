@@ -21,21 +21,18 @@ use FlowEngine\Domain\Flow\UnresolvedCall;
  */
 final class TypeScriptParser implements FileParser
 {
-    private const NAMESPACE_PATTERN = '/^(?:(?:(?:export|declare)\s+)*(?:namespace|module)\s+(?<name>[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*|["\'][^"\']+["\'])|declare\s+(?<global>global))\s*(?<open>\{)?\s*(?<trivia>(?:\/\/.*|\/\*.*)?)$/';
-
     /** `class X`, `abstract class X`, `export [default] [abstract] class X`; `class extends Base` has no name. */
     private const CLASS_DECLARATION = '/^(?:export\s+(?:default\s+)?)?(?:abstract\s+)?class\s+(?!(?:extends|implements)\b)([A-Za-z_$][\w$]*)/';
 
-    /** Bytes of preceding code that the per-character heuristics may inspect. */
-    private const LOOKBEHIND_BYTES = 4096;
-
-    private bool $jsxSyntax = false;
+    /** Lexer of the file being read: JSX syntax depends on its extension. */
+    private TypeScriptLexicalScanner $scanner;
 
     public function __construct(
         private readonly NodeFactory $nodeFactory,
         private readonly string $projectRoot,
         private readonly string $language = 'typescript'
     ) {
+        $this->scanner = new TypeScriptLexicalScanner(false);
     }
 
     /**
@@ -48,7 +45,7 @@ final class TypeScriptParser implements FileParser
      */
     public function parse(string $file): array
     {
-        $this->jsxSyntax = in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), ['jsx', 'tsx'], true);
+        $this->useSyntaxOf($file);
         $content = @file_get_contents($file);
         if ($content === false) {
             return ['nodes' => [], 'edges' => [], 'symbols' => [], 'diagnostics' => [], 'unresolved' => []];
@@ -71,14 +68,9 @@ final class TypeScriptParser implements FileParser
         $currentClass     = null;
         $classDepth       = null;
         $depth            = 0;
-        $classDeclarationDepths = [0];
         $suppressedClassDepth = null;
-        /** @var array<int, array{name: string, depth: int}> */
-        $namespaceStack = [];
-        /** @var string[]|null */
-        $pendingNamespaceNames = null;
-        $pendingNamespaceBlockComment = false;
-        $lexicalState = $this->newLexicalState();
+        $namespaces = new TypeScriptNamespaceScope();
+        $lexicalState = $this->scanner->newState();
 
         /** @var array<array{type: string, value: string}> */
         $pendingDecorators = [];
@@ -100,7 +92,7 @@ final class TypeScriptParser implements FileParser
         /** @var array<string, int> qualified class => line of its declaration (for the heritage clause) */
         $classDeclarationLines = [];
 
-        $arrowDeclarationStarts = $this->arrowDeclarationStarts($lines);
+        $arrowDeclarationStarts = (new TypeScriptArrowDetector($this->scanner))->declarationStarts($lines);
 
         // Pre-pass: every import binding (local name => origin), to resolve imported calls and receiver types.
         $bindings = $this->parseImports($lines, $file, $arrowDeclarationStarts);
@@ -114,75 +106,27 @@ final class TypeScriptParser implements FileParser
         // Pass 1: collect nodes.
         foreach ($lines as $idx => $line) {
             $lineNo = $idx + 1;
-            $trim   = trim($line);
-
-            if ($pendingNamespaceNames === null && $pendingNamespaceBlockComment) {
-                $namespaceToken = $this->stripNamespaceTrivia($trim, $pendingNamespaceBlockComment);
-                if ($namespaceToken === null) {
-                    continue;
-                }
-                $line = $namespaceToken;
-                $trim = trim($line);
+            $line = $namespaces->prepareLine($line);
+            if ($line === null) {
+                continue;
             }
-
-            $openedPendingNamespaceNames = null;
-            if ($pendingNamespaceNames !== null) {
-                $namespaceToken = $this->stripNamespaceTrivia($trim, $pendingNamespaceBlockComment);
-                if ($namespaceToken === null) {
-                    continue;
-                }
-                if ($this->isNamespaceBlockOpenToken($namespaceToken, $pendingNamespaceBlockComment)) {
-                    $openedPendingNamespaceNames = $pendingNamespaceNames;
-                    $pendingNamespaceNames = null;
-                    $line = '{';
-                    $trim = '{';
-                } else {
-                    $pendingNamespaceNames = null;
-                    $pendingNamespaceBlockComment = false;
-                }
-            }
-
-            if (preg_match(self::NAMESPACE_PATTERN, $trim, $namespaceLineMatch)
-                && ($namespaceLineMatch['open'] ?? '') === '{'
-                && ($namespaceLineMatch['trivia'] ?? '') !== ''
-            ) {
-                $namespaceLineComment = $namespaceLineMatch['trivia'];
-                $namespaceSuffix = $this->stripNamespaceTrivia(
-                    $namespaceLineComment,
-                    $pendingNamespaceBlockComment
-                );
-                $line = substr($line, 0, (int) strpos($line, $namespaceLineComment))
-                    . ($namespaceSuffix ?? '');
-                $trim = trim($line);
-            }
+            $trim = trim($line);
 
             // Track brace depth (capture pre-update value for endLine tracking)
             $depthBefore = $depth;
-            $structuralLine = $this->structuralCode(
+            $structuralLine = $this->scanner->structuralCode(
                 $line,
                 $lexicalState,
                 isset($arrowDeclarationStarts[$lineNo]),
             );
-            $structuralLine = $this->withTemplateMarker($structuralLine, $lexicalState);
+            $structuralLine = TypeScriptLexicalScanner::withTemplateMarker($structuralLine, $lexicalState);
             $structuralByLine[$lineNo] = $structuralLine;
             $templateOpen = $lexicalState['templateStack'] !== [];
             $depth += substr_count($structuralLine, '{') - substr_count($structuralLine, '}');
-            $classDeclarationDepths = array_values(array_filter(
-                $classDeclarationDepths,
-                static fn(int $allowedDepth): bool => $allowedDepth <= $depth
-            ));
             if ($suppressedClassDepth !== null && $depth <= $suppressedClassDepth) {
                 $suppressedClassDepth = null;
             }
-            while ($namespaceStack !== [] && $depth < $namespaceStack[array_key_last($namespaceStack)]['depth']) {
-                array_pop($namespaceStack);
-            }
-
-            if ($openedPendingNamespaceNames !== null) {
-                $classDeclarationDepths[] = $depth;
-                foreach ($openedPendingNamespaceNames as $namespaceName) {
-                    $namespaceStack[] = ['name' => $namespaceName, 'depth' => $depth];
-                }
+            if ($namespaces->afterDepth($depth)) {
                 continue;
             }
 
@@ -207,36 +151,23 @@ final class TypeScriptParser implements FileParser
                 continue;
             }
 
-            if (preg_match(self::NAMESPACE_PATTERN, $trim, $namespaceMatch)) {
-                if (in_array($depthBefore, $classDeclarationDepths, true)) {
-                    $namespaceNames = ($namespaceMatch['global'] ?? '') === 'global'
-                        ? []
-                        : $this->namespaceNames($namespaceMatch['name']);
-                    if (($namespaceMatch['open'] ?? '') === '{') {
-                        $classDeclarationDepths[] = $depth;
-                        foreach ($namespaceNames as $namespaceName) {
-                            $namespaceStack[] = ['name' => $namespaceName, 'depth' => $depth];
-                        }
-                    } else {
-                        $pendingNamespaceNames = $namespaceNames;
-                    }
-                }
+            if ($namespaces->declares($trim, $depthBefore, $depth)) {
                 continue;
             }
 
-            if (in_array($depthBefore, $classDeclarationDepths, true) && $this->isUnmodeledDeclaration($trim, $depthBefore)) {
+            if ($namespaces->allowsDeclarationAt($depthBefore) && $this->isUnmodeledDeclaration($trim, $depthBefore)) {
                 $diagnostics[] = ['line' => $lineNo, 'text' => strlen($trim) > 120 ? substr($trim, 0, 117) . '...' : $trim];
             }
 
             // Class declaration
             if (preg_match(self::CLASS_DECLARATION, $trim, $m)) {
-                if (!in_array($depthBefore, $classDeclarationDepths, true)) {
+                if (!$namespaces->allowsDeclarationAt($depthBefore)) {
                     $suppressedClassDepth = $depthBefore;
                     $pendingDecorators = [];
                     continue;
                 }
                 $currentClass = $m[1];
-                $qualifiedClass = $this->namespacedModule($module, $namespaceStack) . '.' . $currentClass;
+                $qualifiedClass = $namespaces->module($module) . '.' . $currentClass;
                 $classShortNames[$currentClass][$qualifiedClass] = true;
                 $classMembers[$qualifiedClass] ??= [];
                 $classDeclarationLines[$qualifiedClass] ??= $lineNo;
@@ -249,7 +180,7 @@ final class TypeScriptParser implements FileParser
             // Export default function: export default function foo() or anonymous
             if (preg_match('/^export\s+default\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*[(<]/', $trim, $m)) {
                 $fn       = $m[1];
-                $functionModule = $this->namespacedModule($module, $namespaceStack);
+                $functionModule = $namespaces->module($module);
                 $metadata = $this->withInferredFunctionEntrypointMetadata(
                     $this->buildFunctionMetadata($pendingDecorators, []),
                     $file,
@@ -259,7 +190,7 @@ final class TypeScriptParser implements FileParser
                 $node     = $this->nodeFactory->create($functionModule, $fn, $file, $lineNo, $this->language, $metadata ?: null);
                 $nodes[]  = $node;
                 $nodeTracking[count($nodes) - 1] = $this->initialTracking($trim, $depthBefore, $lineNo, $lexicalState['lastOpenedBraceIsBody']);
-                $topLevel[$this->namespacedSymbolKey($namespaceStack, $fn)] = $node->id();
+                $topLevel[$namespaces->symbolKey($fn)] = $node->id();
                 $pendingDecorators = [];
                 continue;
             }
@@ -267,7 +198,7 @@ final class TypeScriptParser implements FileParser
             // Export function: export function foo() or export async function foo()
             if (preg_match('/^export\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*[(<]/', $trim, $m)) {
                 $fn       = $m[1];
-                $functionModule = $this->namespacedModule($module, $namespaceStack);
+                $functionModule = $namespaces->module($module);
                 $metadata = $this->withInferredFunctionEntrypointMetadata(
                     $this->buildFunctionMetadata($pendingDecorators, []),
                     $file,
@@ -277,7 +208,7 @@ final class TypeScriptParser implements FileParser
                 $node     = $this->nodeFactory->create($functionModule, $fn, $file, $lineNo, $this->language, $metadata ?: null);
                 $nodes[]  = $node;
                 $nodeTracking[count($nodes) - 1] = $this->initialTracking($trim, $depthBefore, $lineNo, $lexicalState['lastOpenedBraceIsBody']);
-                $topLevel[$this->namespacedSymbolKey($namespaceStack, $fn)] = $node->id();
+                $topLevel[$namespaces->symbolKey($fn)] = $node->id();
                 $pendingDecorators = [];
                 continue;
             }
@@ -287,7 +218,7 @@ final class TypeScriptParser implements FileParser
                 && isset($arrowDeclarationStarts[$lineNo])
             ) {
                 $fn       = $m[1];
-                $functionModule = $this->namespacedModule($module, $namespaceStack);
+                $functionModule = $namespaces->module($module);
                 $metadata = $this->withInferredFunctionEntrypointMetadata(
                     $this->buildFunctionMetadata($pendingDecorators, []),
                     $file,
@@ -302,10 +233,10 @@ final class TypeScriptParser implements FileParser
                     $lineNo,
                     $lexicalState['lastOpenedBraceIsBody'],
                     $arrowDeclarationStarts[$lineNo],
-                    $this->nextStructuralLine($lines, $idx + 1, $lexicalState),
+                    $this->scanner->nextStructuralLine($lines, $idx + 1, $lexicalState),
                     $templateOpen,
                 );
-                $topLevel[$this->namespacedSymbolKey($namespaceStack, $fn)] = $node->id();
+                $topLevel[$namespaces->symbolKey($fn)] = $node->id();
                 $pendingDecorators = [];
                 continue;
             }
@@ -338,7 +269,7 @@ final class TypeScriptParser implements FileParser
                     $lineNo,
                     $lexicalState['lastOpenedBraceIsBody'],
                     $arrowDeclarationStarts[$lineNo],
-                    $this->nextStructuralLine($lines, $idx + 1, $lexicalState),
+                    $this->scanner->nextStructuralLine($lines, $idx + 1, $lexicalState),
                     $templateOpen,
                 );
                 $topLevel[$fn] = $node->id();
@@ -352,7 +283,7 @@ final class TypeScriptParser implements FileParser
                 && $depthBefore === $classDepth + 1
                 && $suppressedClassDepth === null
             ) {
-                $className = $this->namespacedModule($module, $namespaceStack) . '.' . $currentClass;
+                $className = $namespaces->module($module) . '.' . $currentClass;
                 $classMemberLines[$className][] = $structuralLine;
 
                 // Class method: [modifiers] methodName( or [modifiers] methodName<
@@ -392,7 +323,7 @@ final class TypeScriptParser implements FileParser
                             $lineNo,
                             $lexicalState['lastOpenedBraceIsBody'],
                             $arrowDeclarationStarts[$lineNo],
-                            $this->nextStructuralLine($lines, $idx + 1, $lexicalState),
+                            $this->scanner->nextStructuralLine($lines, $idx + 1, $lexicalState),
                             $templateOpen,
                         );
                         $pendingDecorators = [];
@@ -427,7 +358,7 @@ final class TypeScriptParser implements FileParser
                         if (!$templateOpen && $this->expressionEndsOnLine(
                             $expression,
                             $nodeTracking[$nodeIdx]['expressionNesting'],
-                            $this->nextStructuralLine($lines, $idx + 1, $lexicalState),
+                            $this->scanner->nextStructuralLine($lines, $idx + 1, $lexicalState),
                         )) {
                             $nodeTracking[$nodeIdx]['endLine'] = $lineNo;
                         }
@@ -439,7 +370,7 @@ final class TypeScriptParser implements FileParser
                     if (!$templateOpen && $this->expressionEndsOnLine(
                         $structuralLine,
                         $nodeTracking[$nodeIdx]['expressionNesting'],
-                        $this->nextStructuralLine($lines, $idx + 1, $lexicalState),
+                        $this->scanner->nextStructuralLine($lines, $idx + 1, $lexicalState),
                     )) {
                         $nodeTracking[$nodeIdx]['endLine'] = $lineNo;
                     }
@@ -509,18 +440,11 @@ final class TypeScriptParser implements FileParser
         $classQualified = null;
         $classDepth    = null;
         $depth         = 0;
-        $classDeclarationDepths = [0];
         $suppressedClassDepth = null;
         $suppressedParentNodeId = null;
-        /** @var array<int, array{name: string, depth: int}> */
-        $namespaceStack = [];
-        /** @var string[]|null */
-        $pendingNamespaceNames = null;
-        $pendingNamespaceBlockComment = false;
-        $lexicalState = $this->newLexicalState();
-        /** @var array<int, array{type: string, closing?: bool, braceDepth?: int, lastNonSpace?: string, expressionDepth?: int, attributeQuote?: string|null}> $jsxEdgeContexts */
-        $jsxEdgeContexts = [['type' => 'code']];
-        $jsxEdgeCodeHistory = '';
+        $namespaces = new TypeScriptNamespaceScope();
+        $lexicalState = $this->scanner->newState();
+        $jsxEdgeMask = new TypeScriptJsxEdgeMask($this->scanner->jsxSyntax());
 
         foreach ($lines as $idx => $line) {
             $lineNo = $idx + 1;
@@ -530,80 +454,27 @@ final class TypeScriptParser implements FileParser
             ) {
                 $currentNodeId = null;
             }
+            $line = $namespaces->prepareLine($line);
+            if ($line === null) {
+                continue;
+            }
             $trim = trim($line);
 
-            if ($pendingNamespaceNames === null && $pendingNamespaceBlockComment) {
-                $namespaceToken = $this->stripNamespaceTrivia($trim, $pendingNamespaceBlockComment);
-                if ($namespaceToken === null) {
-                    continue;
-                }
-                $line = $namespaceToken;
-                $trim = trim($line);
-            }
-
-            $openedPendingNamespaceNames = null;
-            if ($pendingNamespaceNames !== null) {
-                $namespaceToken = $this->stripNamespaceTrivia($trim, $pendingNamespaceBlockComment);
-                if ($namespaceToken === null) {
-                    continue;
-                }
-                if ($this->isNamespaceBlockOpenToken($namespaceToken, $pendingNamespaceBlockComment)) {
-                    $openedPendingNamespaceNames = $pendingNamespaceNames;
-                    $pendingNamespaceNames = null;
-                    $line = '{';
-                    $trim = '{';
-                } else {
-                    $pendingNamespaceNames = null;
-                    $pendingNamespaceBlockComment = false;
-                }
-            }
-
-            if (preg_match(self::NAMESPACE_PATTERN, $trim, $namespaceLineMatch)
-                && ($namespaceLineMatch['open'] ?? '') === '{'
-                && ($namespaceLineMatch['trivia'] ?? '') !== ''
-            ) {
-                $namespaceLineComment = $namespaceLineMatch['trivia'];
-                $namespaceSuffix = $this->stripNamespaceTrivia(
-                    $namespaceLineComment,
-                    $pendingNamespaceBlockComment
-                );
-                $line = substr($line, 0, (int) strpos($line, $namespaceLineComment))
-                    . ($namespaceSuffix ?? '');
-                $trim = trim($line);
-            }
-
             $depthBefore = $depth;
-            $structuralMask = $this->structuralCode(
+            $structuralMask = $this->scanner->structuralCode(
                 $line,
                 $lexicalState,
                 isset($arrowDeclarationStarts[$lineNo]),
             );
-            $structuralLine = $this->withTemplateMarker($structuralMask, $lexicalState);
-            $edgeMask = $this->maskJsxTextForEdges(
-                $structuralMask,
-                $jsxEdgeContexts,
-                $jsxEdgeCodeHistory,
-                $lexicalState['genericOffsets'],
-            );
+            $structuralLine = TypeScriptLexicalScanner::withTemplateMarker($structuralMask, $lexicalState);
+            $edgeMask = $jsxEdgeMask->mask($structuralMask, $lexicalState['genericOffsets']);
             $depth += substr_count($structuralLine, '{') - substr_count($structuralLine, '}');
-            $classDeclarationDepths = array_values(array_filter(
-                $classDeclarationDepths,
-                static fn(int $allowedDepth): bool => $allowedDepth <= $depth
-            ));
             if ($suppressedClassDepth !== null && $depth <= $suppressedClassDepth) {
                 $suppressedClassDepth = null;
                 $currentNodeId = $suppressedParentNodeId;
                 $suppressedParentNodeId = null;
             }
-            while ($namespaceStack !== [] && $depth < $namespaceStack[array_key_last($namespaceStack)]['depth']) {
-                array_pop($namespaceStack);
-            }
-
-            if ($openedPendingNamespaceNames !== null) {
-                $classDeclarationDepths[] = $depth;
-                foreach ($openedPendingNamespaceNames as $namespaceName) {
-                    $namespaceStack[] = ['name' => $namespaceName, 'depth' => $depth];
-                }
+            if ($namespaces->afterDepth($depth)) {
                 continue;
             }
 
@@ -621,33 +492,20 @@ final class TypeScriptParser implements FileParser
                 $classDepth   = null;
             }
 
-            if (preg_match(self::NAMESPACE_PATTERN, $trim, $namespaceMatch)) {
-                if (in_array($depthBefore, $classDeclarationDepths, true)) {
-                    $namespaceNames = ($namespaceMatch['global'] ?? '') === 'global'
-                        ? []
-                        : $this->namespaceNames($namespaceMatch['name']);
-                    if (($namespaceMatch['open'] ?? '') === '{') {
-                        $classDeclarationDepths[] = $depth;
-                        foreach ($namespaceNames as $namespaceName) {
-                            $namespaceStack[] = ['name' => $namespaceName, 'depth' => $depth];
-                        }
-                    } else {
-                        $pendingNamespaceNames = $namespaceNames;
-                    }
-                }
+            if ($namespaces->declares($trim, $depthBefore, $depth)) {
                 continue;
             }
 
             // Class declaration
             if (preg_match(self::CLASS_DECLARATION, $trim, $m)) {
-                if (!in_array($depthBefore, $classDeclarationDepths, true)) {
+                if (!$namespaces->allowsDeclarationAt($depthBefore)) {
                     $suppressedClassDepth = $depthBefore;
                     $suppressedParentNodeId = $currentNodeId;
                     $currentNodeId = null;
                     continue;
                 }
                 $currentClass = $m[1];
-                $classQualified = $this->namespacedModule($module, $namespaceStack) . '.' . $currentClass;
+                $classQualified = $namespaces->module($module) . '.' . $currentClass;
                 $classDepth   = $depthBefore;
                 $currentNodeId = null;
                 continue;
@@ -655,13 +513,13 @@ final class TypeScriptParser implements FileParser
 
             // Export default function
             if (preg_match('/^export\s+default\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*[(<]/', $trim, $m)) {
-                $currentNodeId = $topLevel[$this->namespacedSymbolKey($namespaceStack, $m[1])] ?? null;
+                $currentNodeId = $topLevel[$namespaces->symbolKey($m[1])] ?? null;
                 $edgeMask = $this->maskDeclaredName($edgeMask, $m[1]);
             }
 
             // Export function
             if (preg_match('/^export\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*[(<]/', $trim, $m)) {
-                $currentNodeId = $topLevel[$this->namespacedSymbolKey($namespaceStack, $m[1])] ?? null;
+                $currentNodeId = $topLevel[$namespaces->symbolKey($m[1])] ?? null;
                 $edgeMask = $this->maskDeclaredName($edgeMask, $m[1]);
             }
 
@@ -669,7 +527,7 @@ final class TypeScriptParser implements FileParser
             if (preg_match('/^export\s+const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?[(<]/', $trim, $m)
                 && isset($arrowDeclarationStarts[$lineNo])
             ) {
-                $currentNodeId = $topLevel[$this->namespacedSymbolKey($namespaceStack, $m[1])] ?? null;
+                $currentNodeId = $topLevel[$namespaces->symbolKey($m[1])] ?? null;
             }
 
             // Top-level non-exported function
@@ -704,7 +562,7 @@ final class TypeScriptParser implements FileParser
                     if (!in_array($name, ['if', 'for', 'while', 'switch', 'return', 'const', 'let', 'var', 'new', 'throw', 'catch', 'try'], true)
                         && $this->looksLikeMethodDeclaration($trim)
                     ) {
-                        $className     = $this->namespacedModule($module, $namespaceStack) . '.' . $currentClass;
+                        $className     = $namespaces->module($module) . '.' . $currentClass;
                         $tmp           = $this->nodeFactory->create($className, $name, $file, ($idx + 1), $this->language);
                         $currentNodeId = $tmp->id();
                         $edgeMask = $this->maskDeclaredName($edgeMask, $name);
@@ -714,7 +572,7 @@ final class TypeScriptParser implements FileParser
                 if (preg_match('/^\s+(?:(?:public|private|protected|readonly|static|abstract|override|declare|accessor|async)\s+)*([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?[(<]/', $line, $m)
                     && isset($arrowDeclarationStarts[$lineNo])
                 ) {
-                    $className = $this->namespacedModule($module, $namespaceStack) . '.' . $currentClass;
+                    $className = $namespaces->module($module) . '.' . $currentClass;
                     $tmp = $this->nodeFactory->create($className, $m[1], $file, ($idx + 1), $this->language);
                     $currentNodeId = $tmp->id();
                 }
@@ -759,7 +617,7 @@ final class TypeScriptParser implements FileParser
                     if (preg_match('/\bnew\s+$/', substr($edgeMask, 0, $bareCall[1][1]))) {
                         continue; // `new X()` is a constructor call, handled below
                     }
-                    $this->appendBareCall($edges, $callResolver, $topLevel, $namespaceStack, $bareCall[1][0], $currentNodeId, $lineNo);
+                    $this->appendBareCall($edges, $callResolver, $topLevel, $namespaces, $bareCall[1][0], $currentNodeId, $lineNo);
                 }
             }
 
@@ -767,9 +625,9 @@ final class TypeScriptParser implements FileParser
 
             // A call may continue on the next structural line: `invoke\n(args)`.
             if (preg_match('/(?<![\w$.])([A-Za-z_$][\w$]*)\s*$/', $edgeMask, $continuedCall)
-                && preg_match('/^(?:\(|\?\.\s*\()/', $this->nextStructuralLine($lines, $idx + 1, $lexicalState) ?? '')
+                && preg_match('/^(?:\(|\?\.\s*\()/', $this->scanner->nextStructuralLine($lines, $idx + 1, $lexicalState) ?? '')
             ) {
-                $this->appendBareCall($edges, $callResolver, $topLevel, $namespaceStack, $continuedCall[1], $currentNodeId, $lineNo);
+                $this->appendBareCall($edges, $callResolver, $topLevel, $namespaces, $continuedCall[1], $currentNodeId, $lineNo);
             }
 
             $memberCalls = $callResolver->memberCalls($edgeMask, $lineNo, $currentNodeId, $classQualified);
@@ -781,11 +639,6 @@ final class TypeScriptParser implements FileParser
     }
 
     /**
-     * Blank out the name a declaration line introduces (`go() { ... }`), keeping offsets, so the
-     * declaration itself is not read as a call while the rest of the line (`{ this.helper(); }`)
-     * still is.
-     */
-    /**
      * Code of each line (index 0 = line 1) as parse() lexes it: strings, template text, regex literals,
      * comments and JSX text/markup blanked, `${...}` and JSX `{...}` expressions kept. Null if unreadable.
      *
@@ -793,26 +646,38 @@ final class TypeScriptParser implements FileParser
      */
     public function codeLines(string $file): ?array
     {
-        $this->jsxSyntax = in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), ['jsx', 'tsx'], true);
+        $this->useSyntaxOf($file);
         $content = is_file($file) ? @file_get_contents($file) : false;
         $lines = $content === false ? false : preg_split("/\r\n|\n|\r/", $content);
         if (!is_array($lines)) {
             return null;
         }
 
-        $arrowDeclarationStarts = $this->arrowDeclarationStarts($lines);
-        $lexicalState = $this->newLexicalState();
-        $jsxContexts = [['type' => 'code']];
-        $codeHistory = '';
+        $arrowDeclarationStarts = (new TypeScriptArrowDetector($this->scanner))->declarationStarts($lines);
+        $lexicalState = $this->scanner->newState();
+        $jsxEdgeMask = new TypeScriptJsxEdgeMask($this->scanner->jsxSyntax());
         $code = [];
         foreach ($lines as $idx => $line) {
-            $structuralMask = $this->structuralCode($line, $lexicalState, isset($arrowDeclarationStarts[$idx + 1]));
-            $code[] = $this->maskJsxTextForEdges($structuralMask, $jsxContexts, $codeHistory, $lexicalState['genericOffsets']);
+            $structuralMask = $this->scanner->structuralCode($line, $lexicalState, isset($arrowDeclarationStarts[$idx + 1]));
+            $code[] = $jsxEdgeMask->mask($structuralMask, $lexicalState['genericOffsets']);
         }
 
         return $code;
     }
 
+    /** JSX syntax (`<p>text</p>`) is read only in .jsx/.tsx files. */
+    private function useSyntaxOf(string $file): void
+    {
+        $this->scanner = new TypeScriptLexicalScanner(
+            in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), ['jsx', 'tsx'], true)
+        );
+    }
+
+    /**
+     * Blank out the name a declaration line introduces (`go() { ... }`), keeping offsets, so the
+     * declaration itself is not read as a call while the rest of the line (`{ this.helper(); }`)
+     * still is.
+     */
     private function maskDeclaredName(string $mask, string $name): string
     {
         $masked = preg_replace(
@@ -832,18 +697,17 @@ final class TypeScriptParser implements FileParser
      *
      * @param Edge[] $edges
      * @param array<string, string> $topLevel
-     * @param array<int, array{name: string, depth: int}> $namespaceStack
      */
     private function appendBareCall(
         array &$edges,
         TypeScriptCallResolver $callResolver,
         array $topLevel,
-        array $namespaceStack,
+        TypeScriptNamespaceScope $namespaces,
         string $called,
         string $currentNodeId,
         int $lineNo
     ): void {
-        $targetNodeId = $this->resolveTopLevelCall($topLevel, $namespaceStack, $called);
+        $targetNodeId = $namespaces->resolve($topLevel, $called);
 
         if ($targetNodeId !== null) {
             if ($targetNodeId !== $currentNodeId) {
@@ -1091,12 +955,12 @@ final class TypeScriptParser implements FileParser
         $buffer = '';
         $bufferLine = 0;
         $buffering = false;
-        $lexicalState = $this->newLexicalState();
+        $lexicalState = $this->scanner->newState();
 
         foreach ($lines as $idx => $line) {
             $lineNo = $idx + 1;
             $trim = trim($line);
-            if (trim($this->structuralCode($line, $lexicalState, isset($arrowDeclarationStarts[$lineNo]))) === '') {
+            if (trim($this->scanner->structuralCode($line, $lexicalState, isset($arrowDeclarationStarts[$lineNo]))) === '') {
                 continue;
             }
 
@@ -1193,11 +1057,11 @@ final class TypeScriptParser implements FileParser
         $bindings = [];
         $buffer   = '';
         $buffering = false;
-        $lexicalState = $this->newLexicalState();
+        $lexicalState = $this->scanner->newState();
 
         foreach ($lines as $idx => $line) {
             $trim = trim($line);
-            if (trim($this->structuralCode(
+            if (trim($this->scanner->structuralCode(
                 $line,
                 $lexicalState,
                 isset($arrowDeclarationStarts[$idx + 1]),
@@ -1304,14 +1168,14 @@ final class TypeScriptParser implements FileParser
         $buffer     = '';
         $buffering  = false;
         $bufferLine = 0;
-        $lexicalState = $this->newLexicalState();
+        $lexicalState = $this->scanner->newState();
 
         foreach ($lines as $idx => $line) {
             $lineNo      = $idx + 1;
             $trim        = trim($line);
             $depthBefore = $depth;
 
-            $structuralLine = $this->structuralCode(
+            $structuralLine = $this->scanner->structuralCode(
                 $line,
                 $lexicalState,
                 isset($arrowDeclarationStarts[$lineNo]),
@@ -1645,1014 +1509,6 @@ final class TypeScriptParser implements FileParser
     }
 
     /**
-     * @param array<int, array{name: string, depth: int}> $namespaceStack
-     */
-    private function namespacedModule(string $module, array $namespaceStack): string
-    {
-        if ($namespaceStack === []) {
-            return $module;
-        }
-
-        $encodedNamespace = implode('.', array_map(
-            NodeIdCodec::encodeTypeScriptSegment(...),
-            array_column($namespaceStack, 'name'),
-        ));
-
-        return $module . '.~namespace~.' . $encodedNamespace;
-    }
-
-    /**
-     * @param array<int, array{name: string, depth: int}> $namespaceStack
-     */
-    private function namespacedSymbolKey(array $namespaceStack, string $symbol): string
-    {
-        $namespace = implode('.', array_column($namespaceStack, 'name'));
-
-        return $namespace === '' ? $symbol : $namespace . '::' . $symbol;
-    }
-
-    /**
-     * Resolve a local call from the innermost namespace through each lexical ancestor.
-     *
-     * @param array<string, string> $topLevel
-     * @param array<int, array{name: string, depth: int}> $namespaceStack
-     */
-    private function resolveTopLevelCall(array $topLevel, array $namespaceStack, string $symbol): ?string
-    {
-        for ($depth = count($namespaceStack); $depth >= 0; $depth--) {
-            $key = $this->namespacedSymbolKey(array_slice($namespaceStack, 0, $depth), $symbol);
-            if (isset($topLevel[$key])) {
-                return $topLevel[$key];
-            }
-        }
-
-        return null;
-    }
-
-    /** @return string[] */
-    private function namespaceNames(string $declarationName): array
-    {
-        if (
-            (str_starts_with($declarationName, '"') && str_ends_with($declarationName, '"'))
-            || (str_starts_with($declarationName, "'") && str_ends_with($declarationName, "'"))
-        ) {
-            return [substr($declarationName, 1, -1)];
-        }
-
-        return explode('.', $declarationName);
-    }
-
-    /**
-     * @return array{
-     *     blockComment: bool,
-     *     quote: string|null,
-     *     escaped: bool,
-     *     regex: bool,
-     *     regexClass: bool,
-     *     templateStack: array<int, int|null>,
-     *     templateEscaped: bool,
-     *     templateDelimiterSeen: bool,
-     *     genericDepth: int,
-     *     genericOffsets: int[],
-     *     braceKinds: string[],
-     *     braceScopes: string[],
-     *     lastClosedBraceKind: string|null,
-     *     lastOpenedBraceIsBody: bool,
-     *     openedBodyCount: int,
-     *     previousCode: string,
-     *     jsxContexts: array<int, array{type: string, closing?: bool, braceDepth?: int, lastNonSpace?: string, expressionDepth?: int, attributeQuote?: string|null}>,
-     *     jsxCodeHistory: string
-     * }
-     */
-    private function newLexicalState(): array
-    {
-        return [
-            'blockComment' => false,
-            'quote' => null,
-            'escaped' => false,
-            'regex' => false,
-            'regexClass' => false,
-            'templateStack' => [],
-            'templateEscaped' => false,
-            'templateDelimiterSeen' => false,
-            'genericDepth' => 0,
-            'genericOffsets' => [],
-            'braceKinds' => [],
-            'braceScopes' => [],
-            'lastClosedBraceKind' => null,
-            'lastOpenedBraceIsBody' => false,
-            'openedBodyCount' => 0,
-            'previousCode' => '',
-            'jsxContexts' => [['type' => 'code']],
-            'jsxCodeHistory' => '',
-        ];
-    }
-
-    /**
-     * Removes lexical trivia whose braces do not change JavaScript/TypeScript block depth.
-     *
-     * @param array{
-     *     blockComment: bool,
-     *     quote: string|null,
-     *     escaped: bool,
-     *     regex: bool,
-     *     regexClass: bool,
-     *     templateStack: array<int, int|null>,
-     *     templateEscaped: bool,
-     *     templateDelimiterSeen: bool,
-     *     genericDepth: int,
-     *     genericOffsets: int[],
-     *     braceKinds: string[],
-     *     braceScopes: string[],
-     *     lastClosedBraceKind: string|null,
-     *     lastOpenedBraceIsBody: bool,
-     *     openedBodyCount: int,
-     *     previousCode: string,
-     *     jsxContexts: array<int, array{type: string, closing?: bool, braceDepth?: int, lastNonSpace?: string, expressionDepth?: int, attributeQuote?: string|null}>,
-     *     jsxCodeHistory: string
-     * } $state
-     */
-    private function structuralCode(string $line, array &$state, bool $assignmentStartsArrow = false): string
-    {
-        $code = '';
-        $length = strlen($line);
-        $state['lastOpenedBraceIsBody'] = false;
-        $state['openedBodyCount'] = 0;
-        $state['templateDelimiterSeen'] = false;
-        $state['genericOffsets'] = [];
-        for ($index = 0; $index < $length; $index++) {
-            $char = $line[$index];
-            $next = $index + 1 < $length ? $line[$index + 1] : '';
-
-            if ($state['blockComment']) {
-                $code .= ' ';
-                if ($char === '*' && $next === '/') {
-                    $code .= ' ';
-                    $state['blockComment'] = false;
-                    $index++;
-                }
-                continue;
-            }
-
-            if ($state['quote'] !== null) {
-                $code .= ' ';
-                if ($state['escaped']) {
-                    $state['escaped'] = false;
-                } elseif ($char === '\\') {
-                    $state['escaped'] = true;
-                } elseif ($char === $state['quote']) {
-                    $state['quote'] = null;
-                }
-                continue;
-            }
-
-            if ($state['templateStack'] !== []) {
-                $templateIndex = array_key_last($state['templateStack']);
-                if ($state['templateStack'][$templateIndex] === null) {
-                    $code .= ' ';
-                    if ($state['templateEscaped']) {
-                        $state['templateEscaped'] = false;
-                    } elseif ($char === '\\') {
-                        $state['templateEscaped'] = true;
-                    } elseif ($char === '`') {
-                        $state['templateDelimiterSeen'] = true;
-                        array_pop($state['templateStack']);
-                    } elseif ($char === '$' && $next === '{') {
-                        $code .= ' ';
-                        $state['templateStack'][$templateIndex] = 0;
-                        $index++;
-                    }
-                    continue;
-                }
-            }
-
-            if ($state['regex']) {
-                $code .= ' ';
-                if ($state['escaped']) {
-                    $state['escaped'] = false;
-                } elseif ($char === '\\') {
-                    $state['escaped'] = true;
-                } elseif ($char === '[') {
-                    $state['regexClass'] = true;
-                } elseif ($char === ']') {
-                    $state['regexClass'] = false;
-                } elseif ($char === '/' && !$state['regexClass']) {
-                    $state['regex'] = false;
-                }
-                continue;
-            }
-
-            $jsxContextIndex = array_key_last($state['jsxContexts']);
-            $jsxContext = $state['jsxContexts'][$jsxContextIndex];
-            if (
-                $this->jsxSyntax
-                && $jsxContext['type'] === 'tag'
-                && ($jsxContext['braceDepth'] ?? 0) === 0
-                && ($jsxContext['attributeQuote'] ?? null) !== null
-            ) {
-                $code .= ' ';
-                if ($char === $jsxContext['attributeQuote']) {
-                    $state['jsxContexts'][$jsxContextIndex]['attributeQuote'] = null;
-                }
-                continue;
-            }
-
-            $jsxContextIndex = array_key_last($state['jsxContexts']);
-            $jsxContext = $state['jsxContexts'][$jsxContextIndex];
-            $jsxExpressionDepth = $jsxContext['type'] === 'children'
-                ? ($jsxContext['expressionDepth'] ?? 0)
-                : ($jsxContext['braceDepth'] ?? 0);
-            $inJsxText = $this->jsxSyntax
-                && $jsxContext['type'] === 'children'
-                && $jsxExpressionDepth === 0;
-            if ($inJsxText) {
-                if ($char === '<') {
-                    $state['jsxContexts'][] = $this->newJsxTagContext($next);
-                } elseif ($char !== '{') {
-                    $code .= $char;
-                    continue;
-                }
-            }
-
-            $jsxContextIndex = array_key_last($state['jsxContexts']);
-            $jsxContext = $state['jsxContexts'][$jsxContextIndex];
-            $inJsxTagMarkup = $this->jsxSyntax
-                && $jsxContext['type'] === 'tag'
-                && ($jsxContext['braceDepth'] ?? 0) === 0;
-            if ($inJsxTagMarkup && in_array($char, ["'", '"'], true)) {
-                $state['jsxContexts'][$jsxContextIndex]['attributeQuote'] = $char;
-                $code .= ' ';
-                continue;
-            }
-            if ($inJsxTagMarkup && !in_array($char, ['{', '>'], true)) {
-                if ($char === '<' && ($jsxContext['lastNonSpace'] ?? '') !== '<') {
-                    $state['jsxContexts'][$jsxContextIndex]['typeArgumentDepth']++;
-                }
-                if (!ctype_space($char)) {
-                    $state['jsxContexts'][$jsxContextIndex]['lastNonSpace'] = $char;
-                }
-                $code .= $char;
-                continue;
-            }
-
-            if ($char === '/' && $next === '/') {
-                $code .= str_repeat(' ', $length - $index);
-                break;
-            }
-            if ($char === '/' && $next === '*') {
-                $code .= '  ';
-                $state['blockComment'] = true;
-                $index++;
-                continue;
-            }
-            if ($char === '`') {
-                $code .= ' ';
-                $state['templateDelimiterSeen'] = true;
-                $state['templateStack'][] = null;
-                $state['templateEscaped'] = false;
-                continue;
-            }
-            if (in_array($char, ["'", '"'], true)) {
-                $code .= ' ';
-                $state['quote'] = $char;
-                $state['escaped'] = false;
-                continue;
-            }
-
-            if ($state['templateStack'] !== []) {
-                $templateIndex = array_key_last($state['templateStack']);
-                $templateDepth = $state['templateStack'][$templateIndex];
-                if ($templateDepth !== null) {
-                    if ($char === '}' && $templateDepth === 0) {
-                        $code .= ' ';
-                        $state['templateStack'][$templateIndex] = null;
-                        continue;
-                    }
-                    if ($char === '{') {
-                        $state['templateStack'][$templateIndex]++;
-                    } elseif ($char === '}') {
-                        $state['templateStack'][$templateIndex]--;
-                    }
-                }
-            }
-            if ($char === '/' && $this->isJsxClosingTagStart($code, $next)) {
-                $code .= $char;
-                continue;
-            }
-            if (
-                $char === '/'
-                && $this->startsRegexLiteral(
-                    trim($this->lookbehind($state['previousCode'], $code, strlen($code))),
-                    $state['lastClosedBraceKind'],
-                )
-            ) {
-                $code .= ' ';
-                $state['regex'] = true;
-                $state['regexClass'] = false;
-                $state['escaped'] = false;
-                continue;
-            }
-
-            $startsGeneric = false;
-            if ($char === '<' && !$inJsxText) {
-                $genericContext = rtrim($this->lookbehind($state['previousCode'], $code, strlen($code)));
-                $inDeclarationBody = end($state['braceScopes']) === 'declaration';
-                $startsGeneric = $state['genericDepth'] > 0
-                    || $this->startsGenericParameterList(
-                        $genericContext,
-                        $inDeclarationBody,
-                        $assignmentStartsArrow,
-                    );
-            }
-
-            $openedJsxTag = false;
-            if ($this->jsxSyntax && $char === '<' && !$startsGeneric && !$inJsxText && !$inJsxTagMarkup) {
-                $jsxContextIndex = array_key_last($state['jsxContexts']);
-                $insideJsxExpression = ($state['jsxContexts'][$jsxContextIndex]['type'] ?? '') !== 'code';
-                if ($this->startsJsxTagAt($line, $index, $state['jsxCodeHistory'], $insideJsxExpression)) {
-                    $state['jsxContexts'][] = $this->newJsxTagContext($next);
-                    $openedJsxTag = true;
-                }
-            }
-
-            if ($char === '<' && !$openedJsxTag && $startsGeneric) {
-                $state['genericDepth']++;
-                $state['genericOffsets'][] = $index;
-            } elseif (
-                $char === '>'
-                && $state['genericDepth'] > 0
-                && !str_ends_with(rtrim(substr($code, -self::LOOKBEHIND_BYTES)), '=')
-            ) {
-                $state['genericDepth']--;
-            } elseif ($char === ';' && $state['genericDepth'] > 0) {
-                $state['genericDepth'] = 0;
-            }
-
-            if ($char === '{') {
-                $braceContext = trim($this->lookbehind($state['previousCode'], $code, strlen($code)));
-                $braceKind = $state['genericDepth'] > 0 ? 'expression' : $this->openingBraceKind($braceContext);
-                $state['braceKinds'][] = $braceKind;
-                $state['braceScopes'][] = $this->openingBraceScope($braceContext);
-                $braceIsBody = $state['genericDepth'] === 0
-                    && ($braceKind === 'block' || $this->isCallableBodyContext($braceContext));
-                $state['lastOpenedBraceIsBody'] = $braceIsBody;
-                if ($braceIsBody) {
-                    $state['openedBodyCount']++;
-                }
-                $state['lastClosedBraceKind'] = null;
-            } elseif ($char === '}') {
-                $state['lastClosedBraceKind'] = array_pop($state['braceKinds']) ?? 'block';
-                array_pop($state['braceScopes']);
-            } elseif (!ctype_space($char)) {
-                $state['lastClosedBraceKind'] = null;
-            }
-
-            $this->advanceStructuralJsxContext(
-                $state['jsxContexts'],
-                $char,
-                $inJsxText,
-                $inJsxTagMarkup,
-                $openedJsxTag,
-            );
-
-            $code .= $char;
-        }
-
-        if (!$state['escaped']) {
-            $state['quote'] = null;
-        }
-        $state['escaped'] = false;
-        $state['regex'] = false;
-        $state['regexClass'] = false;
-        if (trim($code) !== '') {
-            $state['previousCode'] = substr(
-                trim($state['previousCode'] . ' ' . $code),
-                -self::LOOKBEHIND_BYTES,
-            );
-            $state['jsxCodeHistory'] = substr(
-                trim($state['jsxCodeHistory'] . ' ' . $code),
-                -self::LOOKBEHIND_BYTES,
-            );
-        }
-
-        return $code;
-    }
-
-    private function startsGenericParameterList(
-        string $code,
-        bool $inDeclarationBody,
-        bool $assignmentStartsArrow,
-    ): bool
-    {
-        if (preg_match('/\b(?:function|class|interface|type)\s+[A-Za-z_$][\w$]*\s*$/', $code) === 1) {
-            return true;
-        }
-
-        if (
-            preg_match(
-                '/(?:^|[;{}])\s*'
-                . '(?:(?:export|public|private|protected|readonly|static|abstract|override|declare|accessor)\s+)*'
-                . '(?:(?:const|let|var)\s+)?[A-Za-z_$][\w$]*\s*=\s*(?:async\s*)?$/',
-                $code,
-            ) === 1
-        ) {
-            return $assignmentStartsArrow;
-        }
-
-        if (!$inDeclarationBody) {
-            return false;
-        }
-
-        if (
-            preg_match(
-                '/(?:^|[;{}])\s*(?:(?:public|private|protected|readonly|static|abstract|override|async|get|set)\s+)*'
-                . '([A-Za-z_$][\w$]*)\s*$/',
-                $code,
-                $match,
-            ) !== 1
-        ) {
-            return false;
-        }
-
-        return !in_array(
-            $match[1],
-            ['if', 'for', 'while', 'switch', 'return', 'const', 'let', 'var', 'new', 'throw', 'catch', 'try'],
-            true,
-        );
-    }
-
-    private function openingBraceScope(string $code): string
-    {
-        if (preg_match('/\b(?:class|interface)\b[^{};]*$/', $code) === 1) {
-            return 'declaration';
-        }
-
-        return $this->isCallableBodyContext($code) ? 'callable' : 'other';
-    }
-
-    private function startsRegexLiteral(string $code, ?string $lastClosedBraceKind): bool
-    {
-        $trimmed = rtrim($code);
-        if ($trimmed === '') {
-            return true;
-        }
-
-        if (str_ends_with($trimmed, '}')) {
-            return $lastClosedBraceKind === 'block';
-        }
-
-        if (str_ends_with($trimmed, '...')) {
-            return true;
-        }
-
-        if (str_ends_with($trimmed, '++') || str_ends_with($trimmed, '--')) {
-            return false;
-        }
-
-        if (preg_match('/(?:^|[=(:,!&|?{}\[\];+*%~^<>\/-]|=>)\s*$/', $trimmed) === 1) {
-            return true;
-        }
-
-        if ($this->followsControlHeader($trimmed)) {
-            return true;
-        }
-
-        return preg_match('/\b(?:return|throw|case|delete|void|typeof|instanceof|in|of|yield|await|else|do|new|debugger)\s*$/', $trimmed) === 1
-            || preg_match('/\b(?:break|continue)(?:\s+[A-Za-z_$][\w$]*)?\s*$/', $trimmed) === 1;
-    }
-
-    private function openingBraceKind(string $code): string
-    {
-        $trimmed = rtrim($code);
-        if ($trimmed === '') {
-            return 'block';
-        }
-
-        if (str_ends_with($trimmed, '=>')) {
-            return 'expression';
-        }
-
-        $constructKind = $this->functionOrClassBraceKind($trimmed);
-        if ($constructKind !== null) {
-            return $constructKind;
-        }
-
-        if (preg_match('/\b(?:interface|enum|namespace|module|try|finally|else|do)\s*$/', $trimmed) === 1) {
-            return 'block';
-        }
-
-        if (preg_match('/\b(?:class|interface|enum|namespace|module)\s+[A-Za-z_$][\w$]*(?:\s*<[^{}]+>)?\s*$/', $trimmed) === 1) {
-            return 'block';
-        }
-
-        if (
-            preg_match('/(?:^|[=(:,\[!&|?;+*%~^<>\/-])\s*$/', $trimmed) === 1
-            || preg_match('/\b(?:return|throw|case|yield|await|new|void|typeof|delete|default)\s*$/', $trimmed) === 1
-        ) {
-            return 'expression';
-        }
-
-        return 'block';
-    }
-
-    private function functionOrClassBraceKind(string $code): ?string
-    {
-        if (preg_match_all('/\b(?:function|class)\b/', $code, $matches, PREG_OFFSET_CAPTURE) === false) {
-            return null;
-        }
-
-        $states = $this->delimiterStatesAt($code, [...array_column($matches[0], 1), strlen($code)]);
-        $codeState = array_pop($states);
-        for ($index = count($matches[0]) - 1; $index >= 0; $index--) {
-            if ($states[$index] !== $codeState) {
-                continue;
-            }
-
-            [$keyword, $offset] = $matches[0][$index];
-            $header = substr($code, $offset + strlen($keyword));
-            if (
-                $this->containsTopLevelSemicolon($header)
-                || $this->hasCompletedConstructBody($keyword, $header)
-                || ($keyword === 'function' && preg_match('/:\s*$/', $header) === 1)
-                || ($keyword === 'function' && !str_contains($header, '('))
-            ) {
-                continue;
-            }
-
-            $prefix = rtrim(substr($code, 0, $offset));
-            if ($keyword === 'function') {
-                $prefix = preg_replace('/\basync\s*$/', '', $prefix) ?? $prefix;
-            }
-
-            return $this->constructStartsExpression(rtrim($prefix)) ? 'expression' : 'block';
-        }
-
-        return null;
-    }
-
-    private function isCallableBodyContext(string $code): bool
-    {
-        if (str_ends_with(rtrim($code), '=>')) {
-            return true;
-        }
-
-        if ($this->functionOrClassBraceKind($code) !== null) {
-            return true;
-        }
-
-        return preg_match(
-            '/(?:^|[{};])\s*(?:(?:public|private|protected|readonly|static|abstract|override|async|get|set)\s+)*'
-            . '[A-Za-z_$][\w$]*(?:\s*<[^;{}]*>)?\s*\([\s\S]*\)\s*(?::\s*[^=;{}][^=;]*)?$/',
-            $code,
-        ) === 1;
-    }
-
-    /**
-     * Delimiter state of the text before each offset, computed in one pass over $code:
-     * the parenthesis/bracket depth (never below zero) and the count of `{` minus `}`.
-     * The text between two offsets has as many `{` as `}` when their balances match.
-     *
-     * @param list<int> $offsets ascending byte offsets
-     * @return list<array{depth: array{parentheses: int, brackets: int}, braceBalance: int}>
-     */
-    private function delimiterStatesAt(string $code, array $offsets): array
-    {
-        $states = [];
-        $parentheses = 0;
-        $brackets = 0;
-        $braceBalance = 0;
-        $position = 0;
-        foreach ($offsets as $offset) {
-            while (($position += strcspn($code, '()[]{}', $position, $offset - $position)) < $offset) {
-                $char = $code[$position++];
-                if ($char === '(') {
-                    $parentheses++;
-                } elseif ($char === ')') {
-                    $parentheses = max(0, $parentheses - 1);
-                } elseif ($char === '[') {
-                    $brackets++;
-                } elseif ($char === ']') {
-                    $brackets = max(0, $brackets - 1);
-                } elseif ($char === '{') {
-                    $braceBalance++;
-                } else {
-                    $braceBalance--;
-                }
-            }
-            $states[] = [
-                'depth' => ['parentheses' => $parentheses, 'brackets' => $brackets],
-                'braceBalance' => $braceBalance,
-            ];
-        }
-
-        return $states;
-    }
-
-    private function hasCompletedConstructBody(string $keyword, string $header): bool
-    {
-        $parentheses = 0;
-        $brackets = 0;
-        $bracePairs = 0;
-        $openTopLevelBrace = false;
-        $length = strlen($header);
-        $position = 0;
-        while (($position += strcspn($header, '()[]{}', $position)) < $length) {
-            $char = $header[$position++];
-            if ($char === '(') {
-                $parentheses++;
-            } elseif ($char === ')') {
-                $parentheses = max(0, $parentheses - 1);
-            } elseif ($char === '[') {
-                $brackets++;
-            } elseif ($char === ']') {
-                $brackets = max(0, $brackets - 1);
-            } elseif ($char === '{' && $parentheses === 0 && $brackets === 0) {
-                $openTopLevelBrace = true;
-            } elseif ($char === '}' && $openTopLevelBrace && $parentheses === 0 && $brackets === 0) {
-                $bracePairs++;
-                $openTopLevelBrace = false;
-            }
-        }
-
-        if ($bracePairs === 0) {
-            return false;
-        }
-
-        if ($keyword !== 'function' || $bracePairs > 1) {
-            return true;
-        }
-
-        $lastParameter = strrpos($header, ')');
-        return $lastParameter === false || !str_contains(substr($header, $lastParameter + 1), ':');
-    }
-
-    private function containsTopLevelSemicolon(string $code): bool
-    {
-        $parentheses = 0;
-        $brackets = 0;
-        $braces = 0;
-        $length = strlen($code);
-        $position = 0;
-        while (($position += strcspn($code, '()[]{};', $position)) < $length) {
-            $char = $code[$position++];
-            if ($char === '(') {
-                $parentheses++;
-            } elseif ($char === ')') {
-                $parentheses = max(0, $parentheses - 1);
-            } elseif ($char === '[') {
-                $brackets++;
-            } elseif ($char === ']') {
-                $brackets = max(0, $brackets - 1);
-            } elseif ($char === '{') {
-                $braces++;
-            } elseif ($char === '}') {
-                $braces = max(0, $braces - 1);
-            } elseif ($char === ';' && $parentheses === 0 && $brackets === 0 && $braces === 0) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private function constructStartsExpression(string $prefix): bool
-    {
-        if ($prefix === '' || preg_match('/\b(?:export|export\s+default|declare)\s*$/', $prefix) === 1) {
-            return false;
-        }
-
-        return preg_match('/(?:[=(:,\[!&|?;+*%~^<>\/-]|=>)\s*$/', $prefix) === 1
-            || preg_match('/\b(?:return|throw|case|yield|await|new|void|typeof|delete)\s*$/', $prefix) === 1;
-    }
-
-    /**
-     * The code before $end on the current line, preceded by the history of earlier
-     * lines. Bounded to LOOKBEHIND_BYTES like that history, so a single huge line
-     * (a minified bundle) cannot make every per-character check rescan the line.
-     */
-    private function lookbehind(string $history, string $line, int $end): string
-    {
-        $start = max(0, $end - self::LOOKBEHIND_BYTES);
-        $tail = substr($line, $start, $end - $start);
-
-        return $start > 0 ? $tail : $history . ' ' . $tail;
-    }
-
-    private function isJsxClosingTagStart(string $code, string $next): bool
-    {
-        return str_ends_with(rtrim(substr($code, -self::LOOKBEHIND_BYTES)), '<')
-            && preg_match('/[A-Za-z_$>]/', $next) === 1;
-    }
-
-    /**
-     * @param array<int, array{type: string, closing?: bool, braceDepth?: int, lastNonSpace?: string, expressionDepth?: int, attributeQuote?: string|null}> $contexts
-     */
-    private function maskJsxTextForEdges(
-        string $structuralMask,
-        array &$contexts,
-        string &$codeHistory,
-        array $genericOffsets = [],
-    ): string
-    {
-        if (!$this->jsxSyntax || $structuralMask === '') {
-            if (trim($structuralMask) !== '') {
-                $codeHistory = substr(trim($codeHistory . ' ' . $structuralMask), -self::LOOKBEHIND_BYTES);
-            }
-            return $structuralMask;
-        }
-
-        $edgeMask = $structuralMask;
-        $length = strlen($structuralMask);
-        for ($index = 0; $index < $length; $index++) {
-            $char = $structuralMask[$index];
-            $contextIndex = array_key_last($contexts);
-            $context = $contexts[$contextIndex];
-
-            if ($context['type'] === 'code') {
-                if ($char === '<'
-                    && !in_array($index, $genericOffsets, true)
-                    && $this->startsJsxTagAt($structuralMask, $index, $codeHistory, false)
-                ) {
-                    $edgeMask[$index] = ' ';
-                    $contexts[] = $this->newJsxTagContext($structuralMask[$index + 1] ?? '');
-                }
-                continue;
-            }
-
-            if ($context['type'] === 'children') {
-                $expressionDepth = $context['expressionDepth'] ?? 0;
-                if ($expressionDepth === 0) {
-                    if ($char === '<') {
-                        $edgeMask[$index] = ' ';
-                        $contexts[] = $this->newJsxTagContext($structuralMask[$index + 1] ?? '');
-                    } elseif ($char === '{') {
-                        $contexts[$contextIndex]['expressionDepth'] = 1;
-                    } else {
-                        $edgeMask[$index] = ' ';
-                    }
-                    continue;
-                }
-
-                if ($char === '<'
-                    && !in_array($index, $genericOffsets, true)
-                    && $this->startsJsxTagAt($structuralMask, $index, $codeHistory, true)
-                ) {
-                    $edgeMask[$index] = ' ';
-                    $contexts[] = $this->newJsxTagContext($structuralMask[$index + 1] ?? '');
-                } elseif ($char === '{') {
-                    $contexts[$contextIndex]['expressionDepth'] = $expressionDepth + 1;
-                } elseif ($char === '}') {
-                    $contexts[$contextIndex]['expressionDepth'] = max(0, $expressionDepth - 1);
-                }
-                continue;
-            }
-
-            $braceDepth = $context['braceDepth'] ?? 0;
-            if ($braceDepth > 0) {
-                if ($char === '<'
-                    && !in_array($index, $genericOffsets, true)
-                    && $this->startsJsxTagAt($structuralMask, $index, $codeHistory, true)
-                ) {
-                    $edgeMask[$index] = ' ';
-                    $contexts[] = $this->newJsxTagContext($structuralMask[$index + 1] ?? '');
-                } elseif ($char === '{') {
-                    $contexts[$contextIndex]['braceDepth'] = $braceDepth + 1;
-                } elseif ($char === '}') {
-                    $contexts[$contextIndex]['braceDepth'] = $braceDepth - 1;
-                }
-                continue;
-            }
-
-            $edgeMask[$index] = ' ';
-            if ($char === '{') {
-                $edgeMask[$index] = '{';
-                $contexts[$contextIndex]['braceDepth'] = 1;
-                continue;
-            }
-            if ($char === '<') {
-                $contexts[$contextIndex]['typeArgumentDepth']++;
-                continue;
-            }
-            if ($char === '>') {
-                if (($context['typeArgumentDepth'] ?? 0) > 0) {
-                    if (($context['lastNonSpace'] ?? '') === '=') {
-                        continue;
-                    }
-                    $contexts[$contextIndex]['typeArgumentDepth']--;
-                    continue;
-                }
-                $closing = $context['closing'] ?? false;
-                $selfClosing = ($context['lastNonSpace'] ?? '') === '/';
-                array_pop($contexts);
-                if ($closing) {
-                    if (($contexts[array_key_last($contexts)]['type'] ?? '') === 'children') {
-                        array_pop($contexts);
-                    }
-                } elseif (!$selfClosing) {
-                    $contexts[] = ['type' => 'children', 'expressionDepth' => 0];
-                }
-                continue;
-            }
-            if (!ctype_space($char)) {
-                $contexts[$contextIndex]['lastNonSpace'] = $char;
-            }
-        }
-
-        if (trim($structuralMask) !== '') {
-            $codeHistory = substr(trim($codeHistory . ' ' . $structuralMask), -self::LOOKBEHIND_BYTES);
-        }
-
-        return $edgeMask;
-    }
-
-    /** @return array{type: string, closing: bool, braceDepth: int, lastNonSpace: string, attributeQuote: string|null, typeArgumentDepth: int} */
-    private function newJsxTagContext(string $nextChar): array
-    {
-        return [
-            'type' => 'tag',
-            'closing' => $nextChar === '/',
-            'braceDepth' => 0,
-            'lastNonSpace' => '<',
-            'attributeQuote' => null,
-            'typeArgumentDepth' => 0,
-        ];
-    }
-
-    /**
-     * @param array<int, array{type: string, closing?: bool, braceDepth?: int, lastNonSpace?: string, expressionDepth?: int, attributeQuote?: string|null}> $contexts
-     */
-    private function advanceStructuralJsxContext(
-        array &$contexts,
-        string $char,
-        bool $wasText,
-        bool $wasTagMarkup,
-        bool $openedTag,
-    ): void {
-        if (!$this->jsxSyntax || $openedTag) {
-            return;
-        }
-
-        $contextIndex = array_key_last($contexts);
-        $context = $contexts[$contextIndex];
-        if ($wasText && $char === '{') {
-            $contexts[$contextIndex]['expressionDepth'] = 1;
-            return;
-        }
-
-        if ($wasTagMarkup) {
-            if ($char === '{') {
-                $contexts[$contextIndex]['braceDepth'] = 1;
-                return;
-            }
-            if ($char !== '>') {
-                return;
-            }
-            if (($context['typeArgumentDepth'] ?? 0) > 0) {
-                if (($context['lastNonSpace'] ?? '') === '=') {
-                    return;
-                }
-                $contexts[$contextIndex]['typeArgumentDepth']--;
-                return;
-            }
-
-            $closing = $context['closing'] ?? false;
-            $selfClosing = ($context['lastNonSpace'] ?? '') === '/';
-            array_pop($contexts);
-            if ($closing) {
-                if (($contexts[array_key_last($contexts)]['type'] ?? '') === 'children') {
-                    array_pop($contexts);
-                }
-            } elseif (!$selfClosing) {
-                $contexts[] = ['type' => 'children', 'expressionDepth' => 0];
-            }
-            return;
-        }
-
-        if ($context['type'] === 'children') {
-            $depth = $context['expressionDepth'] ?? 0;
-            if ($depth > 0) {
-                if ($char === '{') {
-                    $contexts[$contextIndex]['expressionDepth'] = $depth + 1;
-                } elseif ($char === '}') {
-                    $contexts[$contextIndex]['expressionDepth'] = $depth - 1;
-                }
-            }
-            return;
-        }
-
-        if ($context['type'] === 'tag') {
-            $depth = $context['braceDepth'] ?? 0;
-            if ($depth > 0) {
-                if ($char === '{') {
-                    $contexts[$contextIndex]['braceDepth'] = $depth + 1;
-                } elseif ($char === '}') {
-                    $contexts[$contextIndex]['braceDepth'] = $depth - 1;
-                }
-            }
-        }
-    }
-
-    private function startsJsxTagAt(
-        string $structuralMask,
-        int $offset,
-        string $codeHistory,
-        bool $insideJsxExpression,
-    ): bool {
-        $next = $structuralMask[$offset + 1] ?? '';
-        if ($next === '/' || $next === '>') {
-            return $insideJsxExpression || $next === '>';
-        }
-        if (preg_match('/[A-Za-z_$]/', $next) !== 1) {
-            return false;
-        }
-        if (preg_match(
-            '/\G<[A-Za-z_$][\w$]*(?:(?:\s+extends\b[^>\r\n]*)|(?:\s*,\s*))>\s*\(/',
-            $structuralMask,
-            offset: $offset,
-        ) === 1) {
-            return false;
-        }
-        if ($insideJsxExpression) {
-            $prefix = rtrim($this->lookbehind($codeHistory, $structuralMask, $offset));
-            return $this->constructStartsExpression($prefix);
-        }
-
-        $prefix = rtrim($this->lookbehind($codeHistory, $structuralMask, $offset));
-        return $this->constructStartsExpression($prefix);
-    }
-
-    private function followsControlHeader(string $code): bool
-    {
-        if (!str_ends_with($code, ')')) {
-            return false;
-        }
-
-        $depth = 0;
-        for ($index = strlen($code) - 1; $index >= 0; $index--) {
-            if ($code[$index] === ')') {
-                $depth++;
-                continue;
-            }
-            if ($code[$index] !== '(') {
-                continue;
-            }
-
-            $depth--;
-            if ($depth === 0) {
-                $prefix = rtrim(substr($code, 0, $index));
-
-                return preg_match('/\b(?:if|while|for(?:\s+await)?|with)$/', $prefix) === 1;
-            }
-        }
-
-        return false;
-    }
-
-    private function stripNamespaceTrivia(string $line, bool &$inBlockComment): ?string
-    {
-        $remaining = trim($line);
-        while (true) {
-            if ($inBlockComment) {
-                $end = strpos($remaining, '*/');
-                if ($end === false) {
-                    return null;
-                }
-                $inBlockComment = false;
-                $remaining = trim(substr($remaining, $end + 2));
-                continue;
-            }
-
-            if ($remaining === '' || str_starts_with($remaining, '//')) {
-                return null;
-            }
-            if (!str_starts_with($remaining, '/*')) {
-                return $remaining;
-            }
-
-            $end = strpos($remaining, '*/', 2);
-            if ($end === false) {
-                $inBlockComment = true;
-                return null;
-            }
-            $remaining = trim(substr($remaining, $end + 2));
-        }
-    }
-
-    private function isNamespaceBlockOpenToken(string $token, bool &$inBlockComment): bool
-    {
-        if (!str_starts_with($token, '{')) {
-            return false;
-        }
-
-        $trailingTrivia = trim(substr($token, 1));
-        if ($trailingTrivia === '') {
-            return true;
-        }
-
-        return $this->stripNamespaceTrivia($trailingTrivia, $inBlockComment) === null;
-    }
-
-    /**
      * Compute the initial endLine tracking state for a node based on its declaration line.
      *
      * Uses the last non-whitespace char of the trimmed declaration line as a discriminator:
@@ -2722,151 +1578,6 @@ final class TypeScriptParser implements FileParser
         };
     }
 
-    /**
-     * Finds declarations whose assigned value is itself an arrow function.
-     * The arrow must appear after the outer parameter list closes; this rejects
-     * ordinary multiline expressions that merely contain a nested callback.
-     *
-     * @param string[] $lines
-     * @return array<int, int> Declaration line => outer arrow line.
-     */
-    private function arrowDeclarationStarts(array $lines): array
-    {
-        $starts = [];
-        $lineCount = count($lines);
-        $candidatePattern = '/^(?:(?:export|public|private|protected|readonly|static|abstract|override|declare|accessor)\s+)*'
-            . '(?:(?:const|let|var)\s+)?[A-Za-z_$][\w$]*\s*=\s*(?:async\s*)?[(<]/';
-
-        for ($start = 0; $start < $lineCount; $start++) {
-            if (!preg_match($candidatePattern, trim($lines[$start]))) {
-                continue;
-            }
-            if (!$this->isDisambiguatedTsxGenericArrowCandidate($lines, $start)) {
-                continue;
-            }
-
-            $state = $this->newLexicalState();
-            $parentheses = 0;
-            $braces = 0;
-            $brackets = 0;
-            $angles = 0;
-            $trackAngles = false;
-            $awaitingParameters = false;
-            $parameterListStarted = false;
-            $parameterListClosed = false;
-            $returnTypeStarted = false;
-            $arrowLine = null;
-
-            for ($idx = $start; $idx < $lineCount; $idx++) {
-                $code = $this->structuralCode($lines[$idx], $state, $idx === $start);
-                if ($idx === $start) {
-                    $equals = strpos($code, '=');
-                    $code = $equals === false ? '' : substr($code, $equals + 1);
-                    $trackAngles = str_starts_with(ltrim($code), '<');
-                }
-
-                $length = strlen($code);
-                for ($offset = 0; $offset < $length; $offset++) {
-                    if ($parameterListClosed && !$returnTypeStarted
-                        && $parentheses === 0 && $braces === 0 && $brackets === 0 && $angles === 0
-                        && !ctype_space($code[$offset])
-                        && !($code[$offset] === '=' && ($code[$offset + 1] ?? '') === '>')
-                    ) {
-                        if ($code[$offset] !== ':') {
-                            break 2;
-                        }
-                        $returnTypeStarted = true;
-                    }
-                    if ($code[$offset] === '=' && ($code[$offset + 1] ?? '') === '>'
-                        && $parentheses === 0 && $braces === 0 && $brackets === 0 && $angles === 0
-                        && $parameterListClosed
-                    ) {
-                        $arrowLine = $idx + 1;
-                        break 2;
-                    }
-                    if ($code[$offset] === '=' && ($code[$offset + 1] ?? '') === '>') {
-                        $offset++;
-                        continue;
-                    }
-
-                    if ($awaitingParameters && !ctype_space($code[$offset])) {
-                        if ($code[$offset] !== '(') {
-                            break 2;
-                        }
-                        $awaitingParameters = false;
-                    }
-
-                    if (!$trackAngles && $code[$offset] === '(' && $parentheses === 0 && !$parameterListStarted) {
-                        $parameterListStarted = true;
-                    }
-
-                    match ($code[$offset]) {
-                        '(' => $parentheses++,
-                        ')' => $parentheses = max(0, $parentheses - 1),
-                        '{' => $braces++,
-                        '}' => $braces = max(0, $braces - 1),
-                        '[' => $brackets++,
-                        ']' => $brackets = max(0, $brackets - 1),
-                        default => null,
-                    };
-                    if ($trackAngles && $code[$offset] === '<') {
-                        $angles++;
-                    } elseif ($trackAngles && $code[$offset] === '>') {
-                        $angles = max(0, $angles - 1);
-                        if ($angles === 0) {
-                            $trackAngles = false;
-                            $awaitingParameters = true;
-                        }
-                    }
-                    if ($parameterListStarted && $code[$offset] === ')' && $parentheses === 0) {
-                        $parameterListClosed = true;
-                    }
-
-                    if ($code[$offset] === ';'
-                        && $parentheses === 0 && $braces === 0 && $brackets === 0
-                    ) {
-                        break 2;
-                    }
-                }
-            }
-
-            if ($arrowLine !== null) {
-                $starts[$start + 1] = $arrowLine;
-            }
-        }
-
-        return $starts;
-    }
-
-    /** @param string[] $lines */
-    private function isDisambiguatedTsxGenericArrowCandidate(array $lines, int $start): bool
-    {
-        if (!$this->jsxSyntax) {
-            return true;
-        }
-
-        $candidate = implode("\n", array_slice($lines, $start, 64));
-        $equals = strpos($candidate, '=');
-        if ($equals === false) {
-            return false;
-        }
-
-        $value = ltrim(substr($candidate, $equals + 1));
-        $value = preg_replace('/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/', ' ', $value) ?? $value;
-        $value = ltrim($value);
-        if (preg_match('/^async\b/', $value) === 1) {
-            $value = ltrim(substr($value, strlen('async')));
-        }
-        if (!str_starts_with($value, '<')) {
-            return true;
-        }
-
-        return preg_match(
-            '/^<\s*(?:(?:const|in|out)\s+)*[A-Za-z_$][\w$]*\s*(?:,|\bextends\b\s++(?![>=]|\{\s*\.\.\.)|=)/',
-            $value,
-        ) === 1;
-    }
-
     private function expressionNestingDelta(string $structuralLine): int
     {
         return substr_count($structuralLine, '(')
@@ -2899,33 +1610,5 @@ final class TypeScriptParser implements FileParser
             '/^(?:[`(\[.?,:]|!\s*[.(\[]|\?\?|\?\.|&&|\|\||\*\*|===?|!==?|<=?|>=?|\+|-|\*|\/|%|&|\||(?:as|satisfies|instanceof|in)\b)/',
             $next,
         );
-    }
-
-    /**
-     * @param string[] $lines
-     */
-    private function nextStructuralLine(array $lines, int $startIndex, array $state): ?string
-    {
-        for ($idx = $startIndex, $count = count($lines); $idx < $count; $idx++) {
-            $structural = $this->structuralCode($lines[$idx], $state);
-            $structural = trim($this->withTemplateMarker($structural, $state));
-            if ($structural !== '') {
-                return $structural;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @param array{templateDelimiterSeen: bool} $state
-     */
-    private function withTemplateMarker(string $structuralLine, array $state): string
-    {
-        if (!$state['templateDelimiterSeen']) {
-            return $structuralLine;
-        }
-
-        return '` ' . $structuralLine;
     }
 }
