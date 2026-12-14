@@ -154,21 +154,22 @@ final class MetricsAnalyzer
 
         // Contar baseado nas edges
         foreach ($this->flow->edges() as $edge) {
+            $from = $edge->from();
+            $to = $edge->to();
+
+            // O blast radius segue também a implementação alcançada por interface.
+            $this->callersByTarget[$to][] = $from;
+
             // Implementação alcançada por interface: evidência de chamador (CallerEvidence), não chamada.
             if ($edge->isViaInterface()) {
                 continue;
             }
-
-            $from = $edge->from();
-            $to = $edge->to();
 
             // Fan-out: quantos o FROM chama
             if (!isset($this->fanOutCache[$from])) {
                 $this->fanOutCache[$from] = 0;
             }
             $this->fanOutCache[$from]++;
-
-            $this->callersByTarget[$to][] = $from;
 
             // Fan-in: só arestas resolved (mínimo provado). As inferred e as chamadas
             // não resolvidas aparecem em CallerEvidence.

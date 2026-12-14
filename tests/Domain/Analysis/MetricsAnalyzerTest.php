@@ -303,4 +303,24 @@ final class MetricsAnalyzerTest extends TestCase
         $this->assertSame(1, $analyzer->metricsFor('A::method')->fanOut);
         $this->assertSame(0, $analyzer->metricsFor('Impl1::method')->fanIn);
     }
+
+    public function test_blast_radius_follows_via_interface_edges(): void
+    {
+        // Changing an implementation may affect whoever calls through the interface.
+        $nodes = [
+            new Node('A', 'method', __FILE__, 1),
+            new Node('I', 'method', __FILE__, 2, 'php', ['isInterface' => true]),
+            new Node('Impl', 'method', __FILE__, 3),
+        ];
+
+        $edges = [
+            new Edge('A::method', 'I::method', 'method'),
+            new Edge('A::method', 'Impl::method', 'method', Edge::VIA_INTERFACE, Edge::INFERRED),
+        ];
+
+        $analyzer = new MetricsAnalyzer(new Flow($nodes, $edges));
+
+        $this->assertSame(0, $analyzer->metricsFor('Impl::method')->fanIn);
+        $this->assertSame(1, $analyzer->metricsFor('Impl::method')->blastRadius);
+    }
 }
