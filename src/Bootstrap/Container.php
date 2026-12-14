@@ -147,6 +147,8 @@ final class Container
     /** @var \Closure(ProjectContext): AstFlowRepository */
     private \Closure $testFlowFactory;
     private ?TestCallerSource $testCallerSource = null;
+    /** @var (\Closure(string, int, int): void)|null the production graph's progress listener, shared by the test graph */
+    private ?\Closure $analysisProgress = null;
 
     public function __construct(string $projectPath, bool $allowReadOnlyInference = false, bool $useCache = true)
     {
@@ -228,7 +230,7 @@ final class Container
                 $pythonScriptStarters
             );
 
-            return new AstFlowRepository(
+            $repository = new AstFlowRepository(
                 new FilesystemProjectScanner(),
                 new MultiLanguageParser($maps['simple'], $maps['compound']),
                 new FlowBuilder($this->visibilityPolicy),
@@ -238,6 +240,11 @@ final class Container
                 null,
                 $this->analysisContext,
             );
+            if ($this->analysisProgress !== null) {
+                $repository->onProgress($this->analysisProgress);
+            }
+
+            return $repository;
         };
 
         $this->flowRepository = new AstFlowRepository(
@@ -258,7 +265,7 @@ final class Container
 
         $progress = CliAnalysisProgress::listener();
         if ($progress !== null) {
-            $this->flowRepository->onProgress($progress);
+            $this->onAnalysisProgress($progress);
         }
     }
 
@@ -267,12 +274,14 @@ final class Container
        ====================== */
 
     /**
-     * Listener for cold-analysis progress: ($phase, $done, $total). See AstFlowRepository::onProgress().
+     * Listener for cold-analysis progress: ($phase, $done, $total), also of the `includeTests` graph.
+     * See AstFlowRepository::onProgress().
      *
      * @param \Closure(string, int, int): void $listener
      */
     public function onAnalysisProgress(\Closure $listener): void
     {
+        $this->analysisProgress = $listener;
         $this->flowRepository->onProgress($listener);
     }
 

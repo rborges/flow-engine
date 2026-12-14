@@ -2,6 +2,7 @@
 
 namespace Tests\Integration;
 
+use FlowEngine\Bootstrap\CliAnalysisProgress;
 use FlowEngine\Bootstrap\Container;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
@@ -157,6 +158,43 @@ PY);
         self::assertNotEmpty($absent['nodes']);
         self::assertSame($absent, $off);
         self::assertSame($absent, $on, 'test code must not enter the production graph');
+    }
+
+    public function test_the_test_graph_reports_progress_to_the_same_listener_as_the_production_graph(): void
+    {
+        $this->writeConfig(true);
+        $container = new Container($this->root, useCache: false);
+        $events = [];
+        $container->onAnalysisProgress(static function (string $phase, int $done, int $total) use (&$events): void {
+            $events[] = "{$phase}:{$done}/{$total}";
+        });
+
+        $container->analyzeProject()->execute();
+        $production = $events;
+        $events = [];
+        $container->assessNodeImpact()->execute('App\Domain\Order::total');
+
+        self::assertContains('graph:3/3', $production);
+        self::assertContains('graph:5/5', $events, 'the production + tests analysis reports its own progress');
+    }
+
+    public function test_the_test_graph_reports_cli_progress(): void
+    {
+        $this->writeConfig(true);
+        $stream = fopen('php://memory', 'w+');
+        CliAnalysisProgress::enable(new CliAnalysisProgress($stream, static fn(): float => 0.0, 0.0, 0.0));
+        try {
+            $container = new Container($this->root, useCache: false);
+            $container->analyzeProject()->execute();
+            $container->assessNodeImpact()->execute('App\Domain\Order::total');
+        } finally {
+            CliAnalysisProgress::disable();
+        }
+        rewind($stream);
+        $written = (string) stream_get_contents($stream);
+
+        self::assertStringContainsString("parsed 3 files, building graph\n", $written);
+        self::assertStringContainsString("parsed 5 files, building graph\n", $written);
     }
 
     private function writeConfig(?bool $includeTests): void
