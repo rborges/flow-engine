@@ -73,6 +73,25 @@ silently not reused. See [docker.md](docker.md).
 - `flow_lookup` with `targetType: node` takes a method id (`Class::method`). A class id (what `flow_find`
   returns for `type: class`) is rejected with an error that lists the class's methods.
 
+## Approximate Node Targets
+
+`flow_impact`, `flow_risk` and `flow_lookup` (single `target` with `targetType` `node` or `entrypoint`,
+project scope) accept a node target that is not an exact id, such as `build`, `UserService.build` or
+`UserService::build`. An exact id behaves as before, with no extra field. Otherwise the target is matched
+against every node id with the `flow_find` ranking (exact name, prefix, substring of the raw or decoded id,
+then the match that ignores separators and case), and only the best rank counts:
+
+- One node at the best rank: the tool runs on it and the payload adds
+  `resolvedTarget: {"query": "UserService.build", "id": "App\\Services\\UserService::build", "match": "collapsed"}`
+  (`match` is `exact`, `prefix`, `substring` or `collapsed`). A `format: diagram` lookup gets a note line instead.
+- Several nodes at the best rank: the call fails (`isError: true`) with a JSON body
+  `{"kind": "node_target_unresolved", "query": ..., "match": ..., "ambiguous": [ids, up to 20], "ambiguousTotal": N, "hint": ...}`.
+- No match: the call fails with `{"kind": "node_target_unresolved", "query": ..., "didYouMean": [ids, up to 5], "hint": ...}`,
+  where `didYouMean` lists nodes whose method or class name is a near spelling of the target (possibly empty).
+
+A class id passed to `flow_lookup` keeps the error above. Batch lookups (`targets`), catalog scope,
+`flow_refactor_plan` and the CLI still require the exact id.
+
 ## Available Tools
 
 | Tool | Purpose |
@@ -81,8 +100,8 @@ silently not reused. See [docker.md](docker.md).
 | `flow_find` | Find nodes by name substring when the exact ID is unknown. The match is tolerant: it also tries the decoded ID and ignores separators and case. |
 | `flow_lookup` | Focused details for a node, area, or entrypoint. |
 | `flow_context` | Compact, AI-ready context for the project or an area. |
-| `flow_impact` | Change impact (affected nodes) for a target node. |
-| `flow_risk` | Deterministic risk score for a target node. |
+| `flow_impact` | Change impact (affected nodes) for a target node (exact or [approximate](#approximate-node-targets) id). |
+| `flow_risk` | Deterministic risk score for a target node (exact or [approximate](#approximate-node-targets) id). |
 | `flow_refactor_plan` | Graph-backed refactor plan for a target node. |
 | `flow_infra_map` | Infrastructure map for Docker, scripts, and config-heavy repositories. |
 

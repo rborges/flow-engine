@@ -836,6 +836,118 @@ class McpServerTest extends TestCase
         $this->assertSame('inferred_read_only', $plan['metadata']['configResolution']['mode']);
     }
 
+    public function test_flow_impact_exact_id_has_no_resolution_field(): void
+    {
+        $impact = $this->dispatchJsonTool('flow_impact', [
+            'project' => $this->createProjectFixture(),
+            'node' => 'App\\Application\\OrderService::save',
+        ]);
+
+        $this->assertSame('App\\Application\\OrderService::save', $impact['nodeId']);
+        $this->assertArrayNotHasKey('resolvedTarget', $impact);
+    }
+
+    public function test_flow_impact_resolves_unique_approximate_target(): void
+    {
+        $impact = $this->dispatchJsonTool('flow_impact', [
+            'project' => $this->createProjectFixture(),
+            'node' => 'OrderService.save',
+        ]);
+
+        $this->assertSame('App\\Application\\OrderService::save', $impact['nodeId']);
+        $this->assertSame([
+            'query' => 'OrderService.save',
+            'id' => 'App\\Application\\OrderService::save',
+            'match' => 'collapsed',
+        ], $impact['resolvedTarget']);
+    }
+
+    public function test_flow_impact_ambiguous_target_returns_candidate_ids(): void
+    {
+        $response = $this->dispatchTool('flow_impact', [
+            'project' => $this->createProjectFixture(),
+            'node' => 'Order',
+        ]);
+
+        $this->assertTrue($response['result']['isError']);
+        $payload = json_decode($response['result']['content'][0]['text'], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('node_target_unresolved', $payload['kind']);
+        $this->assertContains('App\\Application\\OrderService::save', $payload['ambiguous']);
+        $this->assertContains('App\\Infrastructure\\OrderRepository::persist', $payload['ambiguous']);
+    }
+
+    public function test_flow_impact_unknown_target_returns_did_you_mean(): void
+    {
+        $response = $this->dispatchTool('flow_impact', [
+            'project' => $this->createProjectFixture(),
+            'node' => 'OrderServce.save',
+        ]);
+
+        $this->assertTrue($response['result']['isError']);
+        $payload = json_decode($response['result']['content'][0]['text'], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('node_target_unresolved', $payload['kind']);
+        $this->assertContains('App\\Application\\OrderService::save', $payload['didYouMean']);
+    }
+
+    public function test_flow_risk_resolves_unique_approximate_target(): void
+    {
+        $risk = $this->dispatchJsonTool('flow_risk', [
+            'project' => $this->createProjectFixture(),
+            'node' => 'OrderRepository::persist',
+        ]);
+
+        $this->assertSame('App\\Infrastructure\\OrderRepository::persist', $risk['resolvedTarget']['id']);
+    }
+
+    public function test_flow_lookup_node_resolves_unique_approximate_target(): void
+    {
+        $lookup = $this->dispatchJsonTool('flow_lookup', [
+            'project' => $this->createProjectFixture(),
+            'targetType' => 'node',
+            'target' => 'SyncCommand.handle',
+        ]);
+
+        $this->assertSame('App\\Console\\SyncCommand::handle', $lookup['target']);
+        $this->assertSame('App\\Console\\SyncCommand::handle', $lookup['resolvedTarget']['id']);
+    }
+
+    public function test_flow_lookup_node_exact_id_has_no_resolution_field(): void
+    {
+        $lookup = $this->dispatchJsonTool('flow_lookup', [
+            'project' => $this->createProjectFixture(),
+            'targetType' => 'node',
+            'target' => 'App\\Console\\SyncCommand::handle',
+        ]);
+
+        $this->assertArrayNotHasKey('resolvedTarget', $lookup);
+    }
+
+    public function test_flow_lookup_node_class_id_still_lists_its_methods(): void
+    {
+        $response = $this->dispatchTool('flow_lookup', [
+            'project' => $this->createProjectFixture(),
+            'targetType' => 'node',
+            'target' => 'App\\Application\\OrderService',
+        ]);
+
+        $this->assertTrue($response['result']['isError']);
+        $this->assertStringContainsString('Methods of this class', $response['result']['content'][0]['text']);
+    }
+
+    /**
+     * @param array<string, mixed> $arguments
+     * @return array<string, mixed>
+     */
+    private function dispatchTool(string $tool, array $arguments): array
+    {
+        return $this->server->dispatch([
+            'jsonrpc' => '2.0',
+            'id' => random_int(2000, 2999),
+            'method' => 'tools/call',
+            'params' => ['name' => $tool, 'arguments' => $arguments],
+        ]);
+    }
+
     public function test_flow_map_without_config_detects_laravel_scan_roots(): void
     {
         $project = $this->createConfiglessLaravelFixture();

@@ -8,6 +8,8 @@ use FlowEngine\Application\AppMap\GitRevisionReader;
 use FlowEngine\Application\DTO\StalenessReport;
 use FlowEngine\Application\EngineVersion;
 use FlowEngine\Application\InfraMap\InfraMapBuilder;
+use FlowEngine\Application\ProjectMap\NodeTargetResolution;
+use FlowEngine\Application\ProjectMap\NodeTargetResolver;
 use FlowEngine\Application\ProjectMap\ProjectFindBuilder;
 use FlowEngine\Application\ProjectMap\ProjectLookupBuilder;
 use FlowEngine\Application\ProjectMap\ProjectMapBuilder;
@@ -31,6 +33,9 @@ final class McpServer
         . '(e.g. `typescript:user%2Eservice.UserService::getUser`, `python:App.src.sample::a`, `go:main::Hello`, '
         . '`dart:lib.presentation.bloc.library_bloc::module`). Blade templates appear only as edge sources (`blade:...`), '
         . 'not as standalone nodes — do not pass them here. Use flow_find first if you do not know the exact ID.';
+    private const APPROXIMATE_TARGET_NOTE =
+        ' A target that is not an exact id (`build`, `UserService.build`) is resolved with the flow_find ranking when '
+        . 'one node matches best (the payload then carries `resolvedTarget`); otherwise the error lists `ambiguous` ids or `didYouMean`.';
 
     /** @var McpTool[] */
     private array $tools;
@@ -459,7 +464,8 @@ DESC . ' ' . $supportSummary,
                         'target' => [
                             'type' => 'string',
                             'description' => 'Single target identifier (FQN, area name, boundary type, etc.) returned by flow_map. '
-                                . 'Mutually exclusive with `targets`. Not-found throws an error.',
+                                . 'Mutually exclusive with `targets`. Not-found throws an error. For targetType node or entrypoint (project scope):'
+                                . self::APPROXIMATE_TARGET_NOTE,
                         ],
                         'targets' => [
                             'oneOf' => [
@@ -623,15 +629,27 @@ DESC . ' ' . $supportSummary,
                     $this->assertProjectPathExists($projectPath);
                     [$container, $stalenessReport] = $this->prepareProject($projectPath);
 
-                    $result = $builder->lookupProject($projectPath, $container->getFlow(), $targetType, $target, $format, $depth);
+                    $flow = $container->getFlow();
+                    $resolution = null;
+                    if (in_array($targetType, ['node', 'entrypoint'], true) && !$this->isClassId($flow, $target)) {
+                        $resolution = $this->resolveNodeTarget($flow, $target);
+                        $target = (string) $resolution->id;
+                    }
+
+                    $result = $builder->lookupProject($projectPath, $flow, $targetType, $target, $format, $depth);
 
                     if (is_string($result)) {
+                        $resolvedTarget = $resolution?->resolvedTarget();
+                        if ($resolvedTarget !== null) {
+                            $result = "> Note: target `{$resolvedTarget['query']}` resolved to `{$resolvedTarget['id']}` "
+                                . "({$resolvedTarget['match']} match).\n\n" . $result;
+                        }
                         $diagram = $this->prefixDiagramFallbackNote($result, $container->configResolution());
                         return $this->prefixProjectWarnings($diagram, $container, $stalenessReport);
                     }
 
                     $resultArray = $this->attachProjectWarnings(
-                        $result->toArray(),
+                        $resolution !== null ? $this->withResolvedTarget($result->toArray(), $resolution) : $result->toArray(),
                         $container,
                         $stalenessReport,
                     );
@@ -747,15 +765,17 @@ DESC . ' ' . $supportSummary,
                     'type'       => 'object',
                     'properties' => [
                         'project' => ['type' => 'string', 'description' => 'Absolute path to the project root.'],
-                        'node'    => ['type' => 'string', 'description' => self::NODE_ID_DESCRIPTION],
+                        'node'    => ['type' => 'string', 'description' => self::NODE_ID_DESCRIPTION . self::APPROXIMATE_TARGET_NOTE],
                     ],
                     'required' => ['project', 'node'],
                 ],
                 handler: function (array $args): string {
                     [$container, $stalenessReport] = $this->prepareProject((string) $args['project']);
-                    $dto = $container->assessNodeImpact()->execute($args['node']);
+                    $resolution = $this->resolveNodeTarget($container->getFlow(), (string) $args['node']);
+                    $dto = $container->assessNodeImpact()->execute((string) $resolution->id);
 
-                    $payload = $this->attachProjectWarnings($dto->toArray(), $container, $stalenessReport);
+                    $payload = $this->withResolvedTarget($dto->toArray(), $resolution);
+                    $payload = $this->attachProjectWarnings($payload, $container, $stalenessReport);
 
                     return $this->encodeJson(
                         $this->attachMetadataOnly($payload, $container->configResolution()),
@@ -771,15 +791,17 @@ DESC . ' ' . $supportSummary,
                     'type'       => 'object',
                     'properties' => [
                         'project' => ['type' => 'string', 'description' => 'Absolute path to the project root.'],
-                        'node'    => ['type' => 'string', 'description' => self::NODE_ID_DESCRIPTION],
+                        'node'    => ['type' => 'string', 'description' => self::NODE_ID_DESCRIPTION . self::APPROXIMATE_TARGET_NOTE],
                     ],
                     'required' => ['project', 'node'],
                 ],
                 handler: function (array $args): string {
                     [$container, $stalenessReport] = $this->prepareProject((string) $args['project']);
-                    $dto = $container->scoreChangeRisk()->execute($args['node']);
+                    $resolution = $this->resolveNodeTarget($container->getFlow(), (string) $args['node']);
+                    $dto = $container->scoreChangeRisk()->execute((string) $resolution->id);
 
-                    $payload = $this->attachProjectWarnings($dto->toArray(), $container, $stalenessReport);
+                    $payload = $this->withResolvedTarget($dto->toArray(), $resolution);
+                    $payload = $this->attachProjectWarnings($payload, $container, $stalenessReport);
 
                     return $this->encodeJson(
                         $this->attachMetadataOnly($payload, $container->configResolution()),
@@ -813,6 +835,49 @@ DESC . ' ' . $supportSummary,
             ),
 
         ];
+    }
+
+    /**
+     * Exact id as is; otherwise the flow_find ranking picks the node. Ambiguous or unknown targets
+     * fail with a JSON body listing `ambiguous` ids or `didYouMean` suggestions.
+     */
+    private function resolveNodeTarget(FlowContract $flow, string $target): NodeTargetResolution
+    {
+        $resolution = (new NodeTargetResolver())->resolve($flow, $target);
+        if (!$resolution->isResolved()) {
+            throw new \InvalidArgumentException($this->encodeJson(
+                $resolution->unresolvedPayload(),
+                JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
+            ));
+        }
+
+        return $resolution;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function withResolvedTarget(array $payload, NodeTargetResolution $resolution): array
+    {
+        $resolvedTarget = $resolution->resolvedTarget();
+
+        return $resolvedTarget === null ? $payload : $payload + ['resolvedTarget' => $resolvedTarget];
+    }
+
+    /** A class id (`App\Service`) keeps flow_lookup's own error, which lists the class's methods. */
+    private function isClassId(FlowContract $flow, string $target): bool
+    {
+        if ($target === '' || str_contains($target, '::')) {
+            return false;
+        }
+        foreach ($flow->nodes() as $node) {
+            if ($node->class() === $target) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
