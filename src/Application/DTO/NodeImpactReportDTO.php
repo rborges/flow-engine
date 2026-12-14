@@ -25,6 +25,7 @@ final readonly class NodeImpactReportDTO
      * @param array<string, mixed> $metadata Optional transport metadata
      * @param array<string, mixed> $callerEvidence CallerEvidence::payload(): fanInIsLowerBound, inferredCallers, possibleCallers, possibleCallersTotal
      * @param array<int, array<string, mixed>> $siblingListeners EventListeners::siblings(): per event the node listens to, its order and the other listeners; empty (and omitted from the payload) when the node is not an event listener
+     * @param string[]|null $testCallers Callers from test code (`includeTests`), kept out of upstream and fanIn; null (and `productionCallers`/`testCallers` omitted from the payload) when the option is off
      */
     public function __construct(
         public string $nodeId,
@@ -42,6 +43,7 @@ final readonly class NodeImpactReportDTO
         public array $metadata = [],
         public array $callerEvidence = [],
         public array $siblingListeners = [],
+        public ?array $testCallers = null,
     ) {
     }
 
@@ -66,6 +68,11 @@ final readonly class NodeImpactReportDTO
         ];
 
         $payload = array_merge($payload, $this->callerEvidence);
+
+        if ($this->testCallers !== null) {
+            $payload['productionCallers'] = $this->upstream;
+            $payload['testCallers'] = $this->testCallers;
+        }
 
         if ($this->siblingListeners !== []) {
             $payload['siblingListeners'] = $this->siblingListeners;

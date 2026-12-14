@@ -128,6 +128,8 @@ php bin/engine.php change-risk <project> --node="App\\Service\\OrderService::pro
 
 Impact shows affected nodes. Risk combines coupling, cycles, violations, and other graph factors.
 
+`impact-report` (and `flow_impact`) add `productionCallers` and `testCallers` when `includeTests` is on: callers from the root test folders are listed apart and never count in `fanIn`, orphans or hotspots. See [configuration](configuration.md#optional).
+
 For a Laravel listener, `impact` lists the method that dispatches the event as an inferred caller (`event_listener` edge) and adds `siblingListeners`, the other listeners of the same event with their registration order, so a change to one listener shows what else runs on the same event. See [concepts](concepts.md#event-listener-edges).
 
 Benefits:

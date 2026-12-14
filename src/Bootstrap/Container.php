@@ -37,6 +37,7 @@ use FlowEngine\Domain\Contracts\FlowSnapshotExporterPort;
 use FlowEngine\Domain\Contracts\ProjectConfig;
 use FlowEngine\Domain\Contracts\ProjectContext;
 use FlowEngine\Domain\Contracts\SnapshotStorePort;
+use FlowEngine\Domain\Contracts\TestCallerSource;
 use FlowEngine\Domain\Flow\DefaultNodeFactory;
 use FlowEngine\Domain\Framework\Framework;
 
@@ -54,8 +55,10 @@ use FlowEngine\Infrastructure\Cache\ReportCache;
 use FlowEngine\Infrastructure\Cache\AnalysisSignature;
 use FlowEngine\Infrastructure\Docker\DockerScriptEntrypoints;
 use FlowEngine\Infrastructure\Context\DefaultProjectContextFactory;
+use FlowEngine\Infrastructure\Context\TestInclusiveProjectContext;
 use FlowEngine\Infrastructure\Context\DefaultFrameworkDetector;
 use FlowEngine\Infrastructure\Repository\AstFlowRepository;
+use FlowEngine\Infrastructure\Repository\TestCallerIndex;
 use FlowEngine\Infrastructure\Execution\ReflectionInputIntrospector;
 use FlowEngine\Infrastructure\Execution\NodeExecutor;
 use FlowEngine\Infrastructure\Execution\FlowNodeInvoker;
@@ -140,6 +143,10 @@ final class Container
     /** @var string[] Commands of Dockerfile/compose that run a Python file the analysis could not place in the project */
     private array $dockerScriptWarnings = [];
 
+    /** @var \Closure(ProjectContext): AstFlowRepository */
+    private \Closure $testFlowFactory;
+    private ?TestCallerSource $testCallerSource = null;
+
     public function __construct(string $projectPath, bool $allowReadOnlyInference = false, bool $useCache = true)
     {
         /* 1. Config */
@@ -205,6 +212,28 @@ final class Container
             $parserMaps['simple'],
             $parserMaps['compound']
         );
+
+        // Second graph with the test roots, only for `includeTests`: fresh parser, no caches.
+        $this->testFlowFactory = function (ProjectContext $context) use ($nodeFactory, $languageSupportCatalog, $pythonScriptEntries, $pythonScriptStarters): AstFlowRepository {
+            $maps = $languageSupportCatalog->parserMaps(
+                $nodeFactory,
+                $this->config->rootPath(),
+                $this->config->livewireNamespace(),
+                $pythonScriptEntries,
+                $pythonScriptStarters
+            );
+
+            return new AstFlowRepository(
+                new FilesystemProjectScanner(),
+                new MultiLanguageParser($maps['simple'], $maps['compound']),
+                new FlowBuilder($this->visibilityPolicy),
+                $context,
+                null,
+                new CrossLanguageEdgeDetector(),
+                null,
+                $this->analysisContext,
+            );
+        };
 
         $this->flowRepository = new AstFlowRepository(
             new FilesystemProjectScanner(),
@@ -819,7 +848,22 @@ final class Container
             $this->analyzeImpact(),
             new RiskScorer(),
             $this->flowRepository,
-            $this->branchCounters()
+            $this->branchCounters(),
+            $this->testCallerSource()
+        );
+    }
+
+    /** Null unless `includeTests` is on: test callers are then listed apart from production callers. */
+    public function testCallerSource(): ?TestCallerSource
+    {
+        if (!$this->config->includeTests()) {
+            return null;
+        }
+
+        return $this->testCallerSource ??= new TestCallerIndex(
+            ($this->testFlowFactory)(new TestInclusiveProjectContext($this->context)),
+            $this->projectFiles(),
+            $this->config->rootPath()
         );
     }
 

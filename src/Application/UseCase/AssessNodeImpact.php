@@ -12,17 +12,20 @@ use FlowEngine\Domain\Analysis\MetricsAnalyzer;
 use FlowEngine\Domain\Analysis\RiskScorer;
 use FlowEngine\Domain\Contracts\BranchComplexityCounter;
 use FlowEngine\Domain\Contracts\FlowRepository;
+use FlowEngine\Domain\Contracts\TestCallerSource;
 
 final class AssessNodeImpact
 {
     /**
      * @param BranchComplexityCounter[] $complexityCounters complexity of non-PHP nodes (Python, TypeScript, JavaScript)
+     * @param TestCallerSource|null $testCallers set when `includeTests` is on; never feeds fan-in or risk
      */
     public function __construct(
         private AnalyzeImpact $analyzeImpact,
         private RiskScorer $riskScorer,
         private FlowRepository $repository,
-        private array $complexityCounters = []
+        private array $complexityCounters = [],
+        private ?TestCallerSource $testCallers = null
     ) {
     }
 
@@ -87,7 +90,8 @@ final class AssessNodeImpact
             violationsInvolved: $violationsInvolved,
             riskSummary: $riskScore->toArray(),
             callerEvidence: (new CallerEvidence($flow))->payload($nodeId),
-            siblingListeners: (new EventListeners($flow))->siblings($nodeId)
+            siblingListeners: (new EventListeners($flow))->siblings($nodeId),
+            testCallers: $this->testCallers?->callersOf($nodeId)
         );
     }
 }
