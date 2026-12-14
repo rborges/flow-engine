@@ -151,6 +151,11 @@ final class JsonProjectConfig implements ProjectConfig
         return $value;
     }
 
+    public function includeTests(): bool
+    {
+        return ($this->config['includeTests'] ?? false) === true;
+    }
+
     public function flutterConfig(): array
     {
         $config = $this->config['flutter'] ?? [];

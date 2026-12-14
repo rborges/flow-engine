@@ -64,6 +64,24 @@ jobs:
           php bin/engine.php cycles . > cycles.json
           php -r '$d = json_decode(file_get_contents("cycles.json"), true, 512, JSON_THROW_ON_ERROR); if (!array_key_exists("cycles", $d)) { fwrite(STDERR, "FAIL: missing cycles in output\n"); exit(1); } $bad = 0; foreach ($d["cycles"] as $c) { if (($c["severity"] ?? "") !== "INFO") { $bad++; } } if ($bad > 0) { fwrite(STDERR, "FAIL: {$bad} cross-class cycle(s)\n"); exit(1); } echo "OK: no cross-class cycles\n";'
 
+  windows-tests:
+    name: Tests on Windows (PHP 8.3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Tests
+        run: composer test
+
   docker-build:
     name: Docker image builds and runs
     runs-on: ubuntu-latest

@@ -16,7 +16,8 @@ final readonly class NodeMetrics
         public int $fanOut,
         public int $blastRadius,
         public string $riskLevel,
-        public bool $complexityComputed = true
+        public bool $complexityComputed = true,
+        public bool $immutableCopy = false
     ) {
     }
 
@@ -105,6 +106,7 @@ final readonly class NodeMetrics
             'complexityScore' => $this->complexityScore(),
             'coupling' => $this->couplingScore(),
             'isHotspot' => $this->isHotspot(),
+            'immutableCopy' => $this->immutableCopy,
         ];
     }
 }

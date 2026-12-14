@@ -1,0 +1,399 @@
+{
+    "tools": [
+        {
+            "name": "flow_map",
+            "description": "[STEP 1 - PRIMARY] Use first, before opening code files, to understand the project or catalog. It returns a deterministic structural map that saves tokens, avoids blind exploration, and points to the next precise lookup target. After this, drill down with flow_lookup (exact ID) or flow_find (substring search). Current support: Dart, Go, PHP, Python, TypeScript/JavaScript, plus Blade template edge extraction.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string",
+                        "description": "Absolute path to one project root."
+                    },
+                    "catalog": {
+                        "type": "string",
+                        "description": "Path to a flow-services.json catalog for multi-service mapping."
+                    },
+                    "scope": {
+                        "type": "string",
+                        "description": "Optional scope: auto, single, or catalog."
+                    },
+                    "mode": {
+                        "type": "string",
+                        "description": "Optional mode: summary or full. Default: summary."
+                    },
+                    "depth": {
+                        "type": "integer",
+                        "description": "Optional structural depth. Default: 1."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
+                    }
+                }
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "flow_infra_map",
+            "description": "[STEP 1B - INFRASTRUCTURE] Use when flow_map finds few/no analyzable code nodes or when you need Docker, compose, proxy, crawl rules, scripts, and file inventory. Returns a read-only infrastructure graph for one project or a flow-services catalog. It never executes Docker, scripts, or services.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string",
+                        "description": "Absolute path to one project root. Mutually exclusive with catalog."
+                    },
+                    "catalog": {
+                        "type": "string",
+                        "description": "Path to a flow-services.json catalog. Mutually exclusive with project."
+                    },
+                    "scope": {
+                        "type": "string",
+                        "description": "Optional scope: auto, single, or catalog."
+                    },
+                    "mode": {
+                        "type": "string",
+                        "description": "Optional mode: summary or full. Default: summary."
+                    },
+                    "sections": {
+                        "oneOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            }
+                        ],
+                        "description": "Optional sections: all, files, docker, proxy, web, scripts. Accepts comma-separated string or array."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
+                    }
+                }
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "flow_lookup",
+            "description": "[STEP 2 - PRIMARY] Use after flow_map to inspect one or more targets in depth without dumping the whole project.\n\nSINGLE TARGET (default, backward-compatible):\n  Pass `target` (string) to look up exactly one item. Returns a focused ProjectLookupDTO.\n  Not-found throws an error — use flow_find first if you are unsure of the exact identifier.\n\nBATCH (multiple targets):\n  Pass `targets` as a JSON array of FQN strings to inspect several items in one call.\n  Examples (PHP):  \"targets\": [\"App\\\\Http\\\\Controllers\\\\UserController::index\", \"App\\\\Services\\\\UserService::create\"]\n  Examples (TS):   \"targets\": [\"typescript:user%2Eservice.UserService::getUser\", \"typescript:helpers::formatDate\"]\n  Examples (Python): \"targets\": [\"python:App.src.sample::a\", \"python:App.src.sample.C::m\"]\n  - Results are returned in input order; duplicates are deduplicated before processing.\n  - Not-found items are collected in `notFound[]` and do NOT abort the other results.\n  - `limit` caps how many are processed (default 20, clamp 1–50). Excess goes to `droppedTargets[]`.\n  - When batch size > 5, `format` is coerced to `summary` automatically (warning added).\n  - `format=diagram` is PROHIBITED in batch mode (diagram is a single-target visual).\n\nALL TARGETS (enumerate every item of a type):\n  Pass `targets: \"all\"` (string literal) to auto-expand all known items for the given targetType.\n  Example: \"targets\": \"all\", \"targetType\": \"boundary\"\n  - Supported targetTypes: area, entrypoint, boundary, service (catalog only).\n  - REJECTED targetTypes: node (\"too many nodes — use flow_find or targetType=entrypoint\"),\n    path (\"path requires a single entrypoint — not batchable\").\n  - `limit` still applies (default 20).\n\nMUTUAL EXCLUSION: Provide EITHER `target` OR `targets`, never both.\n  Missing both → error: \"Missing required parameter: target or targets\"\n  Both present  → error: \"Provide either target or targets, not both\"\n\nRETURN SHAPE:\n  - Single `target` → kind=\"lookup_result\" (ProjectLookupDTO, same as before)\n  - `targets` array or \"all\" → kind=\"lookup_batch_result\" (ProjectBatchLookupDTO) Current support: Dart, Go, PHP, Python, TypeScript/JavaScript, plus Blade template edge extraction.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string",
+                        "description": "Absolute path to one project root. Mutually exclusive with catalog."
+                    },
+                    "catalog": {
+                        "type": "string",
+                        "description": "Path to a flow-services.json catalog for multi-service lookup. Mutually exclusive with project."
+                    },
+                    "targetType": {
+                        "type": "string",
+                        "description": "Required. One of: area, entrypoint, node, service, boundary, path. Note: targets=\"all\" is NOT supported for node or path — use flow_find or targetType=entrypoint instead."
+                    },
+                    "target": {
+                        "type": "string",
+                        "description": "Single target identifier (FQN, area name, boundary type, etc.) returned by flow_map. Mutually exclusive with `targets`. Not-found throws an error. For targetType node or entrypoint (project scope): A target that is not an exact id (`build`, `UserService.build`) is resolved with the flow_find ranking when one node matches best (the payload then carries `resolvedTarget`); otherwise the error lists `ambiguous` ids or `didYouMean`."
+                    },
+                    "targets": {
+                        "oneOf": [
+                            {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            },
+                            {
+                                "type": "string",
+                                "enum": [
+                                    "all"
+                                ]
+                            }
+                        ],
+                        "description": "List of target identifiers OR the string literal \"all\". Mutually exclusive with `target`. Array: [\"FQN1\",\"FQN2\",...] — batch lookup, not-found collected in notFound[]. \"all\": auto-expands all known identifiers for the given targetType (area/entrypoint/boundary/service). limit applies in both cases. format=diagram is prohibited; format coerced to summary when >5 items."
+                    },
+                    "format": {
+                        "type": "string",
+                        "description": "Output format: summary (default), context, or diagram. In batch/all mode: diagram is prohibited; summary is auto-enforced when >5 targets."
+                    },
+                    "depth": {
+                        "type": "integer",
+                        "description": "Structural traversal depth. Default: 1."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Maximum number of items to process in batch or all mode. Default: 20, clamp [1, 50]. Ignored when using single `target`."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
+                    }
+                },
+                "required": [
+                    "targetType"
+                ]
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "flow_find",
+            "description": "[STEP 2 - PRIMARY ALT] Use after flow_map when you know an approximate class or method name but not the exact ID. Pass query for one term or queries for several terms in one analyzed project. Returns matching nodes by substring, grouped by class. Also searches imports and top-level identifiers (type=symbol) — ideal for locating framework icons, utility functions, or grep-style searches (e.g. TriangleAlertIcon, lastError). Complements flow_lookup (which requires an exact ID): use flow_find first to discover the ID, then flow_lookup for depth. Opt-in type=literal searches string literals (rule ids, keys, event names) outside comments and returns file:line with the containing node. Current support: Dart, Go, PHP, Python, TypeScript/JavaScript, plus Blade template edge extraction.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string",
+                        "description": "Absolute path to one project root."
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Single non-empty case-insensitive substring to search for in class and method names. Mutually exclusive with queries."
+                    },
+                    "queries": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Batch of case-insensitive substrings to search in one analyzed project. Mutually exclusive with query."
+                    },
+                    "type": {
+                        "type": "string",
+                        "description": "Optional filter: class, method, namespace, symbol, or literal. Default: all (literal is never included). Use symbol to search imports and top-level identifiers (functions, consts). Use literal to search string literals outside comments (term of at least 3 characters; PHP, Python, TypeScript/JavaScript, Go, Dart)."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max results to return (default 10, max 50)."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
+                    }
+                },
+                "required": [
+                    "project"
+                ]
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "flow_context",
+            "description": "[STEP 3 - SECONDARY] Use after flow_map ONLY when the target is an area, namespace, or entrypoint subgraph (not a single node). For single-node inspection prefer flow_lookup or flow_find. Returns focused architectural context as Markdown for one project. Current support: Dart, Go, PHP, Python, TypeScript/JavaScript, plus Blade template edge extraction.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string",
+                        "description": "Absolute path to the project root."
+                    },
+                    "entrypoint": {
+                        "type": "string",
+                        "description": "Optional entrypoint identifier (FQN, e.g. PHP `Namespace\\Class::method` or `<lang>:<module.path>::<member>` such as `typescript:user%2Eservice.UserService::getUser`) to scope the context subgraph."
+                    },
+                    "namespace": {
+                        "type": "string",
+                        "description": "Optional namespace filter."
+                    },
+                    "minimal": {
+                        "type": "boolean",
+                        "description": "When true, return a compact context (metrics only)."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
+                    }
+                },
+                "required": [
+                    "project"
+                ]
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "flow_impact",
+            "description": "[ON-DEMAND] Use only when you already identified a node you may change and need its blast radius (callers + callees). Returns deterministic caller/callee impact data as JSON. Current support: Dart, Go, PHP, Python, TypeScript/JavaScript, plus Blade template edge extraction.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string",
+                        "description": "Absolute path to the project root."
+                    },
+                    "node": {
+                        "type": "string",
+                        "description": "Node identifier as returned by flow_map or flow_find. PHP uses `Namespace\\Class::method` (no prefix); every other code language prefixes the id, in the form `<lang>:<module.path>[.<Class>]::<member>` (e.g. `typescript:user%2Eservice.UserService::getUser`, `python:App.src.sample::a`, `go:main::Hello`, `dart:lib.presentation.bloc.library_bloc::module`). Blade templates appear only as edge sources (`blade:...`), not as standalone nodes — do not pass them here. Use flow_find first if you do not know the exact ID. A target that is not an exact id (`build`, `UserService.build`) is resolved with the flow_find ranking when one node matches best (the payload then carries `resolvedTarget`); otherwise the error lists `ambiguous` ids or `didYouMean`."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
+                    }
+                },
+                "required": [
+                    "project",
+                    "node"
+                ]
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "flow_risk",
+            "description": "[ON-DEMAND] Use after flow_map/flow_lookup when you are evaluating the risk of a specific code change. Returns deterministic change-risk factors for one node. Current support: Dart, Go, PHP, Python, TypeScript/JavaScript, plus Blade template edge extraction.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string",
+                        "description": "Absolute path to the project root."
+                    },
+                    "node": {
+                        "type": "string",
+                        "description": "Node identifier as returned by flow_map or flow_find. PHP uses `Namespace\\Class::method` (no prefix); every other code language prefixes the id, in the form `<lang>:<module.path>[.<Class>]::<member>` (e.g. `typescript:user%2Eservice.UserService::getUser`, `python:App.src.sample::a`, `go:main::Hello`, `dart:lib.presentation.bloc.library_bloc::module`). Blade templates appear only as edge sources (`blade:...`), not as standalone nodes — do not pass them here. Use flow_find first if you do not know the exact ID. A target that is not an exact id (`build`, `UserService.build`) is resolved with the flow_find ranking when one node matches best (the payload then carries `resolvedTarget`); otherwise the error lists `ambiguous` ids or `didYouMean`."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
+                    }
+                },
+                "required": [
+                    "project",
+                    "node"
+                ]
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "flow_refactor_plan",
+            "description": "[ON-DEMAND] Use only after you have identified the specific node that should change. Returns a deterministic refactor plan grounded in the analyzed graph. Current support: Dart, Go, PHP, Python, TypeScript/JavaScript, plus Blade template edge extraction.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {
+                        "type": "string",
+                        "description": "Absolute path to the project root."
+                    },
+                    "node": {
+                        "type": "string",
+                        "description": "Node identifier as returned by flow_map or flow_find. PHP uses `Namespace\\Class::method` (no prefix); every other code language prefixes the id, in the form `<lang>:<module.path>[.<Class>]::<member>` (e.g. `typescript:user%2Eservice.UserService::getUser`, `python:App.src.sample::a`, `go:main::Hello`, `dart:lib.presentation.bloc.library_bloc::module`). Blade templates appear only as edge sources (`blade:...`), not as standalone nodes — do not pass them here. Use flow_find first if you do not know the exact ID."
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Optional response budget in characters (minimum 512). A longer result comes back as a JSON envelope (`truncated: true`) with a digest and a `continuation`; pass `continuation.arguments` back with the same call to read the full result in windows."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
+                    }
+                },
+                "required": [
+                    "project",
+                    "node"
+                ]
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        }
+    ]
+}

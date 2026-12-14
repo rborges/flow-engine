@@ -303,6 +303,26 @@ trait Extended {
         $this->assertSame('App\Base::__trait', $traitEdges[0]->to());
     }
 
+    public function test_abstract_method_node_is_marked_is_abstract(): void
+    {
+        $file = $this->createTempFile('<?php
+namespace App;
+
+abstract class Report {
+    abstract public function render(): void;
+    public function publish(): void { $this->render(); }
+}
+');
+        $result = $this->parser->parse($file);
+
+        $metadata = [];
+        foreach ($result['nodes'] as $node) {
+            $metadata[$node->id()] = $node->metadata();
+        }
+        $this->assertTrue($metadata['App\Report::render']['isAbstract'] ?? false);
+        $this->assertArrayNotHasKey('isAbstract', $metadata['App\Report::publish'] ?? []);
+    }
+
     private function createTempFile(string $content): string
     {
         $file = $this->tempDir . '/' . uniqid('test_', true) . '.php';

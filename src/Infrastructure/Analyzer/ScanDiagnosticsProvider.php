@@ -17,4 +17,11 @@ interface ScanDiagnosticsProvider
      * @return array<string, int>
      */
     public function unscannedSourceFiles(): array;
+
+    /**
+     * `scan.include` entries of the last scan that are not a directory under the project root.
+     *
+     * @return string[]
+     */
+    public function missingIncludePaths(): array;
 }

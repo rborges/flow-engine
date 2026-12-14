@@ -36,7 +36,8 @@ final class MarkdownFormatter
                 $fanIn = $h['fanIn'] ?? '?';
                 $fanOut = $h['fanOut'] ?? '?';
                 $label = $signatures[$id] ?? $id;
-                $md .= "- {$label} (fan-in: {$fanIn}, fan-out: {$fanOut})\n";
+                $tag = ($h['immutableCopy'] ?? false) === true ? ', immutable copy' : '';
+                $md .= "- {$label} (fan-in: {$fanIn}, fan-out: {$fanOut}{$tag})\n";
             }
         }
 

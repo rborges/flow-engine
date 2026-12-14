@@ -194,17 +194,133 @@ final class MetricsAnalyzerTest extends TestCase
     public function test_complexity_score_is_null_for_languages_without_computed_complexity(): void
     {
         $nodes = [
-            new Node('mod', 'a', __FILE__, 1, 'typescript'),
-            new Node('mod', 'b', __FILE__, 2, 'typescript'),
+            new Node('mod', 'a', __FILE__, 1, 'go'),
+            new Node('mod', 'b', __FILE__, 2, 'go'),
             new Node('Cls', 'm', __FILE__, 3),
+            new Node('mod', 'c', __FILE__, 4, 'typescript'),
+            new Node('mod', 'd', __FILE__, 5, 'javascript'),
         ];
-        $edges = [new Edge('typescript:mod::a', 'typescript:mod::b', 'ts_call')];
+        $edges = [new Edge('go:mod::a', 'go:mod::b', 'go_call')];
         $analyzer = new MetricsAnalyzer(new Flow($nodes, $edges));
 
-        $ts = $analyzer->metricsFor('typescript:mod::a');
-        $this->assertNull($ts->complexityScore());
-        $this->assertNull($ts->toArray()['complexityScore']);
-        $this->assertSame(1, $ts->fanOut, 'coupling metrics are still reported');
+        $go = $analyzer->metricsFor('go:mod::a');
+        $this->assertNull($go->complexityScore());
+        $this->assertNull($go->toArray()['complexityScore']);
+        $this->assertSame(1, $go->fanOut, 'coupling metrics are still reported');
         $this->assertNotNull($analyzer->metricsFor('Cls::m')->complexityScore());
+        $this->assertNotNull($analyzer->metricsFor('typescript:mod::c')->complexityScore());
+        $this->assertNotNull($analyzer->metricsFor('javascript:mod::d')->complexityScore());
+    }
+
+    /**
+     * Entidade imutável: o wither repassa cada campo ao construtor (fan-out = aridade),
+     * e um normalizador compartilhado com fan-in alto (issue #49).
+     */
+    private function witherAndSharedFlow(): Flow
+    {
+        $cls = 'App\\Domain\\Product';
+        $nodes = [
+            new Node($cls, '__construct', __FILE__, 1),
+            new Node($cls, 'withPrice', __FILE__, 2),
+            new Node('App\\Support\\TextNormalizer', 'normalize', __FILE__, 3),
+        ];
+        $edges = [new Edge($cls . '::withPrice', 'App\\Domain\\self::__construct', 'new', 'direct_instantiation')];
+        for ($i = 1; $i <= 40; $i++) {
+            $edges[] = new Edge($cls . '::withPrice', $cls . '::$field' . $i, '$field' . $i, 'property_access');
+        }
+        for ($i = 1; $i <= 12; $i++) {
+            $nodes[] = new Node('App\\Domain\\Caller' . $i, 'run', __FILE__, 10 + $i);
+            $edges[] = new Edge('App\\Domain\\Caller' . $i . '::run', 'App\\Support\\TextNormalizer::normalize', 'normalize');
+        }
+
+        return new Flow($nodes, $edges);
+    }
+
+    public function test_immutable_copy_hotspots_rank_after_real_shared_points(): void
+    {
+        $analyzer = new MetricsAnalyzer($this->witherAndSharedFlow());
+
+        $hotspots = $analyzer->hotspots();
+        $ids = array_map(fn($m) => $m->nodeId, $hotspots);
+
+        $this->assertSame(
+            ['App\\Support\\TextNormalizer::normalize', 'App\\Domain\\Product::withPrice'],
+            $ids,
+            'the wither stays a hotspot but ranks after the shared node'
+        );
+        $this->assertFalse($hotspots[0]->immutableCopy);
+        $this->assertTrue($hotspots[1]->immutableCopy);
+        $this->assertSame(2, $analyzer->stats()['hotspotCount'], 'withers still count as hotspots');
+    }
+
+    public function test_immutable_copy_flag_is_serialized(): void
+    {
+        $analyzer = new MetricsAnalyzer($this->witherAndSharedFlow());
+
+        $this->assertTrue($analyzer->metricsFor('App\\Domain\\Product::withPrice')->toArray()['immutableCopy']);
+        $this->assertFalse($analyzer->metricsFor('App\\Support\\TextNormalizer::normalize')->toArray()['immutableCopy']);
+    }
+
+    public function test_hotspot_ties_on_capped_score_break_by_blast_radius_then_fan_in(): void
+    {
+        // Os dois batem no teto 100 do complexityScore; o desempate é blast radius.
+        $nodes = [new Node('Wide', 'm', __FILE__, 1), new Node('Shared', 'm', __FILE__, 2)];
+        $edges = [];
+        for ($i = 1; $i <= 40; $i++) {
+            $nodes[] = new Node('Dep' . $i, 'm', __FILE__, 10 + $i);
+            $edges[] = new Edge('Wide::m', 'Dep' . $i . '::m', 'm');
+        }
+        for ($i = 1; $i <= 40; $i++) {
+            $nodes[] = new Node('Caller' . $i, 'm', __FILE__, 100 + $i);
+            $edges[] = new Edge('Caller' . $i . '::m', 'Shared::m', 'm');
+        }
+
+        $hotspots = (new MetricsAnalyzer(new Flow($nodes, $edges)))->hotspots();
+
+        $this->assertSame(100, $hotspots[0]->complexityScore());
+        $this->assertSame(100, $hotspots[1]->complexityScore());
+        $this->assertSame(['Shared::m', 'Wide::m'], [$hotspots[0]->nodeId, $hotspots[1]->nodeId]);
+    }
+
+    public function test_via_interface_edges_count_in_neither_fan_in_nor_fan_out(): void
+    {
+        // The call on the interface counts once; the implementations it may reach are evidence only.
+        $nodes = [
+            new Node('A', 'method', __FILE__, 1),
+            new Node('I', 'method', __FILE__, 2, 'php', ['isInterface' => true]),
+            new Node('Impl1', 'method', __FILE__, 3),
+            new Node('Impl2', 'method', __FILE__, 4),
+        ];
+
+        $edges = [
+            new Edge('A::method', 'I::method', 'method'),
+            new Edge('A::method', 'Impl1::method', 'method', Edge::VIA_INTERFACE, Edge::INFERRED),
+            new Edge('A::method', 'Impl2::method', 'method', Edge::VIA_INTERFACE, Edge::INFERRED),
+        ];
+
+        $analyzer = new MetricsAnalyzer(new Flow($nodes, $edges));
+
+        $this->assertSame(1, $analyzer->metricsFor('A::method')->fanOut);
+        $this->assertSame(0, $analyzer->metricsFor('Impl1::method')->fanIn);
+    }
+
+    public function test_blast_radius_follows_via_interface_edges(): void
+    {
+        // Changing an implementation may affect whoever calls through the interface.
+        $nodes = [
+            new Node('A', 'method', __FILE__, 1),
+            new Node('I', 'method', __FILE__, 2, 'php', ['isInterface' => true]),
+            new Node('Impl', 'method', __FILE__, 3),
+        ];
+
+        $edges = [
+            new Edge('A::method', 'I::method', 'method'),
+            new Edge('A::method', 'Impl::method', 'method', Edge::VIA_INTERFACE, Edge::INFERRED),
+        ];
+
+        $analyzer = new MetricsAnalyzer(new Flow($nodes, $edges));
+
+        $this->assertSame(0, $analyzer->metricsFor('Impl::method')->fanIn);
+        $this->assertSame(1, $analyzer->metricsFor('Impl::method')->blastRadius);
     }
 }

@@ -18,6 +18,7 @@ use FlowEngine\Infrastructure\Analyzer\FileParser;
 use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use FlowEngine\Infrastructure\Analyzer\CrossLanguageEdgeDetector;
 use FlowEngine\Infrastructure\Analyzer\EventListenerEdgeResolver;
+use FlowEngine\Infrastructure\Analyzer\PolymorphicCallEdgeResolver;
 use FlowEngine\Infrastructure\Analyzer\NodeIdDisambiguator;
 use FlowEngine\Infrastructure\Analyzer\ProjectScopeAware;
 use FlowEngine\Infrastructure\Analyzer\SourceFileGuard;
@@ -31,6 +32,8 @@ final class AstFlowRepository implements FlowRepository
 {
     private ?Flow $flow = null;
     private ?string $cacheHash = null;
+    /** Unix time the analysis behind the flow was made: when the cached flow was built, on a cache hit. */
+    private ?int $analyzedAt = null;
 
     /** @var string[] */
     private array $duplicateIds = [];
@@ -103,6 +106,7 @@ final class AstFlowRepository implements FlowRepository
             $this->assertSourceStateUnchanged($sourceFingerprints, $configPath, $configFingerprint);
             $this->flow = $cachedFlow['flow'];
             $this->cacheHash = $cachedFlow['hash'];
+            $this->analyzedAt = $cachedFlow['generatedAt'] ?? time();
             $this->duplicateIds = $cachedFlow['duplicateIds'];
             $this->analysisWarnings = $cachedFlow['analysisWarnings'];
             $this->parseDiagnostics = $cachedFlow['parseDiagnostics'];
@@ -120,19 +124,12 @@ final class AstFlowRepository implements FlowRepository
         }
 
         $cached = $this->perFileCache?->load() ?? [];
-        // Python edges are resolved against other project files (imports, base classes), so a
-        // cached Python entry is only valid while every Python source is unchanged. Paths count
-        // too: moving a file changes what an import resolves to.
-        $pythonSources = array_filter(
-            $sourceFingerprints,
-            static fn(string $path): bool => str_ends_with(strtolower($path), '.py'),
-            ARRAY_FILTER_USE_KEY
-        );
-        $pythonScope = hash('sha256', implode('|', array_map(
-            static fn(string $path, string $fingerprint): string => $path . '=' . $fingerprint,
-            array_keys($pythonSources),
-            $pythonSources
-        )));
+        // Python and Go edges are resolved against other project files (imports, base classes,
+        // packages), so a cached entry of those languages is only valid while every source of the
+        // same language is unchanged. Paths count too: moving a file changes what an import
+        // resolves to. (go.mod is in the analysis context, hence in the parser signature.)
+        $pythonScope = $this->languageScope($sourceFingerprints, '.py');
+        $goScope = $this->languageScope($sourceFingerprints, '.go');
         $newMap  = [];
         $nodesByFile = [];
         $edgesByFile = [];
@@ -163,6 +160,8 @@ final class AstFlowRepository implements FlowRepository
             $fp = $file . '|' . $sourceFingerprints[$file] . '|parser:' . $parserSignature;
             if (str_ends_with(strtolower($file), '.py')) {
                 $fp .= '|py:' . $pythonScope;
+            } elseif (str_ends_with(strtolower($file), '.go')) {
+                $fp .= '|go:' . $goScope;
             }
 
             if (isset($cached[$file]) && $cached[$file]['fp'] === $fp) {
@@ -286,6 +285,10 @@ final class AstFlowRepository implements FlowRepository
             $edges = array_merge($edges, (new EventListenerEdgeResolver())->resolve($eventsByFile, $nodes));
         }
 
+        // The implementations of an interface or abstract method live in other files: with the
+        // whole hierarchy known, each call on the declaration also reaches them, as inferred edges.
+        $edges = array_merge($edges, (new PolymorphicCallEdgeResolver())->resolve($nodes, $edges));
+
         $unresolvedCalls = $disambiguated['unresolved'];
         if ($this->crossLanguageDetector !== null) {
             $detected = $this->crossLanguageDetector->detectWithUnresolved($nodes, $edges);
@@ -301,6 +304,7 @@ final class AstFlowRepository implements FlowRepository
 
         $this->assertSourceStateUnchanged($sourceFingerprints, $configPath, $configFingerprint);
         $this->perFileCache?->save($newMap);
+        $analyzedAt = time();
 
         if ($this->cache) {
             $cacheHash = $this->cache->saveFlow(
@@ -313,6 +317,7 @@ final class AstFlowRepository implements FlowRepository
                 $configFingerprint,
                 $analysisWarnings,
                 $parseDiagnostics,
+                $analyzedAt,
             );
         }
 
@@ -322,6 +327,7 @@ final class AstFlowRepository implements FlowRepository
         $this->analysisWarnings = $analysisWarnings;
         $this->parseDiagnostics = $parseDiagnostics;
         $this->cacheHash = $cacheHash ?? null;
+        $this->analyzedAt = $analyzedAt;
     }
 
     /**
@@ -349,9 +355,9 @@ final class AstFlowRepository implements FlowRepository
     }
 
     /**
-     * Análise vazia sobre arquivos de código-fonte quase sempre é configuração (tipo de
-     * contexto, `scan.include`/extensões), não um projeto sem código. Diz isso em vez de
-     * devolver um "0 nós" que parece resultado.
+     * Análise vazia quase sempre é configuração (tipo de contexto, `scan.include` que não
+     * existe, extensões), não um projeto sem código. Diz isso em vez de devolver um "0 nós"
+     * que parece resultado. Um warning só, para não repetir a mesma causa em duas linhas.
      *
      * @return string[]
      */
@@ -361,28 +367,57 @@ final class AstFlowRepository implements FlowRepository
             return [];
         }
 
-        $unscanned = $this->scanner instanceof ScanDiagnosticsProvider
-            ? $this->scanner->unscannedSourceFiles()
-            : [];
+        $diagnostics = $this->scanner instanceof ScanDiagnosticsProvider ? $this->scanner : null;
+        $unscanned = $diagnostics?->unscannedSourceFiles() ?? [];
+        $missing = $diagnostics?->missingIncludePaths() ?? [];
+        $missingText = $missing === [] ? '' : sprintf(
+            'scan.include %s not found: %s',
+            count($missing) === 1 ? 'path' : 'paths',
+            self::quotedList($missing)
+        );
+
         $sourceFiles = $scannedFiles + array_sum($unscanned);
         if ($sourceFiles === 0) {
-            return [];
+            if ($missingText !== '') {
+                return [sprintf(
+                    '%s (under %s); nothing was scanned. Fix scan.include in flow-engine.json, or run `init` to create one.',
+                    $missingText,
+                    $this->context->rootPath()
+                )];
+            }
+
+            return [sprintf(
+                '0 source files scanned (scan.include: %s; scan.extensions: %s); the graph is empty. Check scan.include/scan.extensions in flow-engine.json, or run `init`.',
+                self::quotedList($this->context->includePaths() ?: ['.']),
+                implode(', ', $this->context->extensions())
+            )];
         }
 
-        $detail = '';
-        if ($unscanned !== []) {
-            $parts = [];
-            foreach ($unscanned as $extension => $count) {
-                $parts[] = sprintf('%d .%s', $count, $extension);
-            }
-            $detail = sprintf(' (found outside the scan scope: %s)', implode(', ', $parts));
+        $parts = [];
+        foreach ($unscanned as $extension => $count) {
+            $parts[] = sprintf('%d .%s', $count, $extension);
         }
+        $details = array_filter([
+            $parts === [] ? '' : 'found outside the scan scope: ' . implode(', ', $parts),
+            $missingText,
+        ]);
+        $detail = $details === [] ? '' : ' (' . implode('; ', $details) . ')';
 
         return [sprintf(
             '0 nodes from %d source files%s; check context.type/scan.include.',
             $sourceFiles,
             $detail
         )];
+    }
+
+    /**
+     * @param array<mixed> $paths
+     */
+    private static function quotedList(array $paths): string
+    {
+        $paths = array_filter(array_map(static fn($path): string => trim((string) $path), $paths), static fn(string $path): bool => $path !== '');
+
+        return implode(', ', array_map(static fn(string $path): string => "'" . $path . "'", $paths));
     }
 
     /**
@@ -459,6 +494,24 @@ final class AstFlowRepository implements FlowRepository
         }
 
         return array_merge($nodes, array_values($created));
+    }
+
+    /**
+     * @param array<string, string> $sourceFingerprints path => fingerprint
+     */
+    private function languageScope(array $sourceFingerprints, string $extension): string
+    {
+        $sources = array_filter(
+            $sourceFingerprints,
+            static fn(string $path): bool => str_ends_with(strtolower($path), $extension),
+            ARRAY_FILTER_USE_KEY
+        );
+
+        return hash('sha256', implode('|', array_map(
+            static fn(string $path, string $fingerprint): string => $path . '=' . $fingerprint,
+            array_keys($sources),
+            $sources
+        )));
     }
 
     private function parserSignature(): string
@@ -541,6 +594,12 @@ final class AstFlowRepository implements FlowRepository
     public function cacheHash(): ?string
     {
         return $this->cacheHash;
+    }
+
+    /** Unix time of the analysis behind the flow (null before analyze()); stable across loads of the same cache. */
+    public function analyzedAt(): ?int
+    {
+        return $this->analyzedAt;
     }
 
     /**

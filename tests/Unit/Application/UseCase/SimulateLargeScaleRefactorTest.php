@@ -209,6 +209,22 @@ final class SimulateLargeScaleRefactorTest extends TestCase
         $this->assertContains('App::callee', $callerNode->dependsOn);
     }
 
+    public function testViaInterfaceEdgeIsNotADependency(): void
+    {
+        $nodes = [
+            $this->node('App\\OrderService', 'place'),
+            $this->node('App\\Gateway', 'charge'),
+        ];
+        $edges = [new Edge('App\\OrderService::place', 'App\\Gateway::charge', 'charge', Edge::VIA_INTERFACE, Edge::INFERRED)];
+
+        $result = $this->makeUseCase($nodes, $edges)->execute('all');
+
+        $this->assertCount(1, $result->phases);
+        foreach ($result->phases[0]->nodes as $n) {
+            $this->assertSame([], $n->dependsOn, $n->nodeId);
+        }
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // Metadata and totals
     // ──────────────────────────────────────────────────────────────────────────

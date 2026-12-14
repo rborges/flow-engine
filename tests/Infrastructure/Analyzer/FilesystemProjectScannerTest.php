@@ -345,4 +345,21 @@ final class FilesystemProjectScannerTest extends TestCase
 
         $this->assertSame([], $scanner->scanWarnings());
     }
+
+    public function test_reports_include_paths_that_do_not_exist(): void
+    {
+        $this->createFile('lib/a.php');
+
+        $scanner = new FilesystemProjectScanner();
+        $result = $scanner->scan($this->makeContext(includePaths: ['src', 'lib', ' ', 'integration_test']));
+
+        $this->assertCount(1, $result);
+        $this->assertSame(['src', 'integration_test'], $scanner->missingIncludePaths());
+        // The scanner only reports; whether a missing entry deserves a warning is decided where
+        // the graph is known (an empty one), so a run that found files stays quiet.
+        $this->assertSame([], $scanner->scanWarnings());
+
+        $scanner->scan($this->makeContext(includePaths: ['lib']));
+        $this->assertSame([], $scanner->missingIncludePaths());
+    }
 }

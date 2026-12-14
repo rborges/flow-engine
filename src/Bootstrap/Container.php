@@ -31,11 +31,13 @@ use FlowEngine\Application\UseCase\TraceFlow;
 use FlowEngine\Application\Visibility\NodeVisibilityResolver;
 use FlowEngine\Application\Visibility\VisibilityExplanationBuilder;
 
+use FlowEngine\Domain\Contracts\BranchComplexityCounter;
 use FlowEngine\Domain\Contracts\BugScannerPort;
 use FlowEngine\Domain\Contracts\FlowSnapshotExporterPort;
 use FlowEngine\Domain\Contracts\ProjectConfig;
 use FlowEngine\Domain\Contracts\ProjectContext;
 use FlowEngine\Domain\Contracts\SnapshotStorePort;
+use FlowEngine\Domain\Contracts\TestCallerSource;
 use FlowEngine\Domain\Flow\DefaultNodeFactory;
 use FlowEngine\Domain\Framework\Framework;
 
@@ -43,6 +45,7 @@ use FlowEngine\Infrastructure\Config\SchemaValidator;
 use FlowEngine\Infrastructure\Analyzer\FilesystemProjectScanner;
 use FlowEngine\Infrastructure\Analyzer\MultiLanguageParser;
 use FlowEngine\Infrastructure\Analyzer\PythonBranchCounter;
+use FlowEngine\Infrastructure\Analyzer\TypeScriptBranchCounter;
 use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use FlowEngine\Infrastructure\Analyzer\CrossLanguageEdgeDetector;
 use FlowEngine\Infrastructure\Cache\FlowCache;
@@ -50,10 +53,13 @@ use FlowEngine\Infrastructure\Cache\FlowSnapshotSerializer;
 use FlowEngine\Infrastructure\Cache\PerFileCache;
 use FlowEngine\Infrastructure\Cache\ReportCache;
 use FlowEngine\Infrastructure\Cache\AnalysisSignature;
+use FlowEngine\Infrastructure\Cache\ContentFingerprint;
 use FlowEngine\Infrastructure\Docker\DockerScriptEntrypoints;
 use FlowEngine\Infrastructure\Context\DefaultProjectContextFactory;
+use FlowEngine\Infrastructure\Context\TestInclusiveProjectContext;
 use FlowEngine\Infrastructure\Context\DefaultFrameworkDetector;
 use FlowEngine\Infrastructure\Repository\AstFlowRepository;
+use FlowEngine\Infrastructure\Repository\TestCallerIndex;
 use FlowEngine\Infrastructure\Execution\ReflectionInputIntrospector;
 use FlowEngine\Infrastructure\Execution\NodeExecutor;
 use FlowEngine\Infrastructure\Execution\FlowNodeInvoker;
@@ -138,6 +144,12 @@ final class Container
     /** @var string[] Commands of Dockerfile/compose that run a Python file the analysis could not place in the project */
     private array $dockerScriptWarnings = [];
 
+    /** @var \Closure(ProjectContext): AstFlowRepository */
+    private \Closure $testFlowFactory;
+    private ?TestCallerSource $testCallerSource = null;
+    /** @var (\Closure(string, int, int): void)|null the production graph's progress listener, shared by the test graph */
+    private ?\Closure $analysisProgress = null;
+
     public function __construct(string $projectPath, bool $allowReadOnlyInference = false, bool $useCache = true)
     {
         /* 1. Config */
@@ -173,6 +185,10 @@ final class Container
         if ($pythonScriptEntries !== []) {
             $this->analysisContext .= '|python-scripts:' . DockerScriptEntrypoints::fingerprint($pythonScriptEntries, $pythonScriptStarters);
         }
+        // Go imports resolve against the module path of go.mod, which is not a scanned source.
+        if (in_array('go', array_map('strtolower', $this->context->extensions()), true)) {
+            $this->analysisContext .= '|go-mod:' . ContentFingerprint::file($this->config->rootPath() . DIRECTORY_SEPARATOR . 'go.mod', false);
+        }
 
         /* 4. Visibility policy (governança) */
         $this->visibilityPolicy = new ConfigurableNodeVisibilityPolicy(
@@ -204,6 +220,33 @@ final class Container
             $parserMaps['compound']
         );
 
+        // Second graph with the test roots, only for `includeTests`: fresh parser, no caches.
+        $this->testFlowFactory = function (ProjectContext $context) use ($nodeFactory, $languageSupportCatalog, $pythonScriptEntries, $pythonScriptStarters): AstFlowRepository {
+            $maps = $languageSupportCatalog->parserMaps(
+                $nodeFactory,
+                $this->config->rootPath(),
+                $this->config->livewireNamespace(),
+                $pythonScriptEntries,
+                $pythonScriptStarters
+            );
+
+            $repository = new AstFlowRepository(
+                new FilesystemProjectScanner(),
+                new MultiLanguageParser($maps['simple'], $maps['compound']),
+                new FlowBuilder($this->visibilityPolicy),
+                $context,
+                null,
+                new CrossLanguageEdgeDetector(),
+                null,
+                $this->analysisContext,
+            );
+            if ($this->analysisProgress !== null) {
+                $repository->onProgress($this->analysisProgress);
+            }
+
+            return $repository;
+        };
+
         $this->flowRepository = new AstFlowRepository(
             new FilesystemProjectScanner(),
             $parser,
@@ -219,6 +262,11 @@ final class Container
                 }
             },
         );
+
+        $progress = CliAnalysisProgress::listener();
+        if ($progress !== null) {
+            $this->onAnalysisProgress($progress);
+        }
     }
 
     /* ======================
@@ -226,12 +274,14 @@ final class Container
        ====================== */
 
     /**
-     * Listener for cold-analysis progress: ($phase, $done, $total). See AstFlowRepository::onProgress().
+     * Listener for cold-analysis progress: ($phase, $done, $total), also of the `includeTests` graph.
+     * See AstFlowRepository::onProgress().
      *
      * @param \Closure(string, int, int): void $listener
      */
     public function onAnalysisProgress(\Closure $listener): void
     {
+        $this->analysisProgress = $listener;
         $this->flowRepository->onProgress($listener);
     }
 
@@ -352,7 +402,17 @@ final class Container
 
     public function analyzeComplexity(): AnalyzeComplexity
     {
-        return new AnalyzeComplexity($this->flowRepository, [new PythonBranchCounter()]);
+        return new AnalyzeComplexity($this->flowRepository, $this->branchCounters());
+    }
+
+    /** @return BranchComplexityCounter[] complexity of non-PHP nodes */
+    private function branchCounters(): array
+    {
+        return [
+            new PythonBranchCounter(),
+            new TypeScriptBranchCounter('typescript'),
+            new TypeScriptBranchCounter('javascript'),
+        ];
     }
 
     public function analyzeCycles(): AnalyzeCycles
@@ -486,6 +546,14 @@ final class Container
     public function getFlow(): \FlowEngine\Domain\Contracts\Flow
     {
         return $this->flowRepository->getFlow();
+    }
+
+    /** ISO 8601 time of the analysis behind getFlow(): the build time of the cached flow it was loaded from. */
+    public function analysisTimestamp(): string
+    {
+        $this->flowRepository->getFlow();
+
+        return date('c', $this->flowRepository->analyzedAt() ?? time());
     }
 
     public function explainNodeGovernance(): ExplainNodeGovernance
@@ -807,7 +875,22 @@ final class Container
             $this->analyzeImpact(),
             new RiskScorer(),
             $this->flowRepository,
-            [new PythonBranchCounter()]
+            $this->branchCounters(),
+            $this->testCallerSource()
+        );
+    }
+
+    /** Null unless `includeTests` is on: test callers are then listed apart from production callers. */
+    public function testCallerSource(): ?TestCallerSource
+    {
+        if (!$this->config->includeTests()) {
+            return null;
+        }
+
+        return $this->testCallerSource ??= new TestCallerIndex(
+            ($this->testFlowFactory)(new TestInclusiveProjectContext($this->context)),
+            $this->projectFiles(),
+            $this->config->rootPath()
         );
     }
 
@@ -816,7 +899,7 @@ final class Container
         return new ScoreChangeRisk(
             new RiskScorer(),
             $this->flowRepository,
-            [new PythonBranchCounter()]
+            $this->branchCounters()
         );
     }
 

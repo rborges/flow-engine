@@ -66,6 +66,7 @@ A Python or TypeScript project:
 - `snapshots.keep`: maximum number of labeled snapshots to keep (integer, minimum 1). Omit for unlimited.
 - `nodes.visibility`: node visibility policy, with `default` (`public` or `hidden`) and `rules` (`[{ "match": "...", "visibility": "..." }]`).
 - `entrypoints.patterns`: extra class or method name patterns that should never be reported as orphans.
+- `includeTests`: `true` also parses the root test folders (`tests` and `test`, even when `scan.exclude` lists them) in a second graph, only to find callers from test code; `flow_impact` and `impact-report` then add `productionCallers` and `testCallers` (see [mcp](mcp.md#test-callers)). Default `false`. Test code never enters the production graph: nodes, edges, `fanIn`, orphans and hotspots are the same with the option on or off. The second graph is not cached, so each call that needs it parses the project again, reporting its progress like the first one (`notifications/progress` in MCP, stderr in the CLI). Flutter projects already scan `test` and `integration_test` by default, so their tests are part of the production graph.
 - `entrypoints.externalCallers`: routes (`"POST /webhooks/pix"`, `"/status"`) or node ids called only by other systems, as strings or `{ "target": "...", "caller": "..." }`. Matching orphan candidates are reported in `suppressedOrphans` with the caller as evidence; an invalid entry is listed in `unresolvedExternalCallers` with `error` instead of failing the analysis (see [Analysis tools](analysis-tools.md#orphans)).
 
 ## Architecture Layers

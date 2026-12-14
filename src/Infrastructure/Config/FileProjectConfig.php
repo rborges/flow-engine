@@ -123,6 +123,11 @@ final class FileProjectConfig implements ProjectConfig
         return $value;
     }
 
+    public function includeTests(): bool
+    {
+        return ($this->data['includeTests'] ?? false) === true;
+    }
+
     public function flutterConfig(): array
     {
         $config = $this->data['flutter'] ?? [];

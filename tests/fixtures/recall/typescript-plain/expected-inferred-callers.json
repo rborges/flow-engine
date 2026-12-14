@@ -1,0 +1,5 @@
+{
+  "typescript:src.notify.channels.EmailNotifier::notify": ["typescript:src.alert.AlertService::raise", "typescript:src.notify.notifier::broadcast"],
+  "typescript:src.notify.channels.HtmlEmailNotifier::notify": ["typescript:src.alert.AlertService::raise", "typescript:src.notify.notifier::broadcast"],
+  "typescript:src.notify.channels.PagerNotifier::notify": ["typescript:src.alert.AlertService::raise", "typescript:src.notify.notifier::broadcast"]
+}

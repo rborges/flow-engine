@@ -300,4 +300,22 @@ final class CycleDetectorTest extends TestCase
         // Sem ciclos
         $this->assertCount(0, $cycles);
     }
+
+    public function test_via_interface_edges_do_not_close_a_cycle(): void
+    {
+        // A calls an interface whose implementation calls A back: the code only depends on the abstraction.
+        $nodes = [
+            new Node('A', 'method', __FILE__, 1),
+            new Node('I', 'method', __FILE__, 2, 'php', ['isInterface' => true]),
+            new Node('Impl', 'method', __FILE__, 3),
+        ];
+
+        $edges = [
+            new Edge('A::method', 'I::method', 'method'),
+            new Edge('A::method', 'Impl::method', 'method', Edge::VIA_INTERFACE, Edge::INFERRED),
+            new Edge('Impl::method', 'A::method', 'method'),
+        ];
+
+        $this->assertSame([], (new CycleDetector(new Flow($nodes, $edges)))->detectCycles());
+    }
 }

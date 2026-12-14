@@ -42,4 +42,7 @@ interface ProjectConfig
 
     /** @return array<string, mixed> Flutter-specific optional configuration */
     public function flutterConfig(): array;
+
+    /** @return bool `includeTests`: also parse the test roots, only to list test callers apart; default false */
+    public function includeTests(): bool;
 }

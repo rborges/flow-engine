@@ -188,4 +188,20 @@ final class LookupNodesBySymbolTest extends TestCase
             $this->assertCount(1, $dto->matches, $query);
         }
     }
+
+    public function test_fan_out_does_not_count_via_interface_edges(): void
+    {
+        $nodes = [
+            new Node('App\\Service\\OrderService', 'place', '/app/OrderService.php', 1),
+            new Node('App\\Service\\PaymentGateway', 'charge', '/app/PaymentGateway.php', 1),
+            new Node('App\\Infra\\StripeGateway', 'charge', '/app/StripeGateway.php', 1),
+        ];
+        $edges = [
+            new Edge('App\\Service\\OrderService::place', 'App\\Service\\PaymentGateway::charge', 'charge'),
+            new Edge('App\\Service\\OrderService::place', 'App\\Infra\\StripeGateway::charge', 'charge', Edge::VIA_INTERFACE, Edge::INFERRED),
+        ];
+        $dto = (new LookupNodesBySymbol(new InMemoryFlowRepository($nodes, $edges)))->execute('place', 'method');
+
+        $this->assertSame([1], array_column($dto->matches, 'fan_out'));
+    }
 }

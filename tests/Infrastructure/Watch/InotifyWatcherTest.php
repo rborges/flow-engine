@@ -81,7 +81,7 @@ final class InotifyWatcherTest extends TestCase
             self::assertCount(1, $signals);
             self::assertSame('degraded', $signals[0]['kind']);
             self::assertSame('inotify_add_watch_failed', $signals[0]['reason']);
-            self::assertSame($directory, $signals[0]['directory']);
+            self::assertSame(str_replace('\\', '/', $directory), $signals[0]['directory'], 'the watcher keys directories with forward slashes');
             self::assertSame([], $watcher->drainSignals(), 'signals are drained once');
         } finally {
             rmdir($directory);
@@ -124,10 +124,10 @@ final class InotifyWatcherTest extends TestCase
             $signals = $watcher->drainSignals();
             self::assertCount(1, $signals);
             self::assertSame('directory_removed', $signals[0]['kind']);
-            self::assertSame($missing, $signals[0]['directory']);
+            self::assertSame(str_replace('\\', '/', $missing), $signals[0]['directory']);
 
             $watchedPaths = (new \ReflectionClass($watcher))->getProperty('watchedPaths')->getValue($watcher);
-            self::assertSame([$present => 11], $watchedPaths, 'the watcher keeps working after dropping the removed directory');
+            self::assertSame([str_replace('\\', '/', $present) => 11], $watchedPaths, 'the watcher keeps working after dropping the removed directory');
         } finally {
             rmdir($present);
         }
@@ -160,6 +160,58 @@ final class InotifyWatcherTest extends TestCase
             unset($watcher);
             $this->deleteDirectory($base);
         }
+    }
+
+    public function test_a_batch_of_only_ignored_events_skips_the_change_check(): void
+    {
+        $checks = 0;
+        $watcher = $this->watcherForEvents(['storage'], static function () use (&$checks): bool {
+            $checks++;
+            return true;
+        });
+
+        $changed = $this->invoke($watcher, 'handleEvents', [
+            ['wd' => 5, 'mask' => 2, 'name' => 'storage'],
+        ]);
+
+        self::assertFalse($changed);
+        self::assertSame(0, $checks);
+    }
+
+    #[RequiresPhpExtension('inotify')]
+    public function test_a_batch_with_a_relevant_event_still_runs_the_change_check(): void
+    {
+        $checks = 0;
+        $watcher = $this->watcherForEvents(['storage'], static function () use (&$checks): bool {
+            $checks++;
+            return false;
+        });
+
+        $changed = $this->invoke($watcher, 'handleEvents', [
+            ['wd' => 5, 'mask' => IN_MODIFY, 'name' => 'storage'],
+            ['wd' => 5, 'mask' => IN_MODIFY, 'name' => 'Service.php'],
+        ]);
+
+        self::assertTrue($changed, 'a relevant event reports a change even if the fingerprints did not move yet');
+        self::assertSame(1, $checks);
+    }
+
+    /** @param string[] $ignoredPaths */
+    private function watcherForEvents(array $ignoredPaths, \Closure $hasChanged): InotifyWatcher
+    {
+        $reflection = new \ReflectionClass(InotifyWatcher::class);
+        $watcher = $reflection->newInstanceWithoutConstructor();
+        $reflection->getProperty('watches')->setValue($watcher, [5 => '/project']);
+        $reflection->getProperty('watchedPaths')->setValue($watcher, ['/project' => 5]);
+        $reflection->getProperty('rootPaths')->setValue($watcher, []);
+        $reflection->getProperty('hasChanged')->setValue($watcher, $hasChanged);
+        $reflection->getProperty('watchAdder')->setValue($watcher, static fn(string $path): int|false => false);
+        (function () use ($ignoredPaths): void {
+            $this->ignoredPaths = $ignoredPaths;
+            $this->projectRoot = '/project';
+        })->call($watcher);
+
+        return $watcher;
     }
 
     private function watcherWithAdder(\Closure $adder): InotifyWatcher

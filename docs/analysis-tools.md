@@ -17,6 +17,8 @@ Benefits:
 - Prioritize refactors using graph facts instead of intuition.
 - Create a baseline before a large cleanup.
 
+Immutable copy methods (`withX()`/`withoutX()` that only rebuild their own class) are tagged `immutableCopy: true` and listed after the other hotspots, so shared points with high fan-in and blast radius come first. See [concepts](concepts.md#metrics).
+
 ## Cycles
 
 ```bash
@@ -59,7 +61,7 @@ Benefits:
 php bin/engine.php complexity <project>
 ```
 
-Cyclomatic complexity is measured for PHP (AST) and Python (decision points counted in the method body: `if`, `elif`, statement `for` and `while`, `except`, `and`, `or`, ternary and comprehension `if`; strings, docstrings and comments are ignored). Nodes of any other language have complexity `null`: they are left out of `avgComplexity`, `maxComplexity`, `minComplexity` and `byLevel`, and are counted per language in `notComputed` (for example `{"typescript": 12}`). When nothing was measured the averages and extremes are `null`, not `0`. `metrics` reports `complexityScore: null` for those nodes instead of deriving it from `fanOut`.
+Cyclomatic complexity is measured for PHP (AST) and Python (decision points counted in the method body: `if`, `elif`, statement `for` and `while`, `except`, `and`, `or`, ternary and comprehension `if`; strings, docstrings and comments are ignored) and TypeScript/JavaScript, including TSX/JSX (decision points counted in the body of the function, method or arrow function, between the declaration line and the `endLine` the parser recorded: `if` and `else if`, `for` (also for-in/of), `while` (also do-while), `case` (not `default`), `catch`, ternary `?` (not optional chaining `?.` nor the `?` of an optional parameter), `&&`, `||` and `??`; strings, template literal text, regex literals, comments and JSX text are ignored, while `${...}` and JSX `{...}` expressions are code). A TypeScript/JavaScript node without `endLine` has complexity `null`. Nodes of any other language have complexity `null`: they are left out of `avgComplexity`, `maxComplexity`, `minComplexity` and `byLevel`, and are counted per language in `notComputed` (for example `{"go": 12}`). When nothing was measured the averages and extremes are `null`, not `0`. `metrics` reports `complexityScore: null` for those nodes instead of deriving it from `fanOut`.
 
 ## Orphans
 
@@ -125,6 +127,8 @@ php bin/engine.php change-risk <project> --node="App\\Service\\OrderService::pro
 ```
 
 Impact shows affected nodes. Risk combines coupling, cycles, violations, and other graph factors.
+
+`impact-report` (and `flow_impact`) add `productionCallers` and `testCallers` when `includeTests` is on: callers from the root test folders are listed apart and never count in `fanIn`, orphans or hotspots. See [configuration](configuration.md#optional).
 
 For a Laravel listener, `impact` lists the method that dispatches the event as an inferred caller (`event_listener` edge) and adds `siblingListeners`, the other listeners of the same event with their registration order, so a change to one listener shows what else runs on the same event. See [concepts](concepts.md#event-listener-edges).
 

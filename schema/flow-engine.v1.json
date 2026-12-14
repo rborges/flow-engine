@@ -54,6 +54,11 @@
         }
       }
     },
+    "includeTests": {
+      "type": "boolean",
+      "default": false,
+      "description": "Also parse the root test folders (tests, test), only to list test callers apart (testCallers of impact). Test code never enters the production graph: fanIn, orphans and hotspots stay unchanged."
+    },
     "flutter": {
       "type": "object",
       "additionalProperties": false,

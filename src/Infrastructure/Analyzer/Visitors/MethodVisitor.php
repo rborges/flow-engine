@@ -53,6 +53,11 @@ final class MethodVisitor implements NodeVisitor
             $metadata['isInterface'] = true;
         }
 
+        // Abstract methods have no body: a call on one reaches the overrides (PolymorphicCallEdgeResolver).
+        if ($node->isAbstract()) {
+            $metadata['isAbstract'] = true;
+        }
+
         if ($context->currentClassIsTrait()) {
             $metadata['isTrait'] = true;
         }

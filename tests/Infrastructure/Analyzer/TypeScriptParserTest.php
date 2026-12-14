@@ -2894,6 +2894,89 @@ TS);
         );
     }
 
+    public function test_heritage_clauses_of_the_project_are_recorded_for_the_detector(): void
+    {
+        $this->createTempFile('base.ts', "export class Base {}\nexport interface Port {}\n");
+        $file = $this->createTempFile('kinds.ts', <<<'TS'
+import { Base, Port } from './base';
+import * as lib from './base';
+import { Component } from 'react';
+
+export interface Local<T> extends Port {
+  run(item: T): void;
+}
+
+export class Box<T extends object> extends Base<T> implements Local<T>, Port {
+  run(item: T): void {}
+}
+
+export class Wide
+  extends lib.Base
+  implements Local<string> {
+  run(item: string): void {}
+}
+
+export class Mixed extends mixin(Base) {}
+
+export class View extends Component {}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        $tuples = array_values(array_map(
+            fn($e) => [$e->from(), $e->to(), $e->method()],
+            array_filter($result['edges'], fn($e) => $e->type() === 'ts_type')
+        ));
+        self::assertEqualsCanonicalizing([
+            ['ts_type:kinds.Local', 'ts_type:kinds.Local', 'interface'],
+            ['ts_type:kinds.Local', 'ts_type:base.Port', 'extends'],
+            ['ts_type:kinds.Box', 'ts_type:base.Base', 'extends'],
+            ['ts_type:kinds.Box', 'ts_type:kinds.Local', 'implements'],
+            ['ts_type:kinds.Box', 'ts_type:base.Port', 'implements'],
+            ['ts_type:kinds.Wide', 'ts_type:base.Base', 'extends'],
+            ['ts_type:kinds.Wide', 'ts_type:kinds.Local', 'implements'],
+        ], $tuples);
+    }
+
+    public function test_inherited_super_and_interface_calls_become_placeholders_for_the_hierarchy(): void
+    {
+        $file = $this->createTempFile('calls.ts', <<<'TS'
+import { Base } from './base';
+
+interface Port {
+  send(): void;
+}
+
+export class Child extends Base {
+  go(port: Port): void {
+    this.inherited();
+    super.go(port);
+    port.send();
+  }
+}
+
+export class Alone {
+  go(): void {
+    this.missing();
+  }
+}
+TS);
+
+        $result = $this->makeParser()->parse($file);
+
+        $placeholders = array_values(array_map(
+            fn($e) => [$e->from(), $e->to(), $e->line()],
+            array_filter($result['edges'], fn($e) => $e->type() === 'import_call')
+        ));
+        self::assertSame([
+            ['typescript:calls.Child::go', 'ts_import:calls.Child::inherited', 9],
+            ['typescript:calls.Child::go', 'ts_import:base.Base::go', 10],
+            ['typescript:calls.Child::go', 'ts_import:calls.Port::send', 11],
+        ], $placeholders);
+        // A class without `extends` has nothing to inherit: still an unresolved call.
+        self::assertSame(['missing'], array_map(fn($c) => $c->method, $result['unresolved']));
+    }
+
     public function test_re_exports_are_recorded_for_the_detector_to_follow(): void
     {
         $file = $this->createTempFile('barrel.ts', <<<'TS'

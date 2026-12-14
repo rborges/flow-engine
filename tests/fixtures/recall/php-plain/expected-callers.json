@@ -20,5 +20,16 @@
     "App\\Notifier::notifyThis",
     "App\\Notifier::viaCallable",
     "App\\Notifier::notifySelf"
+  ],
+  "App\\Channel::deliver": [
+    "App\\Dispatch::viaInterface"
+  ],
+  "App\\Report::render": [
+    "App\\Report::publish",
+    "App\\Dispatch::viaAbstract"
+  ],
+  "App\\Exporter::export": [
+    "App\\Dispatch::exactReceiver",
+    "App\\Dispatch::concreteBase"
   ]
 }

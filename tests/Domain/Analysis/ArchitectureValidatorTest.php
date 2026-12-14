@@ -316,4 +316,24 @@ final class ArchitectureValidatorTest extends TestCase
 
         $this->assertSame([], (new ArchitectureValidator(new Flow($nodes, [])))->evaluation()['warnings']);
     }
+
+    public function test_via_interface_edge_to_an_implementation_is_not_a_layer_dependency(): void
+    {
+        // Application calls a Domain interface; the Infrastructure implementation is reached
+        // only through it (dependency inversion), so it is not a violation.
+        $nodes = [
+            new Node('App\Application\UseCase', 'method', __FILE__, 1),
+            new Node('App\Domain\Repository', 'find', __FILE__, 2, 'php', ['isInterface' => true]),
+            new Node('App\Infrastructure\SqlRepository', 'find', __FILE__, 3),
+        ];
+
+        $edges = [
+            new Edge('App\Application\UseCase::method', 'App\Domain\Repository::find', 'find'),
+            new Edge('App\Application\UseCase::method', 'App\Infrastructure\SqlRepository::find', 'find', Edge::VIA_INTERFACE, Edge::INFERRED),
+        ];
+
+        $validator = new ArchitectureValidator(new Flow($nodes, $edges));
+
+        $this->assertSame([], $validator->detectViolations());
+    }
 }

@@ -2,5 +2,15 @@
   "App\\Mailer::send": [
     "App\\Notifier::notifyUnion",
     "App\\Scopes::useHandler"
+  ],
+  "App\\SmsChannel::deliver": [
+    "App\\Dispatch::viaInterface"
+  ],
+  "App\\PushChannel::deliver": [
+    "App\\Dispatch::viaInterface"
+  ],
+  "App\\PdfReport::render": [
+    "App\\Report::publish",
+    "App\\Dispatch::viaAbstract"
   ]
 }

@@ -23,12 +23,15 @@ use FlowEngine\Domain\Flow\UnresolvedCall;
  * never a node. The placeholder is replaced by the real edge when the exact symbol exists.
  * When it does not, the placeholder is dropped (an edge to an id that is not a node would be a
  * lie in the graph) and the call becomes an UnresolvedCall, so it is not lost without a trace
- * (method inherited from an imported base class, symbol a barrel file re-exports in a way not followed).
+ * (method no class of the `extends` chain declares, symbol a barrel file re-exports in a way not followed).
  * A barrel (`export { X } from './x'`, `export * from './x'`, possibly through other barrels) is
  * followed to the declaration; a re-export that reaches more than one node resolves to nothing.
  * The exception is `new X()` (a placeholder to `X::constructor`): instantiating a class that
  * declares no constructor is not a lost call, so it leaves nothing behind.
  * There is no "first method of the class" fallback: it would link the caller to an arbitrary method.
+ * A member the named class does not declare is looked up its `extends` chain, and a member called
+ * through an interface reaches each implementation as a `via_interface` edge with `inferred`
+ * confidence (see TypeScriptTypeHierarchy); `ts_type` pseudo-edges feed that and are dropped.
  */
 final class CrossLanguageEdgeDetector
 {
@@ -57,6 +60,7 @@ final class CrossLanguageEdgeDetector
         $routeIndex  = $this->buildRouteIndex($nodes);
         $importIndex = $this->buildImportIndex($nodes);
         $reExports   = $this->buildReExportIndex($edges);
+        $hierarchy   = new TypeScriptTypeHierarchy($edges, $importIndex, $reExports);
 
         $resolved = [];
         $kept = [];
@@ -65,7 +69,7 @@ final class CrossLanguageEdgeDetector
 
         foreach ($edges as $edge) {
             $isImportPlaceholder = $edge->type() === 'import_call' && str_starts_with($edge->to(), 'ts_import:');
-            if (!$isImportPlaceholder && $edge->type() !== 'ts_reexport') {
+            if (!$isImportPlaceholder && $edge->type() !== 'ts_reexport' && $edge->type() !== TypeScriptTypeHierarchy::EDGE_TYPE) {
                 $kept[] = $edge;
             }
 
@@ -89,6 +93,8 @@ final class CrossLanguageEdgeDetector
                     if ($matchedNodeId !== $edge->from()) {
                         $resolved[] = new Edge($edge->from(), $matchedNodeId, $edge->method(), 'import_call', $edge->confidence());
                     }
+                } elseif (($throughHierarchy = $this->resolveThroughHierarchy($edge, $key, $hierarchy, $importIndex)) !== null) {
+                    array_push($resolved, ...$throughHierarchy);
                 } else {
                     $nodesById ??= $this->indexById($nodes);
                     $call = self::unresolvedFromPlaceholder($edge, $nodesById[$edge->from()] ?? null);
@@ -129,6 +135,53 @@ final class CrossLanguageEdgeDetector
         }
 
         return count($found) === 1 ? (string) array_key_first($found) : null;
+    }
+
+    /**
+     * A member no node declares under the type the placeholder names: a method the class inherits
+     * (one `import_call` edge to the nearest declaration up the `extends` chain, confidence kept) or
+     * a method called through an interface (one `via_interface` edge, `inferred`, per implementation).
+     * Null when the type is not a project class or interface, or nothing declares the member.
+     *
+     * @param array<string, string> $importIndex
+     * @return Edge[]|null
+     */
+    private function resolveThroughHierarchy(Edge $placeholder, string $key, TypeScriptTypeHierarchy $hierarchy, array $importIndex): ?array
+    {
+        $separator = strrpos($key, '::');
+        if ($hierarchy->isEmpty() || $separator === false) {
+            return null;
+        }
+        $member = substr($key, $separator + 2);
+        $type = $member === 'constructor' ? null : $hierarchy->resolve(substr($key, 0, $separator));
+        if ($type === null) {
+            return null;
+        }
+
+        $nodeOf = static fn(string $classMember): ?string => $importIndex[$classMember] ?? null;
+        $from = $placeholder->from();
+
+        if ($hierarchy->kind($type) === 'class') {
+            $target = $hierarchy->methodOf($type, $member, $nodeOf);
+
+            return $target === null ? null : ($target === $from ? [] : [
+                new Edge($from, $target, $placeholder->method(), 'import_call', $placeholder->confidence()),
+            ]);
+        }
+
+        $targets = $hierarchy->implementationsOf($type, $member, $nodeOf);
+        if ($targets === []) {
+            return null;
+        }
+
+        $edges = [];
+        foreach ($targets as $target) {
+            if ($target !== $from) {
+                $edges[] = new Edge($from, $target, $placeholder->method(), Edge::VIA_INTERFACE, Edge::INFERRED);
+            }
+        }
+
+        return $edges;
     }
 
     /**

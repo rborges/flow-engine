@@ -34,7 +34,7 @@ a local baseline, or integration with AI tooling.
 ## Analysis
 
 - `metrics <path>`: coupling, fan-in, fan-out, and hotspots.
-- `complexity <path>`: complexity findings (PHP and Python; other languages are listed in `notComputed`).
+- `complexity <path>`: complexity findings (PHP, Python, TypeScript and JavaScript; other languages are listed in `notComputed`).
 - `cycles <path>`: dependency cycles.
 - `architecture <path>`: layer classification and cross-layer dependency findings (`status: not_evaluated` when no node maps to a layer).
 - `orphans <path> [--audit]`: orphan candidates and evidence (`status: no_entrypoints` when no entrypoint is detected, `empty` when nothing was analyzed).
@@ -150,6 +150,28 @@ says so, instead of returning an empty graph:
 The usual cause is a project without `flow-engine.json` (`init` creates one) or with the wrong
 `context.type`, `scan.include` or `scan.extensions`.
 
+An empty graph always carries one warning that names the cause. Without `flow-engine.json` the
+scan falls back to `scan.include: ["src"]`; when no `scan.include` entry exists and nothing was
+scanned, the warning says
+``scan.include path not found: 'src' (under /path/to/project); nothing was scanned. Fix scan.include in flow-engine.json, or run `init` to create one.``
+When the entries exist but hold no source file of `scan.extensions`, it says
+`0 source files scanned (scan.include: 'src'; scan.extensions: php); the graph is empty. ...`.
+A missing entry is also named inside the `0 nodes from N source files` warning. A run whose graph
+has nodes stays quiet about missing entries (Flutter's default `integration_test` is often absent).
+These are warnings: the command still exits 0, since a non-zero exit is reserved for commands that
+fail (invalid arguments, gates, a baseline that cannot be compared).
+
+## Progress and reuse of the analysis
+
+Every command that analyzes a project reuses the graph cached in the state directory by an earlier
+run (`analyze` or any other command) while the sources, `flow-engine.json` and the engine are
+unchanged; only the derived results (metrics, complexity, orphans, context) are computed again,
+in time roughly linear in the graph (`complexity` reads each PHP source once more). A cold analysis that takes longer than 2 s writes the same lines as
+the MCP server to stderr, at most one every 2 s: `flow-engine: analysis: parsing files N/TOTAL`,
+then `flow-engine: analysis: parsed N files, building graph`. Stdout is untouched, so JSON output
+stays parseable. A warm start or a short analysis prints nothing. `FLOW_ENGINE_PROGRESS=0` turns
+the lines off.
+
 ## Parse coverage
 
 `analyze` and `nodes` (and `flow_map` over MCP) add `parseDiagnostics`:
@@ -168,6 +190,9 @@ are not nodes by design and are not reported. Go, Dart and PHP do not report dia
 
 Native `watch` recursively monitors configured source roots, adds newly created directories, and
 periodically checks content fingerprints so missed filesystem events do not become silent gaps.
+A batch of events that only touches ignored paths does not trigger that check; the next quiet
+interval still runs it. The engine's own source signature (part of the cache key) is hashed once
+per process, so heartbeats only fingerprint the project files.
 
 The router also registers commands meant for interactive or experimental use — `interactive` (guided menu), `compare`, `simulate`, and `appmap-diff`. They are not part of this stable reference yet and may change.
 

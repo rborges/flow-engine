@@ -15,7 +15,7 @@ use FlowEngine\Domain\Contracts\FlowRepository;
 final class ScoreChangeRisk
 {
     /**
-     * @param BranchComplexityCounter[] $complexityCounters complexity of non-PHP nodes (Python)
+     * @param BranchComplexityCounter[] $complexityCounters complexity of non-PHP nodes (Python, TypeScript, JavaScript)
      */
     public function __construct(
         private RiskScorer $riskScorer,

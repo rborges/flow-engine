@@ -618,8 +618,10 @@ class McpServerTest extends TestCase
         ]);
 
         $empty = array_values(array_filter($payload['warnings'], static fn(string $w): bool => str_starts_with($w, 'svc-empty: ')));
-        $this->assertCount(1, $empty);
-        $this->assertStringContainsString('analyzed with 0 nodes (context: php, extensions: php)', $empty[0]);
+        // The catalog summary plus the service's own cause (#48: its scan.include `src` does not exist).
+        $this->assertCount(2, $empty);
+        $this->assertStringContainsString('analyzed with 0 nodes (context: php, extensions: php)', implode("\n", $empty));
+        $this->assertStringContainsString("svc-empty: scan.include path not found: 'src'", implode("\n", $empty));
         $this->assertSame([], array_filter($payload['warnings'], static fn(string $w): bool => str_starts_with($w, 'svc-a: ')));
     }
 
@@ -791,6 +793,22 @@ class McpServerTest extends TestCase
         $this->assertStringContainsString('## Recommended Next Lookups', $markdown);
     }
 
+    public function test_flow_context_minimal_ranks_immutable_copies_after_shared_nodes(): void
+    {
+        $project = $this->createImmutableEntityProjectFixture();
+        $markdown = $this->dispatchTextTool('flow_context', [
+            'project' => $project,
+            'minimal' => true,
+        ]);
+
+        $normalizer = strpos($markdown, '`App\\Support\\TextNormalizer::normalize`');
+        $wither = strpos($markdown, '`App\\Domain\\Product::withPrice`');
+        $this->assertNotFalse($normalizer, $markdown);
+        $this->assertNotFalse($wither, $markdown);
+        $this->assertLessThan($wither, $normalizer, 'the shared node is listed before the wither');
+        $this->assertMatchesRegularExpression('/`App\\\\Domain\\\\Product::withPrice` \(fan-in: 0, fan-out: \d+, immutable copy\)/', $markdown);
+    }
+
     public function test_flow_context_minimal_invalid_entrypoint_returns_error(): void
     {
         $project = $this->createConfiglessPhpProjectFixture();
@@ -832,6 +850,118 @@ class McpServerTest extends TestCase
         $this->assertSame('inferred_read_only', $impact['metadata']['configResolution']['mode']);
         $this->assertSame('inferred_read_only', $risk['metadata']['configResolution']['mode']);
         $this->assertSame('inferred_read_only', $plan['metadata']['configResolution']['mode']);
+    }
+
+    public function test_flow_impact_exact_id_has_no_resolution_field(): void
+    {
+        $impact = $this->dispatchJsonTool('flow_impact', [
+            'project' => $this->createProjectFixture(),
+            'node' => 'App\\Application\\OrderService::save',
+        ]);
+
+        $this->assertSame('App\\Application\\OrderService::save', $impact['nodeId']);
+        $this->assertArrayNotHasKey('resolvedTarget', $impact);
+    }
+
+    public function test_flow_impact_resolves_unique_approximate_target(): void
+    {
+        $impact = $this->dispatchJsonTool('flow_impact', [
+            'project' => $this->createProjectFixture(),
+            'node' => 'OrderService.save',
+        ]);
+
+        $this->assertSame('App\\Application\\OrderService::save', $impact['nodeId']);
+        $this->assertSame([
+            'query' => 'OrderService.save',
+            'id' => 'App\\Application\\OrderService::save',
+            'match' => 'collapsed',
+        ], $impact['resolvedTarget']);
+    }
+
+    public function test_flow_impact_ambiguous_target_returns_candidate_ids(): void
+    {
+        $response = $this->dispatchTool('flow_impact', [
+            'project' => $this->createProjectFixture(),
+            'node' => 'Order',
+        ]);
+
+        $this->assertTrue($response['result']['isError']);
+        $payload = json_decode($response['result']['content'][0]['text'], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('node_target_unresolved', $payload['kind']);
+        $this->assertContains('App\\Application\\OrderService::save', $payload['ambiguous']);
+        $this->assertContains('App\\Infrastructure\\OrderRepository::persist', $payload['ambiguous']);
+    }
+
+    public function test_flow_impact_unknown_target_returns_did_you_mean(): void
+    {
+        $response = $this->dispatchTool('flow_impact', [
+            'project' => $this->createProjectFixture(),
+            'node' => 'OrderServce.save',
+        ]);
+
+        $this->assertTrue($response['result']['isError']);
+        $payload = json_decode($response['result']['content'][0]['text'], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('node_target_unresolved', $payload['kind']);
+        $this->assertContains('App\\Application\\OrderService::save', $payload['didYouMean']);
+    }
+
+    public function test_flow_risk_resolves_unique_approximate_target(): void
+    {
+        $risk = $this->dispatchJsonTool('flow_risk', [
+            'project' => $this->createProjectFixture(),
+            'node' => 'OrderRepository::persist',
+        ]);
+
+        $this->assertSame('App\\Infrastructure\\OrderRepository::persist', $risk['resolvedTarget']['id']);
+    }
+
+    public function test_flow_lookup_node_resolves_unique_approximate_target(): void
+    {
+        $lookup = $this->dispatchJsonTool('flow_lookup', [
+            'project' => $this->createProjectFixture(),
+            'targetType' => 'node',
+            'target' => 'SyncCommand.handle',
+        ]);
+
+        $this->assertSame('App\\Console\\SyncCommand::handle', $lookup['target']);
+        $this->assertSame('App\\Console\\SyncCommand::handle', $lookup['resolvedTarget']['id']);
+    }
+
+    public function test_flow_lookup_node_exact_id_has_no_resolution_field(): void
+    {
+        $lookup = $this->dispatchJsonTool('flow_lookup', [
+            'project' => $this->createProjectFixture(),
+            'targetType' => 'node',
+            'target' => 'App\\Console\\SyncCommand::handle',
+        ]);
+
+        $this->assertArrayNotHasKey('resolvedTarget', $lookup);
+    }
+
+    public function test_flow_lookup_node_class_id_still_lists_its_methods(): void
+    {
+        $response = $this->dispatchTool('flow_lookup', [
+            'project' => $this->createProjectFixture(),
+            'targetType' => 'node',
+            'target' => 'App\\Application\\OrderService',
+        ]);
+
+        $this->assertTrue($response['result']['isError']);
+        $this->assertStringContainsString('Methods of this class', $response['result']['content'][0]['text']);
+    }
+
+    /**
+     * @param array<string, mixed> $arguments
+     * @return array<string, mixed>
+     */
+    private function dispatchTool(string $tool, array $arguments): array
+    {
+        return $this->server->dispatch([
+            'jsonrpc' => '2.0',
+            'id' => random_int(2000, 2999),
+            'method' => 'tools/call',
+            'params' => ['name' => $tool, 'arguments' => $arguments],
+        ]);
     }
 
     public function test_flow_map_without_config_detects_laravel_scan_roots(): void
@@ -1391,6 +1521,62 @@ final class OrderRepository
     }
 }
 PHP);
+
+        return $project;
+    }
+
+    private function createImmutableEntityProjectFixture(): string
+    {
+        if ($this->tmpDir === null) {
+            $this->tmpDir = sys_get_temp_dir() . '/flow-engine-mcp-' . uniqid('', true);
+        }
+
+        $project = $this->tmpDir . '/immutable-entity-project';
+        $this->writeFile($project . '/src/Domain/Product.php', <<<'PHP'
+<?php
+
+namespace App\Domain;
+
+final class Product
+{
+    public function __construct(private string $f1, private string $f2, private string $f3, private string $f4, private string $f5, private string $f6, private string $f7, private string $f8, private string $f9, private string $f10) {}
+
+    public function withPrice(string $price): self
+    {
+        return new self($price, $this->f2, $this->f3, $this->f4, $this->f5, $this->f6, $this->f7, $this->f8, $this->f9, $this->f10);
+    }
+}
+PHP);
+        $this->writeFile($project . '/src/Support/TextNormalizer.php', <<<'PHP'
+<?php
+
+namespace App\Support;
+
+final class TextNormalizer
+{
+    public static function normalize(string $text): string
+    {
+        return trim($text);
+    }
+}
+PHP);
+        foreach (['Alpha', 'Beta', 'Gamma'] as $name) {
+            $this->writeFile($project . "/src/Application/{$name}Handler.php", <<<PHP
+<?php
+
+namespace App\Application;
+
+use App\Support\TextNormalizer;
+
+final class {$name}Handler
+{
+    public function handle(string \$text): string
+    {
+        return TextNormalizer::normalize(\$text);
+    }
+}
+PHP);
+        }
 
         return $project;
     }
@@ -1974,6 +2160,56 @@ PHP);
         $this->assertStringContainsString('query', $response['result']['content'][0]['text']);
     }
 
+    public function test_flow_find_type_literal_lists_string_literals_with_containing_node(): void
+    {
+        $this->tmpDir ??= sys_get_temp_dir() . '/flow-engine-mcp-' . uniqid('', true);
+        $project = $this->tmpDir . '/literal-project';
+        $this->writeFile($project . '/flow-engine.json', '{"version":"1.0","context":{"type":"php"},"scan":{"include":["src"],"extensions":["php"]}}');
+        $this->writeFile($project . '/src/Rules.php', <<<'PHP'
+<?php
+
+namespace App;
+
+final class Rules
+{
+    public function decide(): string
+    {
+        // rule-42 is the fallback
+        return 'rule-42';
+    }
+}
+PHP);
+
+        $payload = $this->dispatchJsonTool('flow_find', [
+            'project' => $project,
+            'query'   => 'rule-42',
+            'type'    => 'literal',
+        ]);
+
+        $this->assertSame('literal_find', $payload['kind']);
+        $this->assertCount(1, $payload['matches']);
+        $this->assertSame(10, $payload['matches'][0]['line']);
+        $this->assertSame('App\\Rules::decide', $payload['matches'][0]['node']);
+        $this->assertStringEndsWith('Rules.php', $payload['matches'][0]['file']);
+    }
+
+    public function test_flow_find_type_literal_rejects_short_query(): void
+    {
+        $project = $this->createProjectFixture();
+        $response = $this->server->dispatch([
+            'jsonrpc' => '2.0',
+            'id'      => 2,
+            'method'  => 'tools/call',
+            'params'  => [
+                'name'      => 'flow_find',
+                'arguments' => ['project' => $project, 'query' => 'ab', 'type' => 'literal'],
+            ],
+        ]);
+
+        $this->assertTrue($response['result']['isError'] ?? false);
+        $this->assertStringContainsString('at least 3 characters', $response['result']['content'][0]['text']);
+    }
+
     // -------------------------------------------------------------------------
     // flow_map summary size assertion
     // -------------------------------------------------------------------------
@@ -2333,6 +2569,36 @@ PHP);
         } finally {
             putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);
             $this->deleteDirectory($stateRoot);
+        }
+    }
+
+    public function test_flow_map_warns_when_the_configured_scan_include_does_not_exist(): void
+    {
+        $project = sys_get_temp_dir() . '/flow-engine-mcp-missing-include-' . uniqid('', true);
+        mkdir($project, 0777, true);
+        file_put_contents($project . '/flow-engine.json', json_encode([
+            'version' => '1.0',
+            'context' => ['type' => 'php'],
+            'scan' => ['include' => ['missing']],
+        ]));
+        $stateRoot = $project . '-state';
+        $originalState = getenv('FLOW_ENGINE_STATE_DIR') ?: '';
+        putenv('FLOW_ENGINE_STATE_DIR=' . $stateRoot);
+
+        try {
+            $payload = $this->dispatchJsonTool('flow_map', ['project' => $project]);
+
+            self::assertStringContainsString(
+                "scan.include path not found: 'missing'",
+                implode("\n", $payload['warnings'] ?? []),
+            );
+        } finally {
+            putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);
+            foreach ([$stateRoot, $project] as $dir) {
+                if (is_dir($dir)) {
+                    $this->deleteDirectory($dir);
+                }
+            }
         }
     }
 

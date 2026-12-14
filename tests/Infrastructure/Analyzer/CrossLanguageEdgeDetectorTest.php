@@ -432,6 +432,71 @@ final class CrossLanguageEdgeDetectorTest extends TestCase
         self::assertSame([], $result);
     }
 
+    private function typeEdge(string $from, string $to, string $method): Edge
+    {
+        return new Edge('ts_type:' . $from, 'ts_type:' . $to, $method, 'ts_type');
+    }
+
+    public function test_inherited_method_resolves_up_the_chain_through_a_barrel(): void
+    {
+        $save   = $this->makeNode('src.base.Base', 'save', 'typescript');
+        $caller = $this->makeNode('src.child.Leaf', 'run', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved(
+            [$save, $caller],
+            [
+                $this->reExport('src.lib.index', '*', 'src.base', '*'),
+                $this->typeEdge('src.child.Mid', 'src.lib.Base', 'extends'),
+                $this->typeEdge('src.child.Leaf', 'src.child.Mid', 'extends'),
+                new Edge($caller->id(), 'ts_import:src.child.Leaf::save', 'save', 'import_call', Edge::RESOLVED, 3),
+            ]
+        );
+
+        self::assertSame([[$caller->id(), $save->id(), 'import_call', Edge::RESOLVED]], array_map(
+            fn(Edge $e) => [$e->from(), $e->to(), $e->type(), $e->confidence()],
+            $result['edges']
+        ));
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_interface_call_without_implementation_stays_unresolved(): void
+    {
+        $caller = $this->makeNode('src.app', 'go', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved(
+            [$caller],
+            [
+                $this->typeEdge('src.port.Port', 'src.port.Port', 'interface'),
+                new Edge($caller->id(), 'ts_import:src.port.Port::send', 'send', 'import_call', Edge::RESOLVED, 7),
+            ]
+        );
+
+        self::assertSame([], $result['edges']);
+        self::assertSame([['send', 7]], array_map(fn($c) => [$c->method, $c->line], $result['unresolved']));
+    }
+
+    public function test_cyclic_heritage_terminates_without_an_edge(): void
+    {
+        $caller = $this->makeNode('src.app', 'go', 'typescript');
+
+        $result = (new CrossLanguageEdgeDetector())->detectWithUnresolved(
+            [$caller],
+            [
+                $this->typeEdge('src.a.A', 'src.b.B', 'extends'),
+                $this->typeEdge('src.b.B', 'src.a.A', 'extends'),
+                $this->typeEdge('src.i.I', 'src.i.I', 'interface'),
+                $this->typeEdge('src.i.I', 'src.i.J', 'extends'),
+                $this->typeEdge('src.i.J', 'src.i.J', 'interface'),
+                $this->typeEdge('src.i.J', 'src.i.I', 'extends'),
+                new Edge($caller->id(), 'ts_import:src.a.A::m', 'm', 'import_call', Edge::RESOLVED, 1),
+                new Edge($caller->id(), 'ts_import:src.i.I::m', 'm', 'import_call', Edge::RESOLVED, 2),
+            ]
+        );
+
+        self::assertSame([], $result['edges']);
+        self::assertCount(2, $result['unresolved']);
+    }
+
     public function test_php_nodes_are_excluded_from_import_index(): void
     {
         // PHP node with same naming pattern — must not be confused with TS modules

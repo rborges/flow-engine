@@ -5,5 +5,9 @@
   "typescript:src.user%2Eservice.UserService::getUser": ["typescript:src.report.ReportService::build"],
   "typescript:src.report.ReportService::build": ["typescript:src.report.ReportService::summarize"],
   "typescript:src.widget.Widget::constructor": ["typescript:src.factory::build", "typescript:src.consumer::use"],
-  "typescript:src.barrel.tools::tool": ["typescript:src.consumer::use"]
+  "typescript:src.barrel.tools::tool": ["typescript:src.consumer::use"],
+  "typescript:src.repo.base.BaseRepo::save": ["typescript:src.repo.user%2Erepo.UserRepo::store", "typescript:src.repo.user%2Erepo.AuditRepo::audit"],
+  "typescript:src.repo.base.BaseRepo::log": ["typescript:src.repo.base.BaseRepo::save", "typescript:src.repo.user%2Erepo.UserRepo::log"],
+  "typescript:src.repo.user%2Erepo.UserRepo::store": ["typescript:src.repo.user%2Erepo.AuditRepo::audit"],
+  "typescript:src.notify.channels.EmailNotifier::notify": ["typescript:src.notify.channels::direct"]
 }

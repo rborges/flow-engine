@@ -69,10 +69,22 @@ final class InotifyWatcher implements Watcher
         }
 
         $events = inotify_read($this->inotify);
+
+        return $this->handleEvents(is_array($events) ? $events : []);
+    }
+
+    /**
+     * A batch made only of ignored paths cannot change the cache inputs, so the
+     * fingerprint check is skipped; the quiet-interval check still catches lost events.
+     *
+     * @param array<int, array<string, mixed>> $events
+     */
+    private function handleEvents(array $events): bool
+    {
         $relevantEvent = false;
         $structuralEvent = false;
         $collector = new WatchDirectoryCollector();
-        foreach (is_array($events) ? $events : [] as $event) {
+        foreach ($events as $event) {
             $mask = $event['mask'] ?? 0;
             $parent = $this->watches[$event['wd'] ?? -1] ?? null;
             $name = $event['name'] ?? '';
@@ -97,6 +109,10 @@ final class InotifyWatcher implements Watcher
                 || (($mask & IN_ISDIR) !== 0 && ($mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO)) !== 0);
         }
 
+        if (!$relevantEvent) {
+            return false;
+        }
+
         $changed = (bool) ($this->hasChanged)();
         if ($structuralEvent) {
             $this->rebuildDirectoryWatches();
@@ -104,7 +120,7 @@ final class InotifyWatcher implements Watcher
             $this->refreshDirectoryTrees();
         }
 
-        return $relevantEvent || $changed;
+        return true;
     }
 
     public function type(): string

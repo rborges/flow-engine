@@ -187,19 +187,34 @@ PY;
         self::assertNotEmpty(array_filter($report['orphans'], fn (array $o) => $o['safeToRemove']));
     }
 
-    public function test_typescript_nodes_have_no_computed_complexity(): void
+    public function test_nodes_without_a_branch_counter_have_no_computed_complexity(): void
     {
         $container = $this->project([
-            'svc.ts' => "export class Svc {\n  run(x: number): number {\n    if (x > 1) { return 2; }\n    return 1;\n  }\n}\n",
-        ], ['ts']);
+            'svc.go' => "package svc\n\nfunc Run(x int) int {\n\tif x > 1 {\n\t\treturn 2\n\t}\n\treturn 1\n}\n",
+        ], ['go']);
 
         $report = $container->analyzeComplexity()->execute()->toArray();
 
-        self::assertGreaterThan(0, $report['notComputed']['typescript']);
+        self::assertGreaterThan(0, $report['notComputed']['go']);
         self::assertSame(0, array_sum($report['byLevel']), 'no LOW for nodes that were not measured');
         self::assertNull($report['avgComplexity']);
         self::assertNull($report['maxComplexity']);
         self::assertNull($report['minComplexity']);
+    }
+
+    public function test_typescript_and_javascript_branches_are_counted(): void
+    {
+        $container = $this->project([
+            'svc.ts' => "export class Svc {\n  run(x: number): number {\n    if (x > 1 && x < 9) { return 2; }\n    return 1;\n  }\n}\n",
+            'util.js' => "export function plain(a) {\n  return a;\n}\n",
+        ], ['ts', 'js']);
+
+        $report = $container->analyzeComplexity()->execute()->toArray();
+
+        // run: 1 + if + && = 3; plain: 1
+        self::assertSame(3, $report['maxComplexity']);
+        self::assertSame(1, $report['minComplexity']);
+        self::assertSame([], $report['notComputed']);
     }
 
     public function test_python_branches_are_counted(): void

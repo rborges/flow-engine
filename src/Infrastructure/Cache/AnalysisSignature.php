@@ -4,8 +4,34 @@ namespace FlowEngine\Infrastructure\Cache;
 
 final class AnalysisSignature
 {
+    /** @var string[]|null Engine source fingerprints; the engine code does not change while the process runs. */
+    private static ?array $sourceFingerprints = null;
+    private static int $sourceHashCount = 0;
+
     public static function compute(string $runtimeContext = ''): string
     {
+        $hash = hash_init('sha256');
+        hash_update($hash, 'runtime-context:' . $runtimeContext);
+        foreach (self::sourceFingerprints() as $fingerprint) {
+            hash_update($hash, $fingerprint);
+        }
+
+        return hash_final($hash);
+    }
+
+    /** Engine source files fingerprinted so far in this process. */
+    public static function sourceHashCount(): int
+    {
+        return self::$sourceHashCount;
+    }
+
+    /** @return string[] */
+    private static function sourceFingerprints(): array
+    {
+        if (self::$sourceFingerprints !== null) {
+            return self::$sourceFingerprints;
+        }
+
         $projectRoot = dirname(__DIR__, 3);
         $files = self::phpFiles($projectRoot . DIRECTORY_SEPARATOR . 'src');
 
@@ -17,13 +43,13 @@ final class AnalysisSignature
         }
 
         sort($files);
-        $hash = hash_init('sha256');
-        hash_update($hash, 'runtime-context:' . $runtimeContext);
+        $fingerprints = [];
         foreach ($files as $file) {
-            hash_update($hash, ContentFingerprint::file($file));
+            $fingerprints[] = ContentFingerprint::file($file);
+            self::$sourceHashCount++;
         }
 
-        return hash_final($hash);
+        return self::$sourceFingerprints = $fingerprints;
     }
 
     /** @return string[] */

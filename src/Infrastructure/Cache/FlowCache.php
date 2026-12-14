@@ -15,7 +15,8 @@ final class FlowCache
     // v4.51.0: receptor tipado por parametro/propriedade/CodeIgniter (T49/T50/T52).
     // v4.52.0: TypeScript: chamadas atribuidas ao no que as contem (T64).
     // v4.53.0: TypeScript: new X() -> X::constructor, re-exports de barrel (ts_reexport), Edge::line.
-    private const SCHEMA_VERSION = 'v4.53.0';
+    // v4.54.0: TypeScript: heranca e receptor tipado por interface (ts_type, via_interface).
+    private const SCHEMA_VERSION = 'v4.54.0';
 
     private string $cacheDir;
     private string $flowFile;
@@ -166,6 +167,7 @@ final class FlowCache
         ?string $expectedConfigFingerprint = null,
         array $analysisWarnings = [],
         array $parseDiagnostics = [],
+        ?int $generatedAt = null,
     ): string
     {
         AtomicFileWriter::ensurePrivateDirectory($this->cacheDir);
@@ -186,7 +188,7 @@ final class FlowCache
 
         $meta = json_encode([
                 'hash' => $hash,
-                'generatedAt' => time(),
+                'generatedAt' => $generatedAt ?? time(),
                 'nodeCount' => $data['stats']['nodeCount'] ?? 0,
                 'edgeCount' => $data['stats']['edgeCount'] ?? 0,
                 'payloadHash' => hash('sha256', $compressed),
@@ -258,7 +260,7 @@ final class FlowCache
 
     /**
      * @param string[] $files
-     * @return array{flow: Flow, hash: string, duplicateIds: string[], analysisWarnings: string[], parseDiagnostics: array<int, array{file: string, line: int, text: string}>}|null
+     * @return array{flow: Flow, hash: string, generatedAt: ?int, duplicateIds: string[], analysisWarnings: string[], parseDiagnostics: array<int, array{file: string, line: int, text: string}>}|null
      */
     public function loadValidFlow(array $files, string $configPath, string $analysisSignature = ''): ?array
     {
@@ -303,6 +305,7 @@ final class FlowCache
                 return [
                     'flow' => $flow,
                     'hash' => $hash,
+                    'generatedAt' => is_int($meta['generatedAt'] ?? null) ? $meta['generatedAt'] : null,
                     'duplicateIds' => is_array($ids) ? array_values(array_filter($ids, 'is_string')) : [],
                     'analysisWarnings' => is_array($warnings) ? array_values(array_filter($warnings, 'is_string')) : [],
                     'parseDiagnostics' => is_array($diagnostics) ? array_values(array_filter(

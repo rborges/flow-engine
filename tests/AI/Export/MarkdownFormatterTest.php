@@ -44,6 +44,24 @@ final class MarkdownFormatterTest extends TestCase
         $this->assertStringContainsString('OrderService::process', $md);
     }
 
+    public function test_format_metrics_tags_immutable_copy_hotspots(): void
+    {
+        $report = new MetricsReportDTO(
+            totalNodes: 3, totalEdges: 2, avgFanIn: 0.0, avgFanOut: 0.0, maxFanIn: 12, maxFanOut: 41,
+            hotspotCount: 2,
+            hotspots: [
+                ['nodeId' => 'TextNormalizer::normalize', 'fanIn' => 12, 'fanOut' => 0, 'immutableCopy' => false],
+                ['nodeId' => 'Product::withPrice', 'fanIn' => 0, 'fanOut' => 41, 'immutableCopy' => true],
+            ],
+            topCoupled: []
+        );
+
+        $md = $this->formatter->formatMetrics($report);
+
+        $this->assertStringContainsString("- TextNormalizer::normalize (fan-in: 12, fan-out: 0)\n", $md);
+        $this->assertStringContainsString('- Product::withPrice (fan-in: 0, fan-out: 41, immutable copy)', $md);
+    }
+
     public function test_format_complexity(): void
     {
         $report = new ComplexityReportDTO(

@@ -6,6 +6,7 @@ use FlowEngine\Domain\Contracts\BranchComplexityCounter;
 use FlowEngine\Domain\Contracts\Flow;
 use PhpParser\Node;
 use PhpParser\NodeFinder;
+use PhpParser\Parser;
 use PhpParser\ParserFactory;
 
 /**
@@ -33,10 +34,15 @@ final class ComplexityAnalyzer
      * Linguagens com complexidade calculada: PHP pela AST do nikic e as demais
      * por um BranchComplexityCounter registrado. Qualquer outra tem complexidade null.
      */
-    public const LANGUAGES_WITH_COMPLEXITY = ['php', 'python'];
+    public const LANGUAGES_WITH_COMPLEXITY = ['php', 'python', 'typescript', 'javascript'];
 
     /** @var array<string, BranchComplexityCounter> language => counter */
     private array $counters = [];
+
+    /** @var array<string, array<string, int>> arquivo => (método => complexidade) */
+    private array $complexitiesByFile = [];
+
+    private ?Parser $parser = null;
 
     /**
      * @param BranchComplexityCounter[] $counters Contadores de ramos para linguagens nao-PHP
@@ -72,26 +78,35 @@ final class ComplexityAnalyzer
         string $className,
         string $methodName
     ): int {
-        $code = file_get_contents($file);
+        return $this->complexitiesIn($file)[$methodName] ?? 1;
+    }
 
-        $parser = (new ParserFactory())->createForNewestSupportedVersion();
-        $ast = $parser->parse($code);
-
-        if (!$ast) {
-            return 1; // Complexidade base
+    /**
+     * Complexidade de cada método do arquivo, por nome (o primeiro método com o nome, na ordem
+     * da AST, vence). Um parse por arquivo: antes era um por método, duas vezes (issue #47).
+     *
+     * @return array<string, int>
+     */
+    private function complexitiesIn(string $file): array
+    {
+        if (isset($this->complexitiesByFile[$file])) {
+            return $this->complexitiesByFile[$file];
         }
 
-        // Encontrar o método específico
-        $nodeFinder = new NodeFinder();
-        $methods = $nodeFinder->findInstanceOf($ast, Node\Stmt\ClassMethod::class);
+        $code = file_get_contents($file);
 
-        foreach ($methods as $method) {
-            if ($method->name->toString() === $methodName) {
-                return $this->calculateComplexity($method);
+        $this->parser ??= (new ParserFactory())->createForNewestSupportedVersion();
+        $ast = $this->parser->parse($code);
+
+        $complexities = [];
+        if ($ast) {
+            $nodeFinder = new NodeFinder();
+            foreach ($nodeFinder->findInstanceOf($ast, Node\Stmt\ClassMethod::class) as $method) {
+                $complexities[$method->name->toString()] ??= $this->calculateComplexity($method);
             }
         }
 
-        return 1;
+        return $this->complexitiesByFile[$file] = $complexities;
     }
 
     /**
@@ -101,40 +116,27 @@ final class ComplexityAnalyzer
     {
         $complexity = 1; // Base complexity
 
-        $nodeFinder = new NodeFinder();
+        // Uma travessia só, somando cada ponto de decisão (eram doze buscas por método):
+        // if/elseif, laços, um por case, um por catch, ternário, && e || e ??.
+        (new NodeFinder())->find($node, static function (Node $n) use (&$complexity): bool {
+            $complexity += match (true) {
+                $n instanceof Node\Stmt\If_,
+                $n instanceof Node\Stmt\ElseIf_,
+                $n instanceof Node\Stmt\For_,
+                $n instanceof Node\Stmt\Foreach_,
+                $n instanceof Node\Stmt\While_,
+                $n instanceof Node\Stmt\Do_,
+                $n instanceof Node\Expr\Ternary,
+                $n instanceof Node\Expr\BinaryOp\BooleanAnd,
+                $n instanceof Node\Expr\BinaryOp\BooleanOr,
+                $n instanceof Node\Expr\BinaryOp\Coalesce => 1,
+                $n instanceof Node\Stmt\Switch_ => count($n->cases),
+                $n instanceof Node\Stmt\TryCatch => count($n->catches),
+                default => 0,
+            };
 
-        // 1. if, elseif, else
-        $complexity += count($nodeFinder->findInstanceOf($node, Node\Stmt\If_::class));
-        $complexity += count($nodeFinder->findInstanceOf($node, Node\Stmt\ElseIf_::class));
-
-        // 2. Loops
-        $complexity += count($nodeFinder->findInstanceOf($node, Node\Stmt\For_::class));
-        $complexity += count($nodeFinder->findInstanceOf($node, Node\Stmt\Foreach_::class));
-        $complexity += count($nodeFinder->findInstanceOf($node, Node\Stmt\While_::class));
-        $complexity += count($nodeFinder->findInstanceOf($node, Node\Stmt\Do_::class));
-
-        // 3. Switch cases
-        $switches = $nodeFinder->findInstanceOf($node, Node\Stmt\Switch_::class);
-        foreach ($switches as $switch) {
-            $complexity += count($switch->cases);
-        }
-
-        // 4. Catch blocks
-        $tries = $nodeFinder->findInstanceOf($node, Node\Stmt\TryCatch::class);
-        foreach ($tries as $try) {
-            $complexity += count($try->catches);
-        }
-
-        // 5. Ternary operators
-        $complexity += count($nodeFinder->findInstanceOf($node, Node\Expr\Ternary::class));
-
-        // 6. Logical operators (&& e ||)
-        $booleanAnd = $nodeFinder->findInstanceOf($node, Node\Expr\BinaryOp\BooleanAnd::class);
-        $booleanOr = $nodeFinder->findInstanceOf($node, Node\Expr\BinaryOp\BooleanOr::class);
-        $complexity += count($booleanAnd) + count($booleanOr);
-
-        // 7. Null coalesce (??)
-        $complexity += count($nodeFinder->findInstanceOf($node, Node\Expr\BinaryOp\Coalesce::class));
+            return false;
+        });
 
         return $complexity;
     }
