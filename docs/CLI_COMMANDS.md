@@ -34,7 +34,7 @@ a local baseline, or integration with AI tooling.
 ## Analysis
 
 - `metrics <path>`: coupling, fan-in, fan-out, and hotspots.
-- `complexity <path>`: complexity findings (PHP and Python; other languages are listed in `notComputed`).
+- `complexity <path>`: complexity findings (PHP, Python, TypeScript and JavaScript; other languages are listed in `notComputed`).
 - `cycles <path>`: dependency cycles.
 - `architecture <path>`: layer classification and cross-layer dependency findings (`status: not_evaluated` when no node maps to a layer).
 - `orphans <path> [--audit]`: orphan candidates and evidence (`status: no_entrypoints` when no entrypoint is detected, `empty` when nothing was analyzed).

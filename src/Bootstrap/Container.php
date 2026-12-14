@@ -31,6 +31,7 @@ use FlowEngine\Application\UseCase\TraceFlow;
 use FlowEngine\Application\Visibility\NodeVisibilityResolver;
 use FlowEngine\Application\Visibility\VisibilityExplanationBuilder;
 
+use FlowEngine\Domain\Contracts\BranchComplexityCounter;
 use FlowEngine\Domain\Contracts\BugScannerPort;
 use FlowEngine\Domain\Contracts\FlowSnapshotExporterPort;
 use FlowEngine\Domain\Contracts\ProjectConfig;
@@ -43,6 +44,7 @@ use FlowEngine\Infrastructure\Config\SchemaValidator;
 use FlowEngine\Infrastructure\Analyzer\FilesystemProjectScanner;
 use FlowEngine\Infrastructure\Analyzer\MultiLanguageParser;
 use FlowEngine\Infrastructure\Analyzer\PythonBranchCounter;
+use FlowEngine\Infrastructure\Analyzer\TypeScriptBranchCounter;
 use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use FlowEngine\Infrastructure\Analyzer\CrossLanguageEdgeDetector;
 use FlowEngine\Infrastructure\Cache\FlowCache;
@@ -352,7 +354,17 @@ final class Container
 
     public function analyzeComplexity(): AnalyzeComplexity
     {
-        return new AnalyzeComplexity($this->flowRepository, [new PythonBranchCounter()]);
+        return new AnalyzeComplexity($this->flowRepository, $this->branchCounters());
+    }
+
+    /** @return BranchComplexityCounter[] complexity of non-PHP nodes */
+    private function branchCounters(): array
+    {
+        return [
+            new PythonBranchCounter(),
+            new TypeScriptBranchCounter('typescript'),
+            new TypeScriptBranchCounter('javascript'),
+        ];
     }
 
     public function analyzeCycles(): AnalyzeCycles
@@ -807,7 +819,7 @@ final class Container
             $this->analyzeImpact(),
             new RiskScorer(),
             $this->flowRepository,
-            [new PythonBranchCounter()]
+            $this->branchCounters()
         );
     }
 
@@ -816,7 +828,7 @@ final class Container
         return new ScoreChangeRisk(
             new RiskScorer(),
             $this->flowRepository,
-            [new PythonBranchCounter()]
+            $this->branchCounters()
         );
     }
 

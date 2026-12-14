@@ -778,6 +778,34 @@ final class TypeScriptParser implements FileParser
      * declaration itself is not read as a call while the rest of the line (`{ this.helper(); }`)
      * still is.
      */
+    /**
+     * Code of each line (index 0 = line 1) as parse() lexes it: strings, template text, regex literals,
+     * comments and JSX text/markup blanked, `${...}` and JSX `{...}` expressions kept. Null if unreadable.
+     *
+     * @return string[]|null
+     */
+    public function codeLines(string $file): ?array
+    {
+        $this->jsxSyntax = in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), ['jsx', 'tsx'], true);
+        $content = is_file($file) ? @file_get_contents($file) : false;
+        $lines = $content === false ? false : preg_split("/\r\n|\n|\r/", $content);
+        if (!is_array($lines)) {
+            return null;
+        }
+
+        $arrowDeclarationStarts = $this->arrowDeclarationStarts($lines);
+        $lexicalState = $this->newLexicalState();
+        $jsxContexts = [['type' => 'code']];
+        $codeHistory = '';
+        $code = [];
+        foreach ($lines as $idx => $line) {
+            $structuralMask = $this->structuralCode($line, $lexicalState, isset($arrowDeclarationStarts[$idx + 1]));
+            $code[] = $this->maskJsxTextForEdges($structuralMask, $jsxContexts, $codeHistory, $lexicalState['genericOffsets']);
+        }
+
+        return $code;
+    }
+
     private function maskDeclaredName(string $mask, string $name): string
     {
         $masked = preg_replace(

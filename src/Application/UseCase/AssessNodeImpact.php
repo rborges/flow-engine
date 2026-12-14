@@ -16,7 +16,7 @@ use FlowEngine\Domain\Contracts\FlowRepository;
 final class AssessNodeImpact
 {
     /**
-     * @param BranchComplexityCounter[] $complexityCounters complexity of non-PHP nodes (Python)
+     * @param BranchComplexityCounter[] $complexityCounters complexity of non-PHP nodes (Python, TypeScript, JavaScript)
      */
     public function __construct(
         private AnalyzeImpact $analyzeImpact,

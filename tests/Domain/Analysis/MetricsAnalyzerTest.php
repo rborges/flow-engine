@@ -194,17 +194,21 @@ final class MetricsAnalyzerTest extends TestCase
     public function test_complexity_score_is_null_for_languages_without_computed_complexity(): void
     {
         $nodes = [
-            new Node('mod', 'a', __FILE__, 1, 'typescript'),
-            new Node('mod', 'b', __FILE__, 2, 'typescript'),
+            new Node('mod', 'a', __FILE__, 1, 'go'),
+            new Node('mod', 'b', __FILE__, 2, 'go'),
             new Node('Cls', 'm', __FILE__, 3),
+            new Node('mod', 'c', __FILE__, 4, 'typescript'),
+            new Node('mod', 'd', __FILE__, 5, 'javascript'),
         ];
-        $edges = [new Edge('typescript:mod::a', 'typescript:mod::b', 'ts_call')];
+        $edges = [new Edge('go:mod::a', 'go:mod::b', 'go_call')];
         $analyzer = new MetricsAnalyzer(new Flow($nodes, $edges));
 
-        $ts = $analyzer->metricsFor('typescript:mod::a');
-        $this->assertNull($ts->complexityScore());
-        $this->assertNull($ts->toArray()['complexityScore']);
-        $this->assertSame(1, $ts->fanOut, 'coupling metrics are still reported');
+        $go = $analyzer->metricsFor('go:mod::a');
+        $this->assertNull($go->complexityScore());
+        $this->assertNull($go->toArray()['complexityScore']);
+        $this->assertSame(1, $go->fanOut, 'coupling metrics are still reported');
         $this->assertNotNull($analyzer->metricsFor('Cls::m')->complexityScore());
+        $this->assertNotNull($analyzer->metricsFor('typescript:mod::c')->complexityScore());
+        $this->assertNotNull($analyzer->metricsFor('javascript:mod::d')->complexityScore());
     }
 }

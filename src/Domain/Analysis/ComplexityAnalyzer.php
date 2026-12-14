@@ -33,7 +33,7 @@ final class ComplexityAnalyzer
      * Linguagens com complexidade calculada: PHP pela AST do nikic e as demais
      * por um BranchComplexityCounter registrado. Qualquer outra tem complexidade null.
      */
-    public const LANGUAGES_WITH_COMPLEXITY = ['php', 'python'];
+    public const LANGUAGES_WITH_COMPLEXITY = ['php', 'python', 'typescript', 'javascript'];
 
     /** @var array<string, BranchComplexityCounter> language => counter */
     private array $counters = [];
