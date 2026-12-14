@@ -16,6 +16,9 @@ final readonly class OrphanReportDTO
      * @param float $percentageOrphans Percentual de orfaos no projeto
      * @param array<int, array<string, mixed>> $orphans Lista de orfaos
      * @param array<int, array<string, mixed>> $suspiciousLeaves Lista de leaf nodes suspeitos
+     * @param array<int, array<string, mixed>> $suppressedOrphans Orfaos chamados por outro sistema, com `suppressedBy`
+     * @param array<int, array<string, mixed>> $unresolvedExternalCallers Chamadores externos sem no correspondente
+     * @param int|null $entrypointsDetected Entrypoints acionaveis do projeto (null quando nao calculado)
      * @param string $status 'ok' | 'no_entrypoints' (sem entrypoint detectado nada e safeToRemove) | 'empty' (nenhum no analisado)
      * @param string[] $warnings Avisos visiveis (taxa atipica de orfaos, sem entrypoint)
      * @param string|null $suggestion Proximo passo quando o relatorio nao e confiavel
@@ -27,6 +30,9 @@ final readonly class OrphanReportDTO
         public float $percentageOrphans,
         public array $orphans,
         public array $suspiciousLeaves,
+        public array $suppressedOrphans = [],
+        public array $unresolvedExternalCallers = [],
+        public ?int $entrypointsDetected = null,
         public string $status = 'ok',
         public array $warnings = [],
         public ?string $suggestion = null
@@ -48,6 +54,9 @@ final readonly class OrphanReportDTO
             'percentageOrphans' => $this->percentageOrphans,
             'orphans' => $this->orphans,
             'suspiciousLeaves' => $this->suspiciousLeaves,
+            'suppressedOrphans' => $this->suppressedOrphans,
+            'unresolvedExternalCallers' => $this->unresolvedExternalCallers,
+            'entrypointsDetected' => $this->entrypointsDetected,
         ];
 
         if ($this->warnings !== []) {

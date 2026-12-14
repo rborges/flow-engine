@@ -9,13 +9,18 @@ use FlowEngine\Domain\Analysis\ComplexityAnalyzer;
 use FlowEngine\Domain\Analysis\CycleDetector;
 use FlowEngine\Domain\Analysis\MetricsAnalyzer;
 use FlowEngine\Domain\Analysis\RiskScorer;
+use FlowEngine\Domain\Contracts\BranchComplexityCounter;
 use FlowEngine\Domain\Contracts\FlowRepository;
 
 final class ScoreChangeRisk
 {
+    /**
+     * @param BranchComplexityCounter[] $complexityCounters complexity of non-PHP nodes (Python)
+     */
     public function __construct(
         private RiskScorer $riskScorer,
-        private FlowRepository $repository
+        private FlowRepository $repository,
+        private array $complexityCounters = []
     ) {
     }
 
@@ -48,12 +53,8 @@ final class ScoreChangeRisk
         $node = $flow->node($nodeId);
         if ($node !== null) {
             try {
-                $complexityAnalyzer = new ComplexityAnalyzer($flow);
-                $cyclomaticComplexity = $complexityAnalyzer->calculateMethodComplexity(
-                    $node->file(),
-                    $node->class(),
-                    $node->method()
-                );
+                $complexityAnalyzer = new ComplexityAnalyzer($flow, $this->complexityCounters);
+                $cyclomaticComplexity = $complexityAnalyzer->complexityOf($node) ?? 0;
             } catch (\Throwable) {
                 $cyclomaticComplexity = 0;
             }

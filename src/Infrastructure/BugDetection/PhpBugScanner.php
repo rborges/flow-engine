@@ -17,7 +17,7 @@ use PhpParser\Node\Expr;
  * Detected patterns:
  * - exception_swallowing : empty catch or catch with only `return null`
  * - resource_leak        : fopen/curl_init without matching fclose/curl_close
- * - missing_return_type  : public method with no declared return type
+ * - missing_return_type  : public method with no declared return type (reported as INFO)
  *
  * This traversal is standalone and does NOT touch the existing AstParser/visitor chain.
  */
@@ -156,7 +156,7 @@ final class BugPatternCollector extends NodeVisitorAbstract
 
         $this->findings[] = [
             'nodeId'      => $this->nodeId(),
-            'type'        => 'missing_return_type',
+            'type'        => Bug::TYPE_MISSING_RETURN_TYPE,
             'description' => "Public method '{$name}' has no declared return type",
             'confidence'  => 0.5,
             'file'        => $this->file,

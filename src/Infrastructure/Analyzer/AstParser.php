@@ -74,13 +74,13 @@ final class AstParser implements FileParser
             // 1. Structural (capturam contexto)
             new NamespaceVisitor(),
             new ClassVisitor(),
+            new CodeIgniterLoaderVisitor(), // after ClassVisitor: types $this->x from $this->load->library('x') across the class
             new MethodVisitor(),
             new FreeFunctionVisitor(),  // must run before call detection to open the function scope
             new ClosureScopeVisitor(),  // closures and arrow functions open their own variable scope
 
             // 2. Call Detection (usam contexto)
             new LocalAssignVisitor(),   // must run before MethodCallVisitor to populate localVariableTypes
-            new CodeIgniterLoaderVisitor(), // $this->load->library('x') types $this->x before it is used
             new MethodCallVisitor(),
             new CallableCallbackVisitor(),
             new StaticCallVisitor(),

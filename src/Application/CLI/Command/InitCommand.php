@@ -168,16 +168,23 @@ final class InitCommand implements Command
      */
     private function withoutNestedRoots(array $roots): array
     {
-        $roots = array_values(array_unique($roots));
+        // Windows: `App` e `app` são a mesma pasta; fica a primeira grafia (a do disco, vinda do composer).
+        $key = static fn(string $root): string => DIRECTORY_SEPARATOR === '\\' ? strtolower($root) : $root;
+
+        $unique = [];
+        foreach ($roots as $root) {
+            $unique[$key($root)] ??= $root;
+        }
+        $roots = array_values($unique);
         if (in_array('.', $roots, true)) {
             return ['.'];
         }
 
         return array_values(array_filter(
             $roots,
-            static function (string $root) use ($roots): bool {
+            static function (string $root) use ($roots, $key): bool {
                 foreach ($roots as $other) {
-                    if ($other !== $root && str_starts_with($root, $other . '/')) {
+                    if ($other !== $root && str_starts_with($key($root), $key($other) . '/')) {
                         return false;
                     }
                 }

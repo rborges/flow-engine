@@ -183,8 +183,9 @@ final class ProjectMapBuilder
         foreach ($flow->query()->entrypoints()->all() as $node) {
             // Construtores e métodos mágicos são raízes do grafo, não entrypoints de
             // runtime. Nós de arquivo usam o método sintético __file e são exatamente
-            // o oposto: a página que o usuário acessa.
-            if ($node->type() === Node::TYPE_METHOD && str_starts_with($node->method(), '__')) {
+            // o oposto: a página que o usuário acessa. O bloco `__main__` do Python é o script
+            // que o usuário executa, não um método mágico.
+            if ($node->type() === Node::TYPE_METHOD && str_starts_with($node->method(), '__') && $node->method() !== '__main__') {
                 continue;
             }
 

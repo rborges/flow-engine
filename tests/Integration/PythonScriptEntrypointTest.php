@@ -2,6 +2,7 @@
 
 namespace Tests\Integration;
 
+use FlowEngine\Application\ProjectMap\ProjectMapBuilder;
 use FlowEngine\Bootstrap\Container;
 use PHPUnit\Framework\TestCase;
 
@@ -50,6 +51,22 @@ final class PythonScriptEntrypointTest extends TestCase
         self::assertSame('script', $main->metadata()['entrypoint_type'] ?? null);
         self::assertSame(['python:service::register'], $this->callees($flow, 'python:worker::__main__'));
         self::assertNull($flow->node('python:nightly::__main__'));
+    }
+
+    public function test_script_run_by_a_container_is_a_cli_entrypoint_of_the_map_with_what_starts_it(): void
+    {
+        $this->write('Dockerfile', "FROM python:3.12\nCMD [\"python\", \"worker.py\"]\n");
+        $this->write('docker-compose.yml', "services:\n  ticker:\n    build: .\n    command: python worker.py\n");
+
+        $main = $this->analyze()->node('python:worker::__main__');
+        self::assertNotNull($main);
+        self::assertSame(['container_command'], $main->metadata()['evidence'] ?? null);
+        self::assertSame(['Dockerfile', 'docker-compose.yml (service ticker)'], $main->metadata()['started_by'] ?? null);
+
+        $builder = new ProjectMapBuilder();
+        $entrypoints = array_map(static fn($node): string => $node->id(), $builder->actionableEntrypoints($this->analyze()));
+        self::assertContains('python:worker::__main__', $entrypoints);
+        self::assertSame('cli', $builder->classifyEntrypoint($main));
     }
 
     public function test_compose_command_makes_the_script_an_entrypoint(): void

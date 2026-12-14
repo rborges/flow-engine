@@ -37,14 +37,17 @@ final class WatchDirectoryCollectorTest extends TestCase
         mkdir($root . '/vendor/package/deep', 0777, true);
 
         try {
-            $directories = (new WatchDirectoryCollector())->collect(
-                [$root],
-                FilesystemProjectScanner::effectiveIgnoredPaths([]),
+            $directories = array_map(
+                static fn(string $path): string => str_replace('\\', '/', $path),
+                (new WatchDirectoryCollector())->collect(
+                    [$root],
+                    FilesystemProjectScanner::effectiveIgnoredPaths([]),
+                ),
             );
 
-            self::assertContains($root . '/src', $directories);
-            self::assertNotContains($root . '/node_modules', $directories);
-            self::assertNotContains($root . '/vendor', $directories);
+            self::assertContains(str_replace('\\', '/', $root . '/src'), $directories);
+            self::assertNotContains(str_replace('\\', '/', $root . '/node_modules'), $directories);
+            self::assertNotContains(str_replace('\\', '/', $root . '/vendor'), $directories);
         } finally {
             $this->removeDirectory($root);
         }
@@ -56,14 +59,17 @@ final class WatchDirectoryCollectorTest extends TestCase
         mkdir($base . '/src/deep', 0777, true);
 
         try {
-            $directories = (new WatchDirectoryCollector())->collect(
-                [$base],
-                FilesystemProjectScanner::effectiveIgnoredPaths([]),
-                $base,
+            $directories = array_map(
+                static fn(string $path): string => str_replace('\\', '/', $path),
+                (new WatchDirectoryCollector())->collect(
+                    [$base],
+                    FilesystemProjectScanner::effectiveIgnoredPaths([]),
+                    $base,
+                ),
             );
 
-            self::assertContains($base . '/src', $directories);
-            self::assertContains($base . '/src/deep', $directories);
+            self::assertContains(str_replace('\\', '/', $base . '/src'), $directories);
+            self::assertContains(str_replace('\\', '/', $base . '/src/deep'), $directories);
         } finally {
             $this->removeDirectory($base);
         }

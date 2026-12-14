@@ -43,7 +43,7 @@ and exits with code 1. Usage errors are plain text, not JSON.
 | `error` | only when `status` is `failed`: exception class and message |
 | `hostnames` | Docker hostnames and aliases used to resolve HTTP targets |
 | `stats.nodeCount`, `stats.edgeCount` | size of the service graph |
-| `endpoints[]` | HTTP routes found in code: `method`, `path`, `handler` (node id). Laravel routes are read from the route files, see below |
+| `endpoints[]` | HTTP routes found in code: `method`, `path`, `handler` (node id). Laravel, Django and Express routes are read from their registrations, see below |
 | `contract.endpointCount` | only when the catalog declares an OpenAPI contract |
 | `warnings` | analysis warnings of the service (rebuilt cache, skipped files, zero nodes); only when there are any |
 | `configResolution` | how the scan was configured: `mode` (`explicit_config` or `inferred_read_only`), `configPath`, `hasConfigFile`, `detectedContext`, `includePaths`, `ignoredPaths`, `extensions`, `warnings` |
@@ -51,13 +51,31 @@ and exits with code 1. Usage errors are plain text, not JSON.
 A failed service keeps its entry, with zero nodes, so the rest of the map stays usable.
 `appmap-diff` and the drift endpoints refuse maps with failed services.
 
-Routes come from nodes with `http_method`/`http_path` (FastAPI, Flask, Go, Nest/Express) and, for a
+Routes come from nodes with `http_method`/`http_path` (FastAPI, Flask, Go, Nest) and, for a
 service with `artisan` at its root, from the Laravel route files, read even when `routes/` is outside
 `scan.include`. The files and their base prefix come from `app/Providers/RouteServiceProvider.php`
 (`->group(base_path(...))` or `require base_path(...)` inside a group), else from `withRouting()` in
 `bootstrap/app.php`, else `routes/web.php` and `routes/api.php` (prefix `api`). Groups nest `prefix`,
 `namespace` and `controller`; the handler is `Controller::method`. Closure routes have no handler node
 and are left out.
+
+Django routes come from the `urlpatterns` of the scanned `urls.py` files, starting at the `ROOT_URLCONF`
+of the scanned settings files outside test folders, else at every `urls.py` no other one includes. `path()`,
+`re_path()` and `url()` are read; `include('app.urls')`, `include(module)` and `include([...])` prefix
+the included routes. `<int:id>` and `<slug>` become `{id}` and `{slug}`; in a regex, `(?P<name>...)`
+becomes `{name}` and an unnamed group `{param}`, and a regex with other metacharacters is skipped. A
+function view (`views.func`, an imported name) is `ANY` with the function as handler; `Class.as_view()`
+gives one endpoint per HTTP-verb method the class defines, and `as_view({'get': 'list'})` maps each verb
+to its action. Views without a node (lambdas, generic views without their own verb methods, views from
+packages) are left out.
+
+Express routes come from `get`/`post`/`put`/`patch`/`delete`/`options`/`head`/`all` (`ANY`) and
+`route('/x').get(h).post(h2)` called on an app (`express()`) or router (`express.Router()`, `Router()`)
+declared in the same file, and only when reachable from an app that no other app mounts:
+`use('/prefix', router)` prefixes the routes of a router or sub-app in the same file, imported (`import`, `require`) from a file that exports it, or
+`require('./x')` inline; a router mounted under a list or regex of prefixes is skipped. `:id` becomes `{id}` and `:id?` `{id?}`; paths with wildcards or regex are
+skipped. The handler is the last argument when it names a function (`fn`, `module.fn`,
+`Class.method`) that has a node; inline and wrapped handlers (`asyncHandler(fn)`) are left out.
 
 ## Integration Edges
 
@@ -128,13 +146,15 @@ A comma ends a URL (lists of origins), and a host built by interpolation (`${APP
 - http `target` loses user, password, query and fragment, and `metadata.query` keeps only the names of
   `name=value` pairs (`token&page`); a segment with no `=` is dropped. A URL inside a script command is
   cleaned the same way;
-- service `name`, `id` and `domain`, node ids, routes and hostnames are never rewritten;
+- service `name`, `id` and `domain`, routes and hostnames are never rewritten. Node ids are not either, except the
+  `file:` id of a source included from outside the root, which becomes `file:<external>/<file name>`;
 - `services[].staleness` is left out, and `services[].warnings` are masked like any other text;
 - edges and inconsistencies are sorted again after the rewrite, so the order does not depend on where the
   services live.
 
 The path of a literal URL is kept, because endpoint matching needs it: a secret written in a path is not
-removed, and neither is a secret passed as a plain command argument (`--token abc`). Messages of contract
+removed, and neither is a secret passed as a plain command argument (`--token abc`): both are accepted risks,
+so review the repository before publishing its snapshot. Messages of contract
 inconsistencies are not masked, because they quote routes. In text, a path with spaces is only recognised
 whole when it starts with a Windows drive, and even then not when the space is in its last segment.
 A command that fails exits with a non-zero status and its output is not portable: discard it.

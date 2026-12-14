@@ -12,6 +12,8 @@ final class ApplicationMapBuilder
 
     private IntegrationDetector $detector;
     private LaravelRouteCollector $laravelRoutes;
+    private DjangoRouteCollector $djangoRoutes;
+    private ExpressRouteCollector $expressRoutes;
     private GitRevisionReader $revisions;
     /** @var array<string, array<string, string>> */
     private array $fileNodes = [];
@@ -23,6 +25,8 @@ final class ApplicationMapBuilder
     ) {
         $this->detector = $detector ?? new IntegrationDetector();
         $this->laravelRoutes = $laravelRoutes ?? new LaravelRouteCollector();
+        $this->djangoRoutes = new DjangoRouteCollector();
+        $this->expressRoutes = new ExpressRouteCollector();
         $this->revisions = $revisions ?? new GitRevisionReader();
     }
 
@@ -237,7 +241,7 @@ final class ApplicationMapBuilder
     }
 
     /**
-     * Rotas dos nós (`http_method`/`http_path`) mais as rotas Laravel, sem repetir método e caminho.
+     * Rotas dos nós (`http_method`/`http_path`) mais as rotas Laravel, Django e Express, sem repetir método e caminho.
      *
      * @return array<int, array{method: string, path: string, handler: string}>
      */
@@ -263,8 +267,14 @@ final class ApplicationMapBuilder
         foreach ($endpoints as $ep) {
             $seen[strtoupper($ep['method']) . ' ' . $ep['path']] = true;
         }
-        foreach ($this->laravelRoutes->collect($service->root) as $route) {
+        $collected = [
+            ...$this->laravelRoutes->collect($service->root),
+            ...$this->djangoRoutes->collect($service->root, $service->files, $service->flow),
+            ...$this->expressRoutes->collect($service->root, $service->files, $service->flow),
+        ];
+        foreach ($collected as $route) {
             if (!isset($seen[$route['method'] . ' ' . $route['path']])) {
+                $seen[$route['method'] . ' ' . $route['path']] = true;
                 $endpoints[] = $route;
             }
         }
@@ -282,6 +292,25 @@ final class ApplicationMapBuilder
         $rank = array_search(strtoupper($method), ['GET', 'ANY', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], true);
 
         return $rank === false ? '9' . strtoupper($method) : (string) $rank;
+    }
+
+    /**
+     * Resolve rotas `[method|null, path]` do serviço para o handler, como `toNode`; índice preservado, `null` sem casamento.
+     *
+     * @param array<int, array{0: ?string, 1: string}> $routes
+     * @return array<int, ?string>
+     */
+    public function resolveRoutes(ServiceInfo $service, array $routes): array
+    {
+        $this->fileNodes = [];
+        $endpoints = $this->endpoints($service);
+        $resolved = [];
+        foreach ($routes as $i => [$method, $path]) {
+            $metadata = $method === null ? ['path' => $path] : ['path' => $path, 'httpMethod' => $method];
+            $resolved[$i] = $this->matchEndpoint($metadata, $endpoints) ?? $this->matchLegacyFile($metadata, $service);
+        }
+
+        return $resolved;
     }
 
     /**

@@ -176,7 +176,7 @@ final class ComplexityAnalyzer
         $results = [];
 
         foreach ($this->flow->nodes() as $node) {
-            $complexity = $this->complexityOfNode($node);
+            $complexity = $this->complexityOf($node);
 
             $results[$node->id()] = [
                 'complexity' => $complexity,
@@ -190,7 +190,11 @@ final class ComplexityAnalyzer
         return $results;
     }
 
-    private function complexityOfNode(\FlowEngine\Domain\Flow\Node $node): ?int
+    /**
+     * Complexidade de um nó do grafo: PHP pela AST, as demais linguagens pelo contador registrado
+     * (null quando não há contador ou o corpo não foi localizado).
+     */
+    public function complexityOf(\FlowEngine\Domain\Flow\Node $node): ?int
     {
         if ($node->language() === 'php') {
             return $this->calculateMethodComplexity($node->file(), $node->class(), $node->method());

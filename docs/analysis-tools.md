@@ -79,6 +79,37 @@ Orphan reports say when they cannot be trusted:
 - With no detected entrypoint (script or page, framework metadata, attribute, `entrypoints.patterns` match, controller/command/handler/listener/job class, framework lifecycle method), `status` is `no_entrypoints`, nothing is `safeToRemove` and `suggestion` asks for `entrypoints.patterns` in `flow-engine.json`. With zero analyzed nodes, `status` is `empty` and the suggestion points to `context.type`/`scan.include`. Go `main` in `package main` and Python functions called from module top-level code count as entrypoints.
 - When more than 30% of the nodes are candidates, `warnings` flags an atypical rate and a probable call resolution failure, with the project's unresolved-call rate (`not tracked` for languages whose parser does not record unresolved calls).
 
+A route or method called only by another system has no incoming edge in this project's graph. Declare
+such callers and the matching candidates move from `orphans` to `suppressedOrphans`, each with
+`suppressedBy: [{source, caller, target}]` (`callerNode` too when it comes from an appmap):
+
+- `entrypoints.externalCallers` in `flow-engine.json` (source `config`): `"METHOD /path"`, `"/path"` or a
+  node id, or `{"target": "...", "caller": "erp"}`. Routes resolve to their handler the same way the
+  appmap resolves `toNode` (see [appmap](appmap.md)).
+- `--appmap=<appmap.json>` (CLI) or `?appmap=<file>` (`GET /api/v1/orphans`), source `appmap`: every
+  `integrationEdges[].toNode` whose `toService` is this project (the service whose `root` is this
+  project, else the one named after its folder). Asset edges and commented `.env` lines are ignored.
+  An appmap with no such service is rejected (CLI error, HTTP 400) instead of suppressing nothing.
+
+```json
+{
+  "version": "1.0",
+  "context": { "type": "composer" },
+  "scan": { "include": ["app"] },
+  "entrypoints": {
+    "externalCallers": ["POST /webhooks/pix", { "target": "App\Jobs\SyncLedger::run", "caller": "erp" }]
+  }
+}
+```
+
+A target that matches no node is listed in `unresolvedExternalCallers` instead of being ignored.
+`totalOrphans`, `highConfidenceOrphans` and `percentageOrphans` count only what is left in `orphans`;
+suppressed entries have `safeToRemove: false`. Only `orphans` is filtered, not `suspiciousLeaves`.
+
+`entrypointsDetected` counts the actionable entrypoints (`flow_map` uses the same rule). When it is `0`
+in a project with nodes and neither `entrypoints.patterns` nor a resolved external caller is declared,
+`warnings` says the result is unreliable: with no known root, most of the code base shows up as orphan.
+
 Benefits:
 
 - Find code with no detected incoming path.
@@ -127,7 +158,7 @@ php bin/engine.php bugs <project>
 
 Bug detection reports static patterns that may deserve review. The output is JSON by default, like every other analysis command; `--format=text` prints the old text report.
 
-`python_missing_return_type` and `graceful_degradation` are `INFO` findings: they have no score, never count in `totalBugs`, and are left out of `bugs` unless you pass `--include-info` or filter with `--type=<type>`. Their count stays in `bySeverity.INFO` and `infoOmitted` says how many entries the list omitted.
+`missing_return_type`, `python_missing_return_type` and `graceful_degradation` are `INFO` findings: they have no score, never count in `totalBugs`, and are left out of `bugs` unless you pass `--include-info` or filter with `--type=<type>`. Their count stays in `bySeverity.INFO` and `infoOmitted` says how many entries the list omitted.
 
 Benefits:
 

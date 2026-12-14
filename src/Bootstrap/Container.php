@@ -13,6 +13,9 @@ use FlowEngine\Application\UseCase\AnalyzeCycles;
 use FlowEngine\Application\UseCase\AnalyzeArchitecture;
 use FlowEngine\Application\UseCase\AnalyzeMetrics;
 use FlowEngine\Application\UseCase\AnalyzeOrphans;
+use FlowEngine\Application\Service\ExternalCallers;
+use FlowEngine\Application\AppMap\ApplicationMapBuilder;
+use FlowEngine\Application\AppMap\ServiceInfo;
 use FlowEngine\Application\UseCase\MapProjectStructure;
 use FlowEngine\Application\UseCase\LookupNodesBySymbol;
 use FlowEngine\Application\UseCase\AnalyzeProject;
@@ -159,14 +162,16 @@ final class Container
         // parser emits, but those files are not scanned sources: their effect joins the cache key.
         // Only a scan that reads Python can use them: without it the Dockerfile/compose walk is skipped.
         $pythonScriptEntries = [];
+        $pythonScriptStarters = [];
         if (in_array('py', array_map('strtolower', $this->context->extensions()), true)) {
             $dockerScripts = new DockerScriptEntrypoints();
             $pythonScriptEntries = $dockerScripts->pythonFiles($this->config->rootPath(), $this->context->ignoredPaths());
+            $pythonScriptStarters = $dockerScripts->startedBy();
             $this->dockerScriptWarnings = $dockerScripts->warnings();
         }
         $this->analysisContext = $framework->value();
         if ($pythonScriptEntries !== []) {
-            $this->analysisContext .= '|python-scripts:' . DockerScriptEntrypoints::fingerprint($pythonScriptEntries);
+            $this->analysisContext .= '|python-scripts:' . DockerScriptEntrypoints::fingerprint($pythonScriptEntries, $pythonScriptStarters);
         }
 
         /* 4. Visibility policy (governança) */
@@ -190,7 +195,8 @@ final class Container
             $nodeFactory,
             $this->config->rootPath(),
             $this->config->livewireNamespace(),
-            $pythonScriptEntries
+            $pythonScriptEntries,
+            $pythonScriptStarters
         );
 
         $parser = new MultiLanguageParser(
@@ -381,7 +387,15 @@ final class Container
 
     public function analyzeOrphans(): AnalyzeOrphans
     {
-        return new AnalyzeOrphans($this->flowRepository, $this->config->entrypointPatterns());
+        return new AnalyzeOrphans(
+            $this->flowRepository,
+            $this->config->entrypointPatterns(),
+            ExternalCallers::fromConfig($this->config->externalCallers()),
+            fn (array $routes): array => (new ApplicationMapBuilder())->resolveRoutes(
+                new ServiceInfo(basename($this->projectRoot()), $this->projectRoot(), $this->getFlow(), []),
+                $routes
+            ),
+        );
     }
 
     public function analyzeBugs(): AnalyzeBugs
@@ -792,7 +806,8 @@ final class Container
         return new AssessNodeImpact(
             $this->analyzeImpact(),
             new RiskScorer(),
-            $this->flowRepository
+            $this->flowRepository,
+            [new PythonBranchCounter()]
         );
     }
 
@@ -800,7 +815,8 @@ final class Container
     {
         return new ScoreChangeRisk(
             new RiskScorer(),
-            $this->flowRepository
+            $this->flowRepository,
+            [new PythonBranchCounter()]
         );
     }
 

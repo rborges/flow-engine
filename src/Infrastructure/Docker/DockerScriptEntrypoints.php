@@ -33,6 +33,9 @@ final class DockerScriptEntrypoints
     /** @var string[] */
     private array $warnings = [];
 
+    /** @var array<string, string[]> real path => Dockerfiles and compose services whose command runs it */
+    private array $startedBy = [];
+
     public function __construct(?DockerTopologyAnalyzer $docker = null, ?SimpleYamlParser $yaml = null)
     {
         $this->docker = $docker ?? new DockerTopologyAnalyzer();
@@ -46,6 +49,7 @@ final class DockerScriptEntrypoints
     public function pythonFiles(string $projectRoot, array $excludedPaths = []): array
     {
         $this->warnings = [];
+        $this->startedBy = [];
         $root = realpath($projectRoot) ?: $projectRoot;
         $discovered = $this->docker->discoverProjectFiles($root, $excludedPaths);
         $files = [];
@@ -91,13 +95,40 @@ final class DockerScriptEntrypoints
     }
 
     /**
-     * Stable identity of the set, for cache keys: changes when a command starts or stops running a file.
+     * What runs each file of the last pythonFiles() call: the Dockerfile (`docker/Dockerfile`) or the
+     * compose service (`docker-compose.yml (service worker)`), relative to the project root.
+     *
+     * @return array<string, string[]> real path => sorted origins
+     */
+    public function startedBy(): array
+    {
+        $startedBy = [];
+        foreach ($this->startedBy as $file => $origins) {
+            $origins = array_values(array_unique(array_map(static fn(string $origin): string => str_replace('\\', '/', $origin), $origins)));
+            sort($origins);
+            $startedBy[$file] = $origins;
+        }
+        ksort($startedBy);
+
+        return $startedBy;
+    }
+
+    /**
+     * Stable identity of the set, for cache keys: changes when a command starts or stops running a
+     * file, or when another Dockerfile or service runs it.
      *
      * @param string[] $files
+     * @param array<string, string[]> $startedBy startedBy() of the same call
      */
-    public static function fingerprint(array $files): string
+    public static function fingerprint(array $files, array $startedBy = []): string
     {
-        return $files === [] ? '' : hash('sha256', implode("\n", $files));
+        if ($files === []) {
+            return '';
+        }
+
+        $lines = array_map(static fn(string $file): string => $file . "\t" . implode(',', $startedBy[$file] ?? []), $files);
+
+        return hash('sha256', implode("\n", $lines));
     }
 
     /**
@@ -375,6 +406,7 @@ final class DockerScriptEntrypoints
 
             if ($file !== null) {
                 $files[] = $file;
+                $this->startedBy[$file][] = $env['origin'];
             }
         }
 

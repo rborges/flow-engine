@@ -34,7 +34,10 @@
             "line": 17,
             "language": "python",
             "metadata": {
-                "entrypoint_type": "script"
+                "entrypoint_type": "script",
+                "evidence": [
+                    "main_guard"
+                ]
             }
         },
         {

@@ -106,6 +106,12 @@ final class FileProjectConfig implements ProjectConfig
         return $this->data['entrypoints']['patterns'] ?? [];
     }
 
+    public function externalCallers(): array
+    {
+        $callers = $this->data['entrypoints']['externalCallers'] ?? [];
+        return is_array($callers) ? $callers : [];
+    }
+
     public function snapshotRetention(): ?int
     {
         $value = $this->data['snapshots']['keep'] ?? null;

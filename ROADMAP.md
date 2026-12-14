@@ -279,6 +279,42 @@ session through `docker run --rm -i composer:2 php bin/engine.php mcp`, on a 30-
   `docker kill`). Handle
   stdin EOF and SIGTERM by aborting the current analysis and exiting. Fixed: SIGTERM/SIGINT handlers (when `ext-pcntl` exists) exit even mid-analysis, and the cold-analysis progress hook exits when the parent process is gone. Not covered: STDIN EOF during a call (the loop only reads STDIN between requests) and containers without `ext-pcntl` (stop with `docker kill`).
 
+## Found During Review (2026-12-01)
+
+Seen while reviewing the Bitbucket line before the two lines were unified. Not prioritized yet.
+
+- **`solid` and `patterns` still print text by default**, unlike the other analysis commands.
+- **Routes reported as orphans.** `OrphanCodeDetector` does not exempt nodes with `http_method`/
+  `http_path`, which `flow_map` counts as HTTP entrypoints, unless the class name says Controller.
+  Partly fixed on 2026-12-14: such a project is no longer reported as `no_entrypoints`, but the routes
+  can still be listed as candidates.
+- **Trailing slash read as a parameter.** A call to `/api/users/` can resolve `toNode` to a
+  `/api/users/{id}/` route; trailing slashes are the norm in Django.
+- **The state directory is not private on Windows.** `chmod` only toggles the read-only flag there;
+  restricting it needs ACLs.
+- **Endpoints beyond the decorator-based frameworks.** Django `urls.py` and Express registrations reach
+  `services[].endpoints`. Still missing: Java/Spring, DRF `DefaultRouter`, Express apps received as a
+  function parameter, wrapped handlers (`asyncHandler(fn)`), Koa and Fastify.
+- **Crontab files only by name.** Files named `*.cron` or under `cron.d/` and Laravel `$schedule` in
+  `app/Console/Kernel.php` are not read.
+
+## Left Open By The Unification (2026-12-14)
+
+Where the two lines decided differently and this line's behavior was kept; each needs a decision before
+it changes.
+
+- **Python script evidence.** The other line marked a module with a top-level `while` loop or a
+  top-level call to its own function as a `cli` entrypoint without a container command; here
+  `worker.py` with only `while True:` is not an entrypoint, and a top-level call marks the called
+  function as `script` instead. The other line also had a file node (`python:file:<path>`) that carried
+  module-level edges of libraries (`HANDLERS[x] = cleanup`); here only scripts get a `::__main__` node,
+  so a function referenced only from library module code can still look orphaned.
+- **Risk does not say when complexity was not computed.** `flow_impact`/`flow_risk` score a node of a
+  language without a branch counter (TypeScript, Go, Dart) with complexity `0`, while `complexity`
+  reports `null`.
+- **Case-insensitive excluded paths on Windows.** The "outside scan.include" warning compares roots
+  without case on Windows, but `isPathIgnored` still compares with case.
+
 ## Longer-Term Public Work
 
 - More deterministic reports
