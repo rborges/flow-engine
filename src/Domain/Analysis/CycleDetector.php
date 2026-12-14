@@ -135,6 +135,11 @@ final class CycleDetector
         
         // Adicionar edges
         foreach ($this->flow->edges() as $edge) {
+            // The code depends on the interface, not on the implementation it may reach.
+            if ($edge->isViaInterface()) {
+                continue;
+            }
+
             $from = $edge->from();
             $to = $edge->to();
             

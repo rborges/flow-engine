@@ -281,4 +281,26 @@ final class MetricsAnalyzerTest extends TestCase
         $this->assertSame(100, $hotspots[1]->complexityScore());
         $this->assertSame(['Shared::m', 'Wide::m'], [$hotspots[0]->nodeId, $hotspots[1]->nodeId]);
     }
+
+    public function test_via_interface_edges_count_in_neither_fan_in_nor_fan_out(): void
+    {
+        // The call on the interface counts once; the implementations it may reach are evidence only.
+        $nodes = [
+            new Node('A', 'method', __FILE__, 1),
+            new Node('I', 'method', __FILE__, 2, 'php', ['isInterface' => true]),
+            new Node('Impl1', 'method', __FILE__, 3),
+            new Node('Impl2', 'method', __FILE__, 4),
+        ];
+
+        $edges = [
+            new Edge('A::method', 'I::method', 'method'),
+            new Edge('A::method', 'Impl1::method', 'method', Edge::VIA_INTERFACE, Edge::INFERRED),
+            new Edge('A::method', 'Impl2::method', 'method', Edge::VIA_INTERFACE, Edge::INFERRED),
+        ];
+
+        $analyzer = new MetricsAnalyzer(new Flow($nodes, $edges));
+
+        $this->assertSame(1, $analyzer->metricsFor('A::method')->fanOut);
+        $this->assertSame(0, $analyzer->metricsFor('Impl1::method')->fanIn);
+    }
 }

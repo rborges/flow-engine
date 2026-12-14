@@ -56,6 +56,11 @@ final class ArchitectureValidator
         $seen = [];
 
         foreach ($this->flow->edges() as $edge) {
+            // Reaching an implementation through its interface is dependency inversion, not a dependency.
+            if ($edge->isViaInterface()) {
+                continue;
+            }
+
             $fromLayer = $this->getNodeLayer($edge->from());
             $toLayer = $this->getNodeLayer($edge->to());
 

@@ -170,6 +170,8 @@ The architecture section of `flow_context` says `Status: NOT EVALUATED (<reason>
 
 `flow_impact` of a node that is the target of an `event_listener` edge (a Laravel listener reached by an event dispatch) adds `siblingListeners`: for each event the node listens to, `{"event": "App\\Events\\OrderPaid", "order": 1, "listeners": [{"nodeId": "...", "order": 2}, ...]}`, where `order` is the 1-based registration order of that listener among all listeners of the event and `listeners` are the others. The dispatching method appears in `inferredCallers`. The field is absent for nodes that are not event listeners. Only events with a dispatch site in the analyzed code have edges. See [concepts](concepts.md#event-listener-edges).
 
+`flow_impact` of a PHP method that implements an interface or abstract method lists, in `inferredCallers`, the methods that call the declaration (`via_interface` edges); a call on a concrete method is not listed for its overrides. See [concepts](concepts.md#polymorphic-call-edges).
+
 `flow_map` warns when a `composer.json` `autoload.psr-4` root exists but is outside `scan.include` (or excluded), naming the namespace, the directory and the fix: `composer.json maps namespace Legacy\\ to 'application', which is outside scan.include (src): its classes are missing from the graph. Add 'application' to scan.include in flow-engine.json.`
 
 ## Parse Coverage

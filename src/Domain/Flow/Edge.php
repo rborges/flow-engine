@@ -18,6 +18,7 @@ namespace FlowEngine\Domain\Flow;
  * - inherits / trait_usage / interface_implementation: relações estruturais
  * - http_call, model_relationship: relações de framework
  * - via_callable: Referência de método passada como callable
+ * - via_interface: chamada a método de interface/abstrato -> cada implementação (sempre inferred)
  */
 final class Edge
 {
@@ -26,6 +27,12 @@ final class Edge
 
     /** Alvo deduzido por hierarquia (CHA) ou convenção de framework, sem tipo explícito. */
     public const INFERRED = 'inferred';
+
+    /**
+     * Chamada a um método de interface ou abstrato -> implementação que ela pode alcançar.
+     * Só evidência de chamador: fica fora de fanIn, fanOut, ciclos e regras de camada.
+     */
+    public const VIA_INTERFACE = 'via_interface';
 
     public function __construct(
         private string $fromNodeId,
@@ -170,5 +177,13 @@ final class Edge
     public function isViaCallable(): bool
     {
         return $this->type === 'via_callable';
+    }
+
+    /**
+     * Verifica se é implementação alcançada por chamada a interface ou método abstrato.
+     */
+    public function isViaInterface(): bool
+    {
+        return $this->type === self::VIA_INTERFACE;
     }
 }

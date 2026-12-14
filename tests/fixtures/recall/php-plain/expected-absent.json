@@ -54,5 +54,13 @@
   {
     "from": "App\\Scopes::catchTyped",
     "to": "App\\Logger::send"
+  },
+  {
+    "from": "App\\Dispatch::exactReceiver",
+    "to": "App\\CsvExporter::export"
+  },
+  {
+    "from": "App\\Dispatch::concreteBase",
+    "to": "App\\CsvExporter::export"
   }
 ]

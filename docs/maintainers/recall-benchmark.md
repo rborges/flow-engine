@@ -21,8 +21,10 @@ divided by the number of expected ones (2 decimals). An `inferred` edge never sa
 ### Inferred callers
 
 `expected-inferred-callers.json` is the only mechanism for callers the engine can only infer from a
-convention: CodeIgniter `load->library`, union types, Laravel event dispatch reaching its listener, and a
-TypeScript receiver typed by an interface reaching each implementation (`via_interface`).
+convention: CodeIgniter `load->library`, union types, Laravel event dispatch reaching its listener, a
+call on a PHP interface or abstract method reaching its implementations (`php-plain`, `Polymorphism.php`,
+which also forbids the fan-out of a call on a concrete method), and a TypeScript receiver typed by an
+interface reaching each implementation (`via_interface`).
 Its pairs count in the same `expected`, `found` and `recall` as `expected-callers.json`, and only an
 edge with `confidence` `inferred` satisfies them. `composer recall` also prints the `inferred
 (found/expected)` column, which counts just the pairs of this file; it is informational and has no

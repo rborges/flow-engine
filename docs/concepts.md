@@ -52,6 +52,12 @@ Laravel dispatches an event without calling its listener, so the engine joins th
 
 One edge is created per dispatching method and listener, in registration order: listeners found by convention first (by file path), then `$listen`, then `Event::listen()` calls, each in file order, as Laravel runs them; a listener reached twice counts once, at its first place. An event nobody dispatches in the analyzed code, or a listener that is not a node of the project, produces no edge. Because the edge is `inferred`, it never counts in `fanIn` and a listener that only an event reaches is still reported by `orphans` as a candidate that is not `safeToRemove`. `flow_impact` of a listener lists the dispatching method in `inferredCallers` and adds `siblingListeners`, see [mcp](mcp.md#caller-evidence).
 
+### Polymorphic call edges
+
+A call on an interface method or an abstract method (`handle(Channel $c) { $c->deliver(); }`, `$this->render()` inside an abstract class) stays a `resolved` edge to the declared method. Each implementation found through the class hierarchy (`implements` and `extends`, transitively, across files) also gets a `via_interface` edge from the same caller, with `confidence: inferred`, the method name and the line of the call. An abstract override is skipped (it has no body), and a caller that already has an edge to the implementation gets no second one. Only interface and abstract targets fan out: a call on a concrete method (`(new Base())->foo()`, or `Base $b; $b->foo()` where `Base::foo` has a body) never reaches the overrides.
+
+A `via_interface` edge is caller evidence only: `flow_impact` of an implementation lists the call sites in `inferredCallers` and sets `fanInIsLowerBound`, and `orphans` never reports such an implementation as `safeToRemove`. It counts in neither `fanIn` nor `fanOut`, is not a dependency for architecture rules (reaching an implementation through its interface is dependency inversion) or cycles, and is not counted in `project.callResolution` (the call it comes from already is). PHP only; an interface that extends another interface is not followed yet.
+
 ### Unresolved calls
 
 A method call whose receiver the analyzer cannot type (`$m->send()` with an untyped `$m`, `$this->mailer->send()` with an untyped property, `client.send()` with an untyped TypeScript or JavaScript parameter) is not an edge. It is recorded as an unresolved call with the calling node, method name, file, line and receiver text. A dynamic name (`$obj->$name()`) is recorded with a `null` method name and matches no target. Unresolved calls never enter cycles, paths, `fanOut` or the appmap. Flow Engine no longer links an untyped `$this->prop->m()` to a method of the same class.
@@ -118,7 +124,7 @@ Hotspots are the nodes with risk level `HIGH` or `CRITICAL`. They are ordered by
 
 `fanIn` counts only `resolved` edges: it is the proven minimum number of callers, not the exact number. `flow_impact`, `flow_risk` and the node lookup add the evidence `fanIn` leaves out:
 
-- `inferredCallers`: nodes with an `inferred` edge to the target.
+- `inferredCallers`: nodes with an `inferred` edge to the target (a union type, a framework convention, an [event dispatch](#event-listener-edges) or a [call on an interface or abstract method](#polymorphic-call-edges)).
 - `possibleCallers`: up to 20 unresolved calls to a method with the same name (`fromNodeId`, `file`, `line`, `receiver`), with the full count in `possibleCallersTotal`.
 - `fanInIsLowerBound`: `true` when either list is not empty, meaning the real fan-in may be higher.
 

@@ -18,6 +18,7 @@ use FlowEngine\Infrastructure\Analyzer\FileParser;
 use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use FlowEngine\Infrastructure\Analyzer\CrossLanguageEdgeDetector;
 use FlowEngine\Infrastructure\Analyzer\EventListenerEdgeResolver;
+use FlowEngine\Infrastructure\Analyzer\PolymorphicCallEdgeResolver;
 use FlowEngine\Infrastructure\Analyzer\NodeIdDisambiguator;
 use FlowEngine\Infrastructure\Analyzer\ProjectScopeAware;
 use FlowEngine\Infrastructure\Analyzer\SourceFileGuard;
@@ -280,6 +281,10 @@ final class AstFlowRepository implements FlowRepository
         if ($eventsByFile !== []) {
             $edges = array_merge($edges, (new EventListenerEdgeResolver())->resolve($eventsByFile, $nodes));
         }
+
+        // The implementations of an interface or abstract method live in other files: with the
+        // whole hierarchy known, each call on the declaration also reaches them, as inferred edges.
+        $edges = array_merge($edges, (new PolymorphicCallEdgeResolver())->resolve($nodes, $edges));
 
         $unresolvedCalls = $disambiguated['unresolved'];
         if ($this->crossLanguageDetector !== null) {

@@ -151,6 +151,11 @@ final class MetricsAnalyzer
 
         // Contar baseado nas edges
         foreach ($this->flow->edges() as $edge) {
+            // Implementação alcançada por interface: evidência de chamador (CallerEvidence), não chamada.
+            if ($edge->isViaInterface()) {
+                continue;
+            }
+
             $from = $edge->from();
             $to = $edge->to();
 
