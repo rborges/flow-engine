@@ -28,6 +28,7 @@ register_shutdown_function(static function (): void {
 });
 
 use FlowEngine\Application\CLI\CommandRouter;
+use FlowEngine\Bootstrap\AnalysisWarningRegistry;
 use FlowEngine\Console\ConsoleIO;
 use FlowEngine\Infrastructure\Config\BundledLibraryDetector;
 use FlowEngine\AI\LLM\LLMException;
@@ -82,6 +83,21 @@ use FlowEngine\Application\CLI\Command\PatternsCommand;
 use FlowEngine\Application\CLI\Command\HelpCommand;
 
 $io = new ConsoleIO();
+
+// Warnings de análise em toda saída da CLI: JSON ganha `warnings`, texto/markdown manda
+// `WARNING: ...` para stderr. Um ponto só, igual ao que o MCP devolve. O servidor MCP
+// (vida longa) fica de fora: ele já anexa os warnings por chamada.
+if (($argv[1] ?? '') !== 'mcp') {
+    AnalysisWarningRegistry::enable();
+    $io->useAnalysisWarnings(AnalysisWarningRegistry::all(...));
+
+    // Ponto comum: comandos que terminam com exit() (gates, validacoes) pulam o flush do
+    // fim deste script. O flush e idempotente, entao rodar de novo aqui nao duplica nada.
+    register_shutdown_function(static function () use ($io): void {
+        $io->flushAnalysisWarnings();
+    });
+}
+
 $router = new CommandRouter($io);
 
 // Registro explícito dos comandos (FASE 5)
@@ -152,10 +168,12 @@ $jsonCommands = [
 
 try {
     $router->handle($argv);
+    $io->flushAnalysisWarnings();
     if ($io->hasErrors()) {
         exit(1);
     }
 } catch (LLMException $e) {
+    $io->flushAnalysisWarnings();
     $command = $argv[1] ?? '';
     if (in_array($command, $jsonCommands, true)) {
         echo json_encode($e->toArray(), JSON_PRETTY_PRINT) . "\n";
@@ -164,6 +182,7 @@ try {
     }
     exit(1);
 } catch (\Throwable $e) {
+    $io->flushAnalysisWarnings();
     $command = $argv[1] ?? '';
     if (in_array($command, $jsonCommands, true)) {
         echo json_encode([

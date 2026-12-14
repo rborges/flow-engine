@@ -1,0 +1,5 @@
+{
+  "version": "1.0",
+  "context": { "type": "typescript" },
+  "scan": { "include": ["src"], "exclude": ["node_modules"], "extensions": ["ts"] }
+}

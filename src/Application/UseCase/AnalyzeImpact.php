@@ -24,7 +24,9 @@ final class AnalyzeImpact
         $downstream = [];
 
         foreach ($flow->edges() as $edge) {
-            if ($edge->to() === $nodeId) {
+            // Upstream = chamadores provados. Arestas inferred são palpite e saem como
+            // `inferredCallers` (CallerEvidence), nunca misturadas aqui.
+            if ($edge->to() === $nodeId && !$edge->isInferred()) {
                 $upstream[] = $edge->from();
             }
 

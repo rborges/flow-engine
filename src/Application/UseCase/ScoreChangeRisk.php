@@ -4,6 +4,7 @@ namespace FlowEngine\Application\UseCase;
 
 use FlowEngine\Application\DTO\ChangeRiskDTO;
 use FlowEngine\Domain\Analysis\ArchitectureValidator;
+use FlowEngine\Domain\Analysis\CallerEvidence;
 use FlowEngine\Domain\Analysis\ComplexityAnalyzer;
 use FlowEngine\Domain\Analysis\CycleDetector;
 use FlowEngine\Domain\Analysis\MetricsAnalyzer;
@@ -70,7 +71,8 @@ final class ScoreChangeRisk
             score: $riskScore->score,
             level: $riskScore->level,
             factors: $riskScore->factors,
-            metrics: $metrics->toArray()
+            metrics: $metrics->toArray(),
+            callerEvidence: (new CallerEvidence($flow))->payload($nodeId)
         );
     }
 }

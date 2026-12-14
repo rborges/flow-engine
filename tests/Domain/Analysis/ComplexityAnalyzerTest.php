@@ -271,4 +271,56 @@ class StatsTest {
         file_put_contents($file, $content);
         return $file;
     }
+
+    public function test_node_of_a_language_without_counter_is_not_computed(): void
+    {
+        $flow = new Flow([new Node('mod', 'run', __FILE__, 1, 'typescript'), new Node('Cls', 'm', __FILE__, 1, 'go')], []);
+        $analyzer = new ComplexityAnalyzer($flow);
+
+        $all = $analyzer->analyzeAll();
+
+        $this->assertNull($all['typescript:mod::run']['complexity']);
+        $this->assertNull($all['typescript:mod::run']['level']);
+
+        $stats = $analyzer->stats();
+        $this->assertSame(['go' => 1, 'typescript' => 1], $stats['notComputed']);
+        $this->assertSame(0, $stats['computed']);
+        $this->assertSame(2, $stats['total']);
+        $this->assertNull($stats['avgComplexity']);
+        $this->assertNull($stats['maxComplexity']);
+        $this->assertNull($stats['minComplexity']);
+        $this->assertSame(0, array_sum($stats['byLevel']));
+        $this->assertSame([], $analyzer->findComplexMethods());
+    }
+
+    public function test_registered_counter_computes_its_language_and_not_computed_stays_out_of_averages(): void
+    {
+        $counter = new class implements \FlowEngine\Domain\Contracts\BranchComplexityCounter {
+            public function language(): string
+            {
+                return 'python';
+            }
+
+            public function complexityOf(Node $node): ?int
+            {
+                return $node->method() === 'big' ? 30 : null;
+            }
+        };
+
+        $flow = new Flow([
+            new Node('mod', 'big', __FILE__, 1, 'python'),
+            new Node('mod', 'unknown', __FILE__, 2, 'python'),
+            new Node('mod', 'ts', __FILE__, 3, 'typescript'),
+        ], []);
+        $analyzer = new ComplexityAnalyzer($flow, [$counter]);
+
+        $stats = $analyzer->stats();
+
+        $this->assertSame(30, $stats['maxComplexity']);
+        $this->assertSame(30, $stats['minComplexity']);
+        $this->assertSame(30.0, (float) $stats['avgComplexity']);
+        $this->assertSame(1, $stats['byLevel']['HIGH']);
+        $this->assertSame(['python' => 1, 'typescript' => 1], $stats['notComputed']);
+        $this->assertSame(['python:mod::big'], array_keys($analyzer->findComplexMethods()));
+    }
 }

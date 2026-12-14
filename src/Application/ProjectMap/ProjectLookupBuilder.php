@@ -8,6 +8,7 @@ use FlowEngine\Application\AppMap\ServiceInfo;
 use FlowEngine\Application\DTO\ProjectBatchLookupDTO;
 use FlowEngine\Application\DTO\ProjectLookupDTO;
 use FlowEngine\Application\Snippet\SnippetExtractor;
+use FlowEngine\Domain\Analysis\CallerEvidence;
 use FlowEngine\Domain\Contracts\Flow as FlowContract;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\FlowTrace;
@@ -425,6 +426,7 @@ final class ProjectLookupBuilder
             warnings: [],
             context: $context,
             snippet: $snippet,
+            callerEvidence: (new CallerEvidence($flow))->payload($target),
         );
     }
 
@@ -800,6 +802,9 @@ final class ProjectLookupBuilder
                 recommendedNextLookups: $payload['recommendedNextLookups'],
                 warnings: $payload['warnings'],
                 context: $context !== [] ? $context : null,
+                metadata: $dto->metadata,
+                snippet: $dto->snippet,
+                callerEvidence: $dto->callerEvidence,
             );
         }
 
@@ -1068,7 +1073,7 @@ final class ProjectLookupBuilder
     {
         return in_array(
             $edge->type(),
-            ['method_call', 'static_call', 'instantiation', 'direct_instantiation', 'http_call', 'wp_hook', 'import_call', 'via_callable'],
+            ['method_call', 'static_call', 'instantiation', 'direct_instantiation', 'http_call', 'wp_hook', 'import_call', 'via_callable', 'event_listener'],
             true
         );
     }

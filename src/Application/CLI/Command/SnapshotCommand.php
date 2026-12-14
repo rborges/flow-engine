@@ -66,7 +66,14 @@ final class SnapshotCommand implements Command
     private function handleCompare(Container $container, string $label): void
     {
         $result = $container->compareSnapshots()->execute($label);
+        foreach ($result->warnings as $warning) {
+            fwrite(STDERR, "WARNING: {$warning}\n");
+        }
         $this->io->json($result->toArray());
+
+        if (!$result->comparable) {
+            exit(1);
+        }
     }
 
     private function handleList(Container $container): void

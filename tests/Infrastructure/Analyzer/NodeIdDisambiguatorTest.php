@@ -6,6 +6,7 @@ namespace FlowEngine\Tests\Infrastructure\Analyzer;
 
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
+use FlowEngine\Domain\Flow\UnresolvedCall;
 use FlowEngine\Infrastructure\Analyzer\NodeIdDisambiguator;
 use PHPUnit\Framework\TestCase;
 
@@ -192,5 +193,51 @@ final class NodeIdDisambiguatorTest extends TestCase
             ['Relatorio@v1/Relatorio.php::gerar', 'Relatorio@v2/Relatorio.php::gerar'],
             $ids
         );
+    }
+
+    public function test_preserva_confidence_ao_religar_arestas(): void
+    {
+        $result = $this->disambiguate(
+            [
+                '/app/a/x.php' => [$this->freeFunction('atualizar')],
+                '/app/b/x.php' => [$this->freeFunction('atualizar')],
+            ],
+            [
+                '/app/a/x.php' => [new Edge('func:atualizar', 'func:atualizar', 'atualizar', 'function_call', Edge::INFERRED)],
+                '/app/b/x.php' => [],
+            ]
+        );
+
+        $this->assertCount(1, $result['edges']);
+        $this->assertSame(Edge::INFERRED, $result['edges'][0]->confidence());
+        $this->assertSame('function_call', $result['edges'][0]->type());
+    }
+
+    public function test_chamadas_nao_resolvidas_seguem_o_id_qualificado_da_origem(): void
+    {
+        $call = new UnresolvedCall('func:atualizar', 'send', '/app/a/x.php', 3, '$m', 'php');
+
+        $result = (new NodeIdDisambiguator())->apply(
+            [
+                '/app/a/x.php' => [$this->freeFunction('atualizar')],
+                '/app/b/x.php' => [$this->freeFunction('atualizar')],
+            ],
+            ['/app/a/x.php' => [], '/app/b/x.php' => []],
+            self::ROOT,
+            ['/app/a/x.php' => [$call], '/app/b/x.php' => []]
+        );
+
+        $this->assertCount(1, $result['unresolved']);
+        $this->assertSame('func:atualizar@a/x.php', $result['unresolved'][0]->fromNodeId);
+        $this->assertSame('send', $result['unresolved'][0]->method);
+    }
+
+    public function test_chamadas_nao_resolvidas_passam_intactas_sem_colisao(): void
+    {
+        $call = new UnresolvedCall('App\A::a', 'send', '/app/a.php', 3, '$m', 'php');
+
+        $result = (new NodeIdDisambiguator())->apply([], [], self::ROOT, ['/app/a.php' => [$call]]);
+
+        $this->assertSame([$call], $result['unresolved']);
     }
 }

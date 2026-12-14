@@ -4,6 +4,7 @@ namespace Tests\Contract;
 
 use FlowEngine\Application\CLI\Command\AppMapCommand;
 use FlowEngine\Application\CLI\Command\NodesCommand;
+use FlowEngine\Bootstrap\AnalysisWarningRegistry;
 use FlowEngine\Console\ConsoleIO;
 use Opis\JsonSchema\Errors\ErrorFormatter;
 use Opis\JsonSchema\Validator;
@@ -80,6 +81,34 @@ PHP,
         self::assertContains('file:src/sync.php', array_column($edges, 'fromNode'));
         self::assertNotSame([], $payload['appmap']['serviceEdges']);
         self::assertEqualsCanonicalizing(['EMPTY_SERVICE', 'SERVICE_FAILED'], array_column($payload['appmap']['warnings'], 'type'));
+    }
+
+    public function test_cli_output_with_analysis_warnings_pending_still_matches_the_closed_root_schema(): void
+    {
+        $web = $this->service('web', 'composer', ['php'], ['src/a.php' => "<?php\nfunction a() {}\n"]);
+        $jobs = $this->service('jobs', 'python', ['py'], ['src/b.py' => "def f():\n    return 1\n"]);
+
+        $wasEnabled = AnalysisWarningRegistry::enabled();
+        AnalysisWarningRegistry::enable();
+        AnalysisWarningRegistry::record(['analysis warning that must not reach the JSON root']);
+
+        try {
+            $io = new ConsoleIO();
+            $io->useAnalysisWarnings(AnalysisWarningRegistry::all(...));
+
+            ob_start();
+            (new AppMapCommand($io))->handle(['bin/engine.php', 'appmap', $web, $jobs]);
+            $stdout = (string) ob_get_clean();
+        } finally {
+            AnalysisWarningRegistry::reset();
+            if (!$wasEnabled) {
+                AnalysisWarningRegistry::disable();
+            }
+        }
+
+        $payload = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+        self::assertArrayNotHasKey('warnings', $payload);
+        $this->assertValid($payload, 'appmap-output.schema.v2.json');
     }
 
     public function test_portable_output_of_a_single_service_matches_the_schema_without_absolute_paths(): void

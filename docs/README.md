@@ -28,3 +28,4 @@ Start with the [project README](../README.md) for the short overview. Use this p
 ## Maintainers
 
 - [Parser regression snapshots](maintainers/parser-regression-snapshots.md): fixture and snapshot workflow for parser changes.
+- [Releasing](maintainers/releasing.md): tag, release workflow, GHCR image and the CI regression issue.

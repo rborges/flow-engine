@@ -1,0 +1,26 @@
+{
+    "go-plain": {
+        "recall": 0.6,
+        "forbidden": 0
+    },
+    "php-codeigniter": {
+        "recall": 1.0,
+        "forbidden": 0
+    },
+    "php-laravel": {
+        "recall": 1.0,
+        "forbidden": 0
+    },
+    "php-plain": {
+        "recall": 1.0,
+        "forbidden": 0
+    },
+    "python-plain": {
+        "recall": 1.0,
+        "forbidden": 0
+    },
+    "typescript-plain": {
+        "recall": 1.0,
+        "forbidden": 0
+    }
+}

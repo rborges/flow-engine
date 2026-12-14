@@ -43,8 +43,8 @@ The repository includes `.mcp.json`:
 
 | Tool | Purpose |
 | --- | --- |
-| `flow_map` | Structural map of the project: areas, entrypoints, languages. |
-| `flow_find` | Find nodes by name substring when the exact ID is unknown. |
+| `flow_map` | Structural map of the project: areas, entrypoints, languages. Single-project maps also carry `parseDiagnostics` (declarations the parser saw and did not turn into nodes). |
+| `flow_find` | Find nodes by name substring when the exact ID is unknown. The match is tolerant: it also tries the decoded ID and ignores separators and case. |
 | `flow_lookup` | Focused details for a node, area, or entrypoint. |
 | `flow_context` | Compact, AI-ready context for the project or an area. |
 | `flow_impact` | Change impact (affected nodes) for a target node. |
@@ -63,6 +63,28 @@ result and JSON tools return them in `warnings`. `flow_infra_map` remains indepe
 analysis configuration so Docker, proxy, web, scripts, and file inventory stay available when code
 configuration is invalid or a source root is unreadable. Invalid source configuration is reported as
 a non-blocking warning in the infrastructure response.
+
+## Reports That Were Not Evaluated
+
+The architecture section of `flow_context` says `Status: NOT EVALUATED (<reason>)` when no node maps to a layer, instead of "Clean", and adds coverage and warnings when many nodes are `Unknown`. The orphan section shows `Status: no_entrypoints` with a next step when no entrypoint was detected (nothing is `safeToRemove`), or `Status: empty` when no node was analyzed, and an atypical-rate warning when more than 30% of the nodes are candidates. The complexity section prints `not computed` for averages and extremes when no node was measured and lists the unmeasured nodes per language. The same fields (`status`, `reason`, `coverage`, `warnings`, `notComputed`) appear in the CLI and HTTP JSON; see [analysis tools](analysis-tools.md).
+
+## Caller Evidence
+
+`fanIn` is the number of `resolved` callers, a proven minimum. `flow_impact`, `flow_risk` and `flow_lookup` (node and entrypoint targets) add `fanInIsLowerBound` (boolean), `inferredCallers` (node IDs) and `possibleCallers` (up to 20 items with `fromNodeId`, `file`, `line` and `receiver`) with `possibleCallersTotal`. Treat a `true` `fanInIsLowerBound` as "do not conclude this method is unused or safe to change". `flow_map` adds `project.callResolution` with `resolved`, `inferred`, `unresolved`, `unresolvedTracked`, `unresolvedRatio` and, for multi-language projects, `byLanguage` (catalog maps carry one `callResolution` per entry of `structure.services`). PHP, Python, TypeScript and JavaScript record unresolved calls: for the other languages (Go, Dart) `unresolvedTracked` is `false` and `unresolvedRatio` is `null` (not `0`), meaning "unknown", not "all resolved". See [concepts](concepts.md#edge).
+
+`flow_impact` of a node that is the target of an `event_listener` edge (a Laravel listener reached by an event dispatch) adds `siblingListeners`: for each event the node listens to, `{"event": "App\\Events\\OrderPaid", "order": 1, "listeners": [{"nodeId": "...", "order": 2}, ...]}`, where `order` is the 1-based registration order of that listener among all listeners of the event and `listeners` are the others. The dispatching method appears in `inferredCallers`. The field is absent for nodes that are not event listeners. Only events with a dispatch site in the analyzed code have edges. See [concepts](concepts.md#event-listener-edges).
+
+`flow_map` warns when a `composer.json` `autoload.psr-4` root exists but is outside `scan.include` (or excluded), naming the namespace, the directory and the fix: `composer.json maps namespace Legacy\\ to 'application', which is outside scan.include (src): its classes are missing from the graph. Add 'application' to scan.include in flow-engine.json.`
+
+## Parse Coverage
+
+`flow_map` over a single project returns `parseDiagnostics`: `{"total": N, "items": [{"file", "line", "text"}, ...]}`
+with the first 20 items. Each item is a line that starts a declaration (`def`/`async def`/`class` in Python,
+`function`/`class` in TypeScript and JavaScript) which the parser saw but did not turn into a node, for example
+an anonymous `export default class {}` or a generator `function* gen() {}`. The graph has no node there, so a missing symbol in `flow_find` or `flow_lookup`
+may be a parser gap, not an absent symbol. `total: 0` means every declaration the parser looked at became a node.
+Go, Dart and PHP do not report diagnostics yet, and catalog maps do not carry the field. A graph with zero nodes
+over a project that has source files adds the warning `0 nodes from N source files; check context.type/scan.include`.
 
 ## Tool Annotations
 
@@ -103,6 +125,13 @@ Workflow:
   proxy config, or other infrastructure rather than application code.
 - Use flow_find when you need the exact node ID for a class, method, function,
   route, command, or module.
+- `flow_find` matches the readable name as well as the encoded ID, and ignores
+  separators and case: `user.service` finds `typescript:src.user%2Eservice.UserService::getUser`,
+  and `verify-integrity`, `verify_integrity` and `verifyIntegrity` find the same node. The ID it
+  returns is always the encoded one; pass that to the other tools.
+  Matches come best first, so `limit` cuts the worst: an exact ID or name, then a prefix, then
+  a substring of the raw or decoded text, and last the match that ignores separators and case
+  (`a.b` finds `a.b` before `a.b.c`, `x.a.b.thing` and `xab`). Within the same quality the order is the graph's.
 - `flow_find` returns `didYouMean` suggestions when a valid `type` filter hides
   matches from another searchable type. For example, `type=method` with a class
   name can suggest the class result instead of returning only an empty list.

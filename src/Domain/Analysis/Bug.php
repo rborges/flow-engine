@@ -18,6 +18,17 @@ final readonly class Bug
     public const TYPE_PYTHON_MISSING_RETURN_TYPE  = 'python_missing_return_type';
     public const TYPE_PYTHON_UNCHECKED_SUBPROCESS = 'python_unchecked_subprocess';
 
+    /**
+     * Types reported as INFO: stylistic or expected-by-design findings. They carry
+     * no score, stay out of the default total and list, and are shown with `--include-info`.
+     *
+     * @var string[]
+     */
+    public const INFO_TYPES = [
+        self::TYPE_GRACEFUL_DEGRADATION,
+        self::TYPE_PYTHON_MISSING_RETURN_TYPE,
+    ];
+
     public function __construct(
         public string $nodeId,
         public string $type,

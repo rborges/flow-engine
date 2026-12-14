@@ -6,7 +6,7 @@ use FlowEngine\Domain\Contracts\ProjectConfig;
 use FlowEngine\Domain\Contracts\ProjectContext;
 
 /**
- * Contexto só de análise estática (Python, TypeScript): nada a carregar no boot.
+ * Contexto só de análise estática (Python, TypeScript, Go, Dart): nada a carregar no boot.
  */
 final class StaticProjectContext implements ProjectContext
 {

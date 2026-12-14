@@ -115,12 +115,22 @@ final class OrphanCodeDetector
      */
     private array $classHasExternalCallers = [];
 
+    /** @var string[] Class-name markers that count as a real runtime entrypoint (subset of LEGITIMATE_ENTRY_PATTERNS) */
+    private const RUNTIME_ENTRYPOINT_CLASS_MARKERS = [
+        'Controller', 'Command', 'Handler', 'Listener', 'Job', 'Migration', 'Seeder',
+    ];
+
+    private CallerEvidence $callerEvidence;
+
+    private ?bool $hasEntrypoints = null;
+
     public function __construct(
         private Flow $flow,
         private MetricsAnalyzer $metricsAnalyzer,
         /** @var string[] Custom patterns from flow-engine.json entrypoints.patterns */
         private array $entrypointPatterns = []
     ) {
+        $this->callerEvidence = new CallerEvidence($flow);
         $this->buildClassMaps();
     }
 
@@ -146,18 +156,124 @@ final class OrphanCodeDetector
 
             // Nunca chamado E não é entry point legítimo E não é utility legítimo
             if ($metrics->fanIn === 0 && !$this->isLegitimateEntryPoint($node) && !$this->isLegitimateUtility($node)) {
-                $orphans[] = new OrphanMethod(
+                $orphans[] = $this->withCallerEvidence(new OrphanMethod(
                     nodeId: $node->id(),
                     reason: $this->determineReason($node->id(), $metrics),
                     confidence: $this->calculateConfidence($node, $metrics)
-                );
+                ), $node);
             }
+        }
+
+        // Sem nenhum entrypoint detectado, fan-in zero descreve o projeto inteiro, nao codigo morto:
+        // nada e sugerido para remocao.
+        if (!$this->hasDetectedEntrypoints()) {
+            $orphans = array_map(
+                fn(OrphanMethod $o): OrphanMethod => new OrphanMethod(
+                    nodeId: $o->nodeId,
+                    reason: $o->reason . '; no entrypoint detected in the project',
+                    confidence: min($o->confidence, OrphanMethod::SAFE_TO_REMOVE_THRESHOLD - 0.01),
+                    possibleCallersTotal: $o->possibleCallersTotal
+                ),
+                $orphans
+            );
         }
 
         // Ordenar por confiança (maior primeiro)
         usort($orphans, fn($a, $b) => $b->confidence <=> $a->confidence);
 
         return $orphans;
+    }
+
+    /**
+     * O projeto tem ao menos um entrypoint de runtime reconhecido? (script/pagina, metadado de
+     * framework, atributo, padrao configurado, nome de classe ou metodo de framework.)
+     * Construtores, DTOs e testes nao contam: existem em qualquer projeto.
+     */
+    public function hasDetectedEntrypoints(): bool
+    {
+        if ($this->hasEntrypoints !== null) {
+            return $this->hasEntrypoints;
+        }
+
+        foreach ($this->flow->nodes() as $node) {
+            if ($this->isRuntimeEntrypoint($node)) {
+                return $this->hasEntrypoints = true;
+            }
+        }
+
+        return $this->hasEntrypoints = false;
+    }
+
+    private function isRuntimeEntrypoint(Node $node): bool
+    {
+        if ($node->type() === Node::TYPE_FILE) {
+            return true;
+        }
+
+        $metadata = $node->metadata();
+        if (($metadata['entrypoint_type'] ?? null) !== null) {
+            return true;
+        }
+
+        foreach ($metadata['attributes'] ?? [] as $attribute) {
+            if (in_array($attribute, self::FRAMEWORK_ATTRIBUTES, true)) {
+                return true;
+            }
+        }
+
+        $nodeId = $this->patternTarget($node);
+        foreach ($this->entrypointPatterns as $pattern) {
+            if (str_contains($nodeId, $pattern)) {
+                return true;
+            }
+        }
+
+        foreach (self::RUNTIME_ENTRYPOINT_CLASS_MARKERS as $marker) {
+            if (str_contains($this->extractClassName($nodeId), $marker)) {
+                return true;
+            }
+        }
+
+        return in_array($this->extractMethodName($nodeId), self::FRAMEWORK_ENTRY_METHODS, true);
+    }
+
+    /**
+     * Fan-in zero só prova "nenhuma chamada resolvida". Se existem chamadas ao mesmo
+     * nome de método com receptor não tipado, ou arestas inferred, o nó pode estar em
+     * uso: a confiança cai abaixo do limite de safeToRemove e o motivo cita a evidência.
+     */
+    private function withCallerEvidence(OrphanMethod $orphan, Node $node): OrphanMethod
+    {
+        $possible = $this->callerEvidence->possibleCallers($node->id());
+        $inferred = $this->callerEvidence->inferredCallers($node->id());
+
+        if ($possible === [] && $inferred === []) {
+            return $orphan;
+        }
+
+        $evidence = [];
+
+        if ($possible !== []) {
+            $first = $possible[0];
+            $evidence[] = sprintf(
+                '%d unresolved call(s) named %s, e.g. %s:%s',
+                count($possible),
+                $node->method(),
+                $first->file,
+                $first->line ?? '?'
+            );
+        }
+
+        if ($inferred !== []) {
+            $evidence[] = sprintf('%d inferred caller(s), e.g. %s', count($inferred), $inferred[0]);
+        }
+
+        return new OrphanMethod(
+            nodeId: $orphan->nodeId,
+            reason: $orphan->reason . '; ' . implode('; ', $evidence),
+            confidence: min($orphan->confidence, OrphanMethod::SAFE_TO_REMOVE_THRESHOLD - 0.01),
+            possibleCallersTotal: count($possible)
+        );
     }
 
     /**
@@ -202,7 +318,14 @@ final class OrphanCodeDetector
 
         return [
             'totalOrphans' => count($orphans),
-            'highConfidenceOrphans' => count(array_filter($orphans, fn($o) => $o->confidence > 0.7)),
+            // Orfao com chamador possivel/inferred nao e "alta confianca": o teto
+            // (SAFE_TO_REMOVE_THRESHOLD - 0.01) ainda passaria de 0.7.
+            'highConfidenceOrphans' => !$this->hasDetectedEntrypoints() ? 0 : count(array_filter(
+                $orphans,
+                fn($o) => $o->confidence > 0.7
+                    && $o->possibleCallersTotal === 0
+                    && $this->callerEvidence->inferredCallers($o->nodeId) === []
+            )),
             'suspiciousLeafNodes' => count($suspicious),
             'percentageOrphans' => $this->flow->nodeCount() > 0
                 ? round((count($orphans) / $this->flow->nodeCount()) * 100, 2)

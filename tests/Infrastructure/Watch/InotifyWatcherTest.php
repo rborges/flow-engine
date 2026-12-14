@@ -68,6 +68,71 @@ final class InotifyWatcherTest extends TestCase
         self::assertSame(['/project/new' => 7], $reflection->getProperty('watchedPaths')->getValue($watcher));
     }
 
+    public function test_a_failing_add_watch_on_an_existing_directory_signals_degradation_instead_of_throwing(): void
+    {
+        $directory = sys_get_temp_dir() . '/flow-engine-inotify-enospc-' . uniqid('', true);
+        mkdir($directory);
+        $watcher = $this->watcherWithAdder(static fn(string $path): int|false => false);
+
+        try {
+            $this->invoke($watcher, 'addWatch', $directory);
+
+            $signals = $watcher->drainSignals();
+            self::assertCount(1, $signals);
+            self::assertSame('degraded', $signals[0]['kind']);
+            self::assertSame('inotify_add_watch_failed', $signals[0]['reason']);
+            self::assertSame($directory, $signals[0]['directory']);
+            self::assertSame([], $watcher->drainSignals(), 'signals are drained once');
+        } finally {
+            rmdir($directory);
+        }
+    }
+
+    public function test_after_degrading_no_further_watches_are_attempted(): void
+    {
+        $directory = sys_get_temp_dir() . '/flow-engine-inotify-stop-' . uniqid('', true);
+        mkdir($directory);
+        $attempts = 0;
+        $watcher = $this->watcherWithAdder(static function (string $path) use (&$attempts): int|false {
+            $attempts++;
+            return false;
+        });
+
+        try {
+            $this->invoke($watcher, 'addWatch', $directory);
+            $this->invoke($watcher, 'addWatch', $directory . '/other');
+
+            self::assertSame(1, $attempts);
+        } finally {
+            rmdir($directory);
+        }
+    }
+
+    public function test_a_directory_removed_before_the_watch_is_discarded_with_a_warning_and_does_not_degrade(): void
+    {
+        $missing = sys_get_temp_dir() . '/flow-engine-inotify-missing-' . uniqid('', true);
+        $present = sys_get_temp_dir() . '/flow-engine-inotify-present-' . uniqid('', true);
+        mkdir($present);
+        $watcher = $this->watcherWithAdder(
+            static fn(string $path): int|false => $path === str_replace('\\', '/', $present) ? 11 : false
+        );
+
+        try {
+            $this->invoke($watcher, 'addWatch', $missing);
+            $this->invoke($watcher, 'addWatch', $present);
+
+            $signals = $watcher->drainSignals();
+            self::assertCount(1, $signals);
+            self::assertSame('directory_removed', $signals[0]['kind']);
+            self::assertSame($missing, $signals[0]['directory']);
+
+            $watchedPaths = (new \ReflectionClass($watcher))->getProperty('watchedPaths')->getValue($watcher);
+            self::assertSame([$present => 11], $watchedPaths, 'the watcher keeps working after dropping the removed directory');
+        } finally {
+            rmdir($present);
+        }
+    }
+
     #[RequiresPhpExtension('inotify')]
     public function test_directory_moves_rebuild_native_watches_without_observing_moved_out_files(): void
     {
@@ -95,6 +160,21 @@ final class InotifyWatcherTest extends TestCase
             unset($watcher);
             $this->deleteDirectory($base);
         }
+    }
+
+    private function watcherWithAdder(\Closure $adder): InotifyWatcher
+    {
+        // Sem a extensão inotify no host: nada de construtor nem de inotify_add_watch real.
+        $reflection = new \ReflectionClass(InotifyWatcher::class);
+        $watcher = $reflection->newInstanceWithoutConstructor();
+        $reflection->getProperty('watchAdder')->setValue($watcher, $adder);
+
+        return $watcher;
+    }
+
+    private function invoke(InotifyWatcher $watcher, string $method, mixed ...$arguments): mixed
+    {
+        return (new \ReflectionClass($watcher))->getMethod($method)->invoke($watcher, ...$arguments);
     }
 
     private function deleteDirectory(string $path): void

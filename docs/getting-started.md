@@ -113,6 +113,19 @@ composer gate:baseline
 composer gate:pr
 ```
 
+A snapshot records `analyzerSchemaVersion`, the node-id format version (`NodeIdFormat::VERSION`) of the engine that saved it; it changes only when the ID format changes, not with cache changes. When a
+release changes how node IDs are written (for example TypeScript and Go IDs in 4.x), baselines saved
+before it cannot be compared: node IDs would all differ and the report would read as everything
+removed and added. `architecture-gate --baseline` and `drift` then fail with exit code 1, and
+`snapshot --compare` prints `WARNING:` on stderr, returns `"comparable": false` with the reason in
+`warnings`, and leaves the diffs empty. The message names the fix:
+
+```text
+baseline `<label>` saved with node-id format `<v|none>`, current `<w>`; save it again with `composer gate:baseline`
+```
+
+Baselines saved before this field existed show `none` and must be saved again too.
+
 Snapshots and caches live in the user state directory, not inside the analyzed project. Cache
 validity follows file content and the complete graph-producing implementation, so a same-size edit
 with a restored timestamp is still detected. If project sources change while analysis is running,

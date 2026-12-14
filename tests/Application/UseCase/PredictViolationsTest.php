@@ -95,6 +95,9 @@ final class PredictViolationsTest extends TestCase
                 $nodes[$node->id()] = $node;
             }
         }
+        // One classified node so a violation-free codebase is "evaluated", not "not_evaluated".
+        $anchor = new Node('FlowEngine\\Domain\\Anchor', 'run', __FILE__, 1, 'php');
+        $nodes[$anchor->id()] = $anchor;
         $repo = new InMemoryFlowRepository(array_values($nodes), $edges);
         return new PredictViolations(
             new AnalyzeArchitecture($repo, $customLayers),
@@ -163,6 +166,7 @@ final class PredictViolationsTest extends TestCase
     {
         // Save a baseline that already contains the violation
         $this->store->save('baseline-same', [
+            'analyzerSchemaVersion' => \FlowEngine\Domain\Flow\NodeIdFormat::VERSION,
             'architecture' => [
                 'isClean'          => false,
                 'totalViolations'  => 1,
@@ -194,6 +198,7 @@ final class PredictViolationsTest extends TestCase
     {
         // Baseline had no violations
         $this->store->save('baseline-clean', [
+            'analyzerSchemaVersion' => \FlowEngine\Domain\Flow\NodeIdFormat::VERSION,
             'architecture' => [
                 'isClean'          => true,
                 'totalViolations'  => 0,
@@ -215,6 +220,7 @@ final class PredictViolationsTest extends TestCase
     {
         // Baseline had a violation that is now gone (clean codebase)
         $this->store->save('baseline-dirty', [
+            'analyzerSchemaVersion' => \FlowEngine\Domain\Flow\NodeIdFormat::VERSION,
             'architecture' => [
                 'isClean'          => false,
                 'totalViolations'  => 1,

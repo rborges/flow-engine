@@ -66,8 +66,16 @@ final class ClassVisitor implements NodeVisitor
         $fqn = $context->resolveFQN($className);
         $context->setClass($fqn);
 
+        // Propriedades tipadas (declaradas ou promovidas no construtor): coletadas aqui,
+        // e não na ordem da travessia, porque a declaração pode vir depois do método que a usa.
+        $this->declarePropertyTypes($node, $context);
+        PropertyAssignmentScanner::declare($node, $context);
+
         // Extrair atributos PHP 8 da classe (#[Controller], #[AsCommand], etc.)
         $context->setClassAttributes($this->extractAttributeNames($node->attrGroups));
+
+        // Metodos fluentes (devolvem $this): permitem resolver $this->a()->b()
+        $context->setSelfReturningMethods($this->findSelfReturningMethods($node));
 
         // Extract HTTP base path from class-level #[Route('/prefix')] if present
         $context->setClassHttpBasePath($this->extractHttpBasePath($node->attrGroups));
@@ -88,6 +96,94 @@ final class ClassVisitor implements NodeVisitor
                 $this->processInterfaceImplementation($interface, $context);
             }
         }
+    }
+
+    /**
+     * Registra o tipo de `$this->prop` para cada propriedade de instância com tipo de classe
+     * (`private Mailer $mailer;`, `?Mailer`, union) e para cada parâmetro promovido do construtor.
+     */
+    private function declarePropertyTypes(Node\Stmt\ClassLike $class, VisitorContext $context): void
+    {
+        foreach ($class->getProperties() as $property) {
+            if ($property->isStatic()) {
+                continue;
+            }
+
+            $binding = TypeNodeResolver::resolve($property->type, $context);
+            if ($binding === null) {
+                continue;
+            }
+
+            foreach ($property->props as $item) {
+                $context->setPropertyBinding($item->name->toString(), $binding);
+            }
+        }
+
+        foreach ($class->getMethod('__construct')?->params ?? [] as $param) {
+            if (!$param->isPromoted() || !$param->var instanceof Node\Expr\Variable || !is_string($param->var->name)) {
+                continue;
+            }
+
+            $binding = TypeNodeResolver::resolve($param->type, $context);
+            if ($binding !== null) {
+                $context->setPropertyBinding($param->var->name, $binding);
+            }
+        }
+    }
+
+    /**
+     * Metodos da classe que devolvem a propria instancia: tipo de retorno
+     * self/static ou corpo cujos `return` sao todos `return $this;`.
+     *
+     * @return string[]
+     */
+    private function findSelfReturningMethods(Node\Stmt\Class_ $class): array
+    {
+        $methods = [];
+        foreach ($class->getMethods() as $method) {
+            $returnType = $method->returnType;
+            if ($returnType instanceof Node\Name && in_array(strtolower($returnType->toString()), ['self', 'static'], true)) {
+                $methods[] = $method->name->toString();
+                continue;
+            }
+
+            if ($returnType === null && $this->onlyReturnsThis($method)) {
+                $methods[] = $method->name->toString();
+            }
+        }
+
+        return $methods;
+    }
+
+    private function onlyReturnsThis(Node\Stmt\ClassMethod $method): bool
+    {
+        $collector = new class extends \PhpParser\NodeVisitorAbstract {
+            public int $returns = 0;
+            public int $returnsThis = 0;
+
+            public function enterNode(Node $node)
+            {
+                if ($node instanceof Node\Expr\Closure
+                    || $node instanceof Node\Expr\ArrowFunction
+                    || $node instanceof Node\Stmt\Function_
+                    || $node instanceof Node\Stmt\Class_) {
+                    return \PhpParser\NodeVisitor::DONT_TRAVERSE_CHILDREN;
+                }
+                if ($node instanceof Node\Stmt\Return_) {
+                    $this->returns++;
+                    if ($node->expr instanceof Node\Expr\Variable && $node->expr->name === 'this') {
+                        $this->returnsThis++;
+                    }
+                }
+
+                return null;
+            }
+        };
+
+        $traverser = new \PhpParser\NodeTraverser($collector);
+        $traverser->traverse($method->stmts ?? []);
+
+        return $collector->returns > 0 && $collector->returns === $collector->returnsThis;
     }
 
     /**
@@ -213,6 +309,8 @@ final class ClassVisitor implements NodeVisitor
         $context->setClass($fqn);
         $context->setClassIsTrait(true);
         $context->setClassAttributes([]);
+        $this->declarePropertyTypes($node, $context);
+        PropertyAssignmentScanner::declare($node, $context);
 
         foreach ($node->getTraitUses() as $traitUse) {
             $this->processTraitUse($traitUse, $context);

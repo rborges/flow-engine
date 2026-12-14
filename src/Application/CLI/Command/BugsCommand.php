@@ -7,7 +7,10 @@ use FlowEngine\Bootstrap\Container;
 use FlowEngine\Console\ConsoleIO;
 
 /**
- * CLI command: flow bugs <project_path> [--min-score=N] [--type=TYPE] [--format=text|json]
+ * CLI command: flow bugs <project_path> [--min-score=N] [--type=TYPE] [--include-info] [--format=json|text]
+ *
+ * JSON is the default (like every other analysis command). INFO findings stay out of the total
+ * and the list unless `--include-info` or `--type=<type>` is given.
  */
 final class BugsCommand implements Command
 {
@@ -25,21 +28,26 @@ final class BugsCommand implements Command
         $projectPath = $argv[2] ?? null;
 
         if (!$projectPath) {
-            $this->io->error('Usage: flow bugs <project_path> [--min-score=N] [--type=TYPE] [--format=text|json]');
+            $this->io->error('Usage: flow bugs <project_path> [--min-score=N] [--type=TYPE] [--include-info] [--format=json|text]');
             return;
         }
 
         $minScore = (int) ($this->extractOption($argv, '--min-score') ?? '0');
         $type     = $this->extractOption($argv, '--type') ?? '';
-        $format   = $this->extractOption($argv, '--format') ?? 'text';
+        $format   = $this->extractOption($argv, '--format') ?? 'json';
+
+        if (!in_array($format, ['json', 'text'], true)) {
+            $this->io->error('Invalid --format value. Use: json, text');
+            return;
+        }
 
         $container = new Container($projectPath);
         $container->analyzeProject()->execute();
 
-        $report = $container->analyzeBugs()->execute($minScore, $type);
+        $report = $container->analyzeBugs()->execute($minScore, $type, in_array('--include-info', $argv, true));
 
         if ($format === 'json') {
-            echo $report->toJson();
+            $this->io->json($report->toArray());
             return;
         }
 
@@ -53,11 +61,11 @@ final class BugsCommand implements Command
         echo "Total bugs: {$report->totalBugs}  |  Critical: {$report->criticalBugs}\n";
         $infoCount = $report->bySeverity['INFO'] ?? 0;
         if ($infoCount > 0) {
-            echo "Info (graceful degradation): {$infoCount}\n";
+            echo "Info: {$infoCount}" . ($report->infoOmitted > 0 ? " ({$report->infoOmitted} not listed; use --include-info)" : '') . "\n";
         }
         echo "\n";
 
-        if ($report->totalBugs === 0 && $infoCount === 0) {
+        if ($report->totalBugs === 0 && $report->bugs === []) {
             echo "No bugs detected.\n";
             return;
         }

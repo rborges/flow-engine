@@ -17,7 +17,7 @@ final class RefactorPlanContext
      * @param int $blastRadius Transitive impact count
      * @param int $fanIn Number of callers
      * @param int $fanOut Number of dependencies
-     * @param int $complexityScore 0-100 complexity score
+     * @param int|null $complexityScore 0-100 complexity score
      * @param string $riskLevel LOW/MEDIUM/HIGH/CRITICAL
      * @param int $riskScore 0-100 normalized risk score
      * @param array<int, array{name: string, weight: float, value: float, contribution: float}> $riskFactors
@@ -35,7 +35,7 @@ final class RefactorPlanContext
         public readonly int $blastRadius,
         public readonly int $fanIn,
         public readonly int $fanOut,
-        public readonly int $complexityScore,
+        public readonly ?int $complexityScore,
         public readonly string $riskLevel,
         public readonly int $riskScore,
         public readonly array $riskFactors,

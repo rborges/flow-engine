@@ -4,6 +4,7 @@ namespace FlowEngine\Application\UseCase;
 
 use FlowEngine\Application\UseCase\DTO\NodeLookupResultDTO;
 use FlowEngine\Domain\Contracts\FlowRepository;
+use FlowEngine\Domain\Flow\SymbolQueryMatcher;
 
 final class LookupNodesBySymbol
 {
@@ -20,7 +21,6 @@ final class LookupNodesBySymbol
 
         $flow = $this->repository->getFlow();
         $nodes = $flow->nodes();
-        $queryLower = strtolower($query);
 
         // Build fan maps
         $fanInMap = [];
@@ -29,7 +29,9 @@ final class LookupNodesBySymbol
             $from = $edge->from();
             $to   = $edge->to();
             $fanOutMap[$from] = ($fanOutMap[$from] ?? 0) + 1;
-            $fanInMap[$to]    = ($fanInMap[$to] ?? 0) + 1;
+            if (!$edge->isInferred()) { // fan-in = só arestas resolved
+                $fanInMap[$to] = ($fanInMap[$to] ?? 0) + 1;
+            }
         }
 
         $matches = [];
@@ -42,7 +44,7 @@ final class LookupNodesBySymbol
             }
 
             foreach ($byClass as $class => $classNodes) {
-                if (strpos(strtolower($class), $queryLower) === false) {
+                if (!SymbolQueryMatcher::matches($query, (string) $class, $classNodes[0]->language())) {
                     continue;
                 }
                 if ($type !== null && $type !== 'class') {
@@ -82,7 +84,7 @@ final class LookupNodesBySymbol
                     break;
                 }
 
-                if (strpos(strtolower($node->method()), $queryLower) === false) {
+                if (!SymbolQueryMatcher::matches($query, $node->method(), $node->language())) {
                     continue;
                 }
 
@@ -127,7 +129,7 @@ final class LookupNodesBySymbol
                     break;
                 }
 
-                if (strpos(strtolower($ns), $queryLower) === false) {
+                if (!SymbolQueryMatcher::matches($query, (string) $ns, $nsNodes[0]->language())) {
                     continue;
                 }
 
