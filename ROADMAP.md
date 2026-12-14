@@ -122,6 +122,35 @@ before review.
   edges from the dispatch sites of the event (`dispatch(new X)`, `event(new X)`, `EventDispatcherInterface::dispatch`)
   to each listener, keeping registration order, so `flow_impact` on a listener lists its siblings.
 
+## Found In Real Use (2026-12-14)
+
+Seen on the same Laravel 12 monorepo (~8.7k versioned PHP/TS/JS files), with the MCP server started per
+session through `docker run --rm -i composer:2 php bin/engine.php mcp`, on a 30-core VM.
+
+- **Running the MCP server in a throwaway container loses the cache on every session.** The container
+  runs as root with `HOME=/root`, so `StateDirectory` writes to `/root/.cache/flow-engine` inside the
+  container and `--rm` throws it away. Every new session pays the cold analysis: a `flow_find` for one
+  class took 322 s and 330 s in two fresh processes. Running the same container with
+  `--user "$(id -u):$(id -g)" -e HOME="$HOME" -v "$HOME/.cache/flow-engine:$HOME/.cache/flow-engine"`
+  made the first call 334 s and the same call in a new process 7.9 s (13 MB of state). Document the
+  state mount in `docs/docker.md` and `docs/mcp.md`, and have `doctor` (or a startup line on stderr) warn
+  when the state directory sits on an ephemeral root `HOME`.
+- **A cold first call blocks for minutes with no progress signal.** The client sees nothing for ~5.5 min
+  and cannot tell a slow index from a hang. Emit MCP progress notifications (or at least stderr lines with
+  files parsed / total) during the initial analysis.
+- **`flow_lookup` with `targetType: node` on one method ran for more than 24 minutes at 100% CPU
+  (~650-760 MB RSS) without answering**, with a warm cache and default depth, for
+  `Application\Billing\UseCases\StartTrialUseCase::execute` (`fan_in: 1` according to `flow_find`).
+  Seen twice; both runs were killed. A one-hop lookup on a method with one caller should be bounded by
+  its neighborhood; add a time/node budget that returns a partial result with a warning instead of
+  spinning.
+- **`flow_find` returns a class id that `flow_lookup targetType: node` rejects** (`Unknown node target:
+  Application\Billing\UseCases\StartTrialUseCase`). Either accept the class id (and list its methods) or
+  make the error say that `node` expects `Class::method` and suggest the matches.
+- **Stopping the client does not stop the work.** When the MCP client goes away mid-call, `php` keeps
+  computing as PID 1 of the container (ignores SIGTERM; 39 min at 100% CPU until `docker kill`). Handle
+  stdin EOF and SIGTERM by aborting the current analysis and exiting.
+
 ## Longer-Term Public Work
 
 - More deterministic reports
