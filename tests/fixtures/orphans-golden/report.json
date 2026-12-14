@@ -1,0 +1,633 @@
+{
+    "orphans": {
+        "status": "ok",
+        "totalOrphans": 12,
+        "highConfidenceOrphans": 0,
+        "suspiciousLeafNodes": 9,
+        "percentageOrphans": 27.91,
+        "orphans": [
+            {
+                "nodeId": "App\\Repo\\Ledger0::archive",
+                "reason": "Never called and calls nobody (isolated method); 2 unresolved call(s) named archive, e.g. s.php:1; 1 inferred caller(s), e.g. App\\Service\\Billing0::compute",
+                "confidence": 0.79,
+                "confidencePercentage": 79,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 2
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger1::archive",
+                "reason": "Never called and calls nobody (isolated method); 2 unresolved call(s) named archive, e.g. s.php:1",
+                "confidence": 0.79,
+                "confidencePercentage": 79,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 2
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger2::archive",
+                "reason": "Never called and calls nobody (isolated method); 2 unresolved call(s) named archive, e.g. s.php:1; 1 inferred caller(s), e.g. App\\Service\\Billing2::compute",
+                "confidence": 0.79,
+                "confidencePercentage": 79,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 2
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger3::archive",
+                "reason": "Never called and calls nobody (isolated method); 2 unresolved call(s) named archive, e.g. s.php:1",
+                "confidence": 0.79,
+                "confidencePercentage": 79,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 2
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger4::archive",
+                "reason": "Never called and calls nobody (isolated method); 2 unresolved call(s) named archive, e.g. s.php:1; 1 inferred caller(s), e.g. App\\Service\\Billing4::compute",
+                "confidence": 0.79,
+                "confidencePercentage": 79,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 2
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger5::archive",
+                "reason": "Never called and calls nobody (isolated method); 2 unresolved call(s) named archive, e.g. s.php:1",
+                "confidence": 0.79,
+                "confidencePercentage": 79,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 2
+            },
+            {
+                "nodeId": "App\\Service\\Billing0::stale",
+                "reason": "Never called but calls 1 other method(s)",
+                "confidence": 0.49999999999999994,
+                "confidencePercentage": 50,
+                "confidenceLevel": "MEDIUM",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Service\\Billing1::stale",
+                "reason": "Never called but calls 1 other method(s)",
+                "confidence": 0.49999999999999994,
+                "confidencePercentage": 50,
+                "confidenceLevel": "MEDIUM",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Service\\Billing2::stale",
+                "reason": "Never called but calls 1 other method(s)",
+                "confidence": 0.49999999999999994,
+                "confidencePercentage": 50,
+                "confidenceLevel": "MEDIUM",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Service\\Billing3::stale",
+                "reason": "Never called but calls 1 other method(s)",
+                "confidence": 0.49999999999999994,
+                "confidencePercentage": 50,
+                "confidenceLevel": "MEDIUM",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Service\\Billing4::stale",
+                "reason": "Never called but calls 1 other method(s)",
+                "confidence": 0.49999999999999994,
+                "confidencePercentage": 50,
+                "confidenceLevel": "MEDIUM",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Service\\Billing5::stale",
+                "reason": "Never called but calls 1 other method(s)",
+                "confidence": 0.49999999999999994,
+                "confidencePercentage": 50,
+                "confidenceLevel": "MEDIUM",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            }
+        ],
+        "suspiciousLeaves": [
+            {
+                "nodeId": "App\\Repo\\Ledger0::archive",
+                "reason": "Leaf node with no apparent utility purpose",
+                "confidence": 0.7,
+                "confidencePercentage": 70,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger1::archive",
+                "reason": "Leaf node with no apparent utility purpose",
+                "confidence": 0.7,
+                "confidencePercentage": 70,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger2::archive",
+                "reason": "Leaf node with no apparent utility purpose",
+                "confidence": 0.7,
+                "confidencePercentage": 70,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger3::archive",
+                "reason": "Leaf node with no apparent utility purpose",
+                "confidence": 0.7,
+                "confidencePercentage": 70,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger4::archive",
+                "reason": "Leaf node with no apparent utility purpose",
+                "confidence": 0.7,
+                "confidencePercentage": 70,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger5::archive",
+                "reason": "Leaf node with no apparent utility purpose",
+                "confidence": 0.7,
+                "confidencePercentage": 70,
+                "confidenceLevel": "HIGH",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger1::find",
+                "reason": "Leaf node with no apparent utility purpose",
+                "confidence": 0.3,
+                "confidencePercentage": 30,
+                "confidenceLevel": "LOW",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger3::find",
+                "reason": "Leaf node with no apparent utility purpose",
+                "confidence": 0.3,
+                "confidencePercentage": 30,
+                "confidenceLevel": "LOW",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            },
+            {
+                "nodeId": "App\\Repo\\Ledger5::find",
+                "reason": "Leaf node with no apparent utility purpose",
+                "confidence": 0.3,
+                "confidencePercentage": 30,
+                "confidenceLevel": "LOW",
+                "safeToRemove": false,
+                "possibleCallersTotal": 0
+            }
+        ],
+        "suppressedOrphans": [],
+        "unresolvedExternalCallers": [],
+        "entrypointsDetected": 6
+    },
+    "stats": {
+        "totalNodes": 43,
+        "totalEdges": 50,
+        "avgFanIn": 1.05,
+        "avgFanOut": 1.16,
+        "maxFanIn": 12,
+        "maxFanOut": 3,
+        "hotspotCount": 1
+    },
+    "hotspots": [
+        [
+            "App\\Support\\Clock::now",
+            12,
+            0,
+            24,
+            "HIGH"
+        ]
+    ],
+    "topCoupled": [
+        [
+            "App\\Support\\Clock::now",
+            12,
+            0,
+            24,
+            "HIGH"
+        ],
+        [
+            "App\\Service\\Billing0::compute",
+            2,
+            3,
+            2,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing1::run",
+            2,
+            3,
+            6,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing2::compute",
+            2,
+            3,
+            2,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing3::run",
+            2,
+            3,
+            6,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing4::compute",
+            2,
+            3,
+            2,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing5::run",
+            2,
+            3,
+            6,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing0::run",
+            1,
+            3,
+            1,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing1::compute",
+            2,
+            2,
+            7,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing2::run",
+            1,
+            3,
+            1,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing3::compute",
+            2,
+            2,
+            7,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing4::run",
+            1,
+            3,
+            1,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing5::compute",
+            2,
+            2,
+            7,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger0::find",
+            2,
+            1,
+            4,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger2::find",
+            2,
+            1,
+            4,
+            "LOW"
+        ]
+    ],
+    "nodes": [
+        [
+            "App\\Support\\Clock::now",
+            12,
+            0,
+            24,
+            "HIGH"
+        ],
+        [
+            "App\\Http\\Order0Controller::index",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing0::run",
+            1,
+            3,
+            1,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing0::compute",
+            2,
+            3,
+            2,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing0::stale",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger0::find",
+            2,
+            1,
+            4,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger0::archive",
+            0,
+            0,
+            3,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger0::__construct",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Http\\Order1Controller::index",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing1::run",
+            2,
+            3,
+            6,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing1::compute",
+            2,
+            2,
+            7,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing1::stale",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger1::find",
+            2,
+            0,
+            9,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger1::archive",
+            0,
+            0,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger1::__construct",
+            0,
+            0,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Http\\Order2Controller::index",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing2::run",
+            1,
+            3,
+            1,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing2::compute",
+            2,
+            3,
+            2,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing2::stale",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger2::find",
+            2,
+            1,
+            4,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger2::archive",
+            0,
+            0,
+            3,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger2::__construct",
+            0,
+            0,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Http\\Order3Controller::index",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing3::run",
+            2,
+            3,
+            6,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing3::compute",
+            2,
+            2,
+            7,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing3::stale",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger3::find",
+            2,
+            0,
+            9,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger3::archive",
+            0,
+            0,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger3::__construct",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Http\\Order4Controller::index",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing4::run",
+            1,
+            3,
+            1,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing4::compute",
+            2,
+            3,
+            2,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing4::stale",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger4::find",
+            2,
+            1,
+            4,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger4::archive",
+            0,
+            0,
+            3,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger4::__construct",
+            0,
+            0,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Http\\Order5Controller::index",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing5::run",
+            2,
+            3,
+            6,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing5::compute",
+            2,
+            2,
+            7,
+            "LOW"
+        ],
+        [
+            "App\\Service\\Billing5::stale",
+            0,
+            1,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger5::find",
+            2,
+            0,
+            9,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger5::archive",
+            0,
+            0,
+            0,
+            "LOW"
+        ],
+        [
+            "App\\Repo\\Ledger5::__construct",
+            0,
+            0,
+            0,
+            "LOW"
+        ]
+    ]
+}

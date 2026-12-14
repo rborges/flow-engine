@@ -21,6 +21,12 @@ final class MetricsAnalyzer
     /** @var array<string, int> Cache de fan-out por node ID */
     private array $fanOutCache = [];
 
+    /** @var array<string, string[]> destino => origens, na ordem das arestas (todas as confianças) */
+    private array $callersByTarget = [];
+
+    /** @var array<string, int> Blast radius já calculado por node ID */
+    private array $blastRadiusCache = [];
+
     public function __construct(
         private Flow $flow
     ) {
@@ -147,6 +153,8 @@ final class MetricsAnalyzer
             }
             $this->fanOutCache[$from]++;
 
+            $this->callersByTarget[$to][] = $from;
+
             // Fan-in: só arestas resolved (mínimo provado). As inferred e as chamadas
             // não resolvidas aparecem em CallerEvidence.
             if ($edge->isInferred()) {
@@ -168,12 +176,18 @@ final class MetricsAnalyzer
      */
     private function calculateBlastRadius(string $nodeId): int
     {
+        if (isset($this->blastRadiusCache[$nodeId])) {
+            return $this->blastRadiusCache[$nodeId];
+        }
+
         $visited = [];
         $queue = [$nodeId];
         $affected = 0;
 
-        while (!empty($queue)) {
-            $current = array_shift($queue);
+        // Índice em vez de array_shift (O(n) por chamada); upstream vem do índice reverso,
+        // não de uma varredura de todas as arestas por nó visitado (issue #32).
+        for ($head = 0; $head < count($queue); $head++) {
+            $current = $queue[$head];
 
             if (isset($visited[$current])) {
                 continue;
@@ -187,13 +201,13 @@ final class MetricsAnalyzer
             }
 
             // Adicionar todos que CHAMAM este node (upstream)
-            foreach ($this->flow->edges() as $edge) {
-                if ($edge->to() === $current && !isset($visited[$edge->from()])) {
-                    $queue[] = $edge->from();
+            foreach ($this->callersByTarget[$current] ?? [] as $from) {
+                if (!isset($visited[$from])) {
+                    $queue[] = $from;
                 }
             }
         }
 
-        return $affected;
+        return $this->blastRadiusCache[$nodeId] = $affected;
     }
 }
