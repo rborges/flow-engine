@@ -19,6 +19,10 @@ use FlowEngine\Domain\Flow\UnresolvedCall;
  * - `new X()` -> chamada a `X::constructor`: aresta se o construtor é declarado (no arquivo, ou
  *   no módulo importado, via `ts_import:<módulo>.<Classe>::constructor`); senão nada, porque
  *   instanciar classe sem construtor declarado não é chamada perdida;
+ * - método que a classe não declara (`this.m()`, receptor tipado por ela) numa classe com `extends`,
+ *   `super.m()` e receptor tipado por interface declarada no arquivo -> aresta virtual
+ *   `ts_import:<módulo>.<Tipo>::<método>`, que o detector resolve pela hierarquia
+ *   (TypeScriptTypeHierarchy: método herdado, ou `via_interface` para cada implementação);
  * - receptor sem tipo conhecido -> UnresolvedCall, nunca aresta.
  *
  * Receptores que não são da aplicação (globais como `console`, tipos primitivos e de
@@ -52,6 +56,8 @@ final class TypeScriptCallResolver
      * @param array<string, string> $classByShortName nome curto => classe qualificada (só nomes únicos)
      * @param array<string, true> $nonClassTypes interface/type/enum declarados no arquivo
      * @param array<string, array<string, ?string>> $localTypes id do nó => variável/parâmetro => tipo
+     * @param array<string, string> $superclasses classe qualificada => chave `<módulo>.<Base>` do `extends` da aplicação
+     * @param array<string, string> $interfaces interface declarada no arquivo => chave `<módulo>.<Nome>`
      */
     public function __construct(
         private readonly string $language,
@@ -61,7 +67,9 @@ final class TypeScriptCallResolver
         private readonly array $classPropertyTypes,
         private readonly array $classByShortName,
         private readonly array $nonClassTypes,
-        private readonly array $localTypes
+        private readonly array $localTypes,
+        private readonly array $superclasses = [],
+        private readonly array $interfaces = []
     ) {
     }
 
@@ -195,7 +203,9 @@ final class TypeScriptCallResolver
             return $this->resolveThis(array_slice($chain, 1), $method, $nodeId, $classQualified, $lineNo);
         }
         if ($head === 'super') {
-            return false;
+            $base = $classQualified === null ? null : ($this->superclasses[$classQualified] ?? null);
+
+            return $base !== null && count($chain) === 1 ? $this->hierarchyPlaceholder($base, $method, $nodeId, $lineNo) : false;
         }
 
         if (array_key_exists($head, $this->localTypes[$nodeId] ?? [])) {
@@ -231,7 +241,8 @@ final class TypeScriptCallResolver
         }
 
         if ($path === []) {
-            return $this->classMethodEdge($classQualified, $method, $nodeId) ?? false;
+            return $this->classMethodEdge($classQualified, $method, $nodeId)
+                ?? $this->inheritedMethod($classQualified, $method, $nodeId, $lineNo);
         }
 
         if (count($path) === 1 && array_key_exists($path[0], $this->classPropertyTypes[$classQualified] ?? [])) {
@@ -279,7 +290,12 @@ final class TypeScriptCallResolver
 
         $sameFileClass = $this->classByShortName[$type] ?? null;
         if ($sameFileClass !== null) {
-            return $this->classMethodEdge($sameFileClass, $method, $nodeId) ?? false;
+            return $this->classMethodEdge($sameFileClass, $method, $nodeId)
+                ?? $this->inheritedMethod($sameFileClass, $method, $nodeId, $lineNo);
+        }
+
+        if (isset($this->interfaces[$type])) {
+            return $this->hierarchyPlaceholder($this->interfaces[$type], $method, $nodeId, $lineNo);
         }
 
         if (isset($this->nonClassTypes[$type])) {
@@ -302,6 +318,22 @@ final class TypeScriptCallResolver
             Edge::RESOLVED,
             $lineNo
         );
+    }
+
+    /**
+     * Método que a classe não declara: placeholder para o detector subir o `extends` quando a classe
+     * herda de outra da aplicação; sem base conhecida, receptor sem alvo (UnresolvedCall).
+     */
+    private function inheritedMethod(string $classQualified, string $method, string $nodeId, int $lineNo): Edge|false
+    {
+        return isset($this->superclasses[$classQualified])
+            ? $this->hierarchyPlaceholder($classQualified, $method, $nodeId, $lineNo)
+            : false;
+    }
+
+    private function hierarchyPlaceholder(string $typeKey, string $method, string $nodeId, int $lineNo): Edge
+    {
+        return new Edge($nodeId, 'ts_import:' . $typeKey . '::' . $method, $method, 'import_call', Edge::RESOLVED, $lineNo);
     }
 
     private function classMethodEdge(string $classQualified, string $method, string $nodeId): ?Edge

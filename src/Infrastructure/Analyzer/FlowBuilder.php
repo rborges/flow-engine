@@ -117,8 +117,8 @@ final class FlowBuilder
                 continue;
             }
 
-            // Re-export de barrel TS (`export { X } from`): só serve ao detector, nunca é aresta do grafo.
-            if ($edge->type() === 'ts_reexport') {
+            // Re-export de barrel TS (`export { X } from`) e herança TS (`ts_type`): só servem ao detector, nunca é aresta do grafo.
+            if ($edge->type() === 'ts_reexport' || $edge->type() === TypeScriptTypeHierarchy::EDGE_TYPE) {
                 continue;
             }
 

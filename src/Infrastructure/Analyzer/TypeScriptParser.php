@@ -97,6 +97,8 @@ final class TypeScriptParser implements FileParser
         $classMemberLines = [];
         /** @var array<string, array<string, true>> short class name => qualified names */
         $classShortNames = [];
+        /** @var array<string, int> qualified class => line of its declaration (for the heritage clause) */
+        $classDeclarationLines = [];
 
         $arrowDeclarationStarts = $this->arrowDeclarationStarts($lines);
 
@@ -237,6 +239,7 @@ final class TypeScriptParser implements FileParser
                 $qualifiedClass = $this->namespacedModule($module, $namespaceStack) . '.' . $currentClass;
                 $classShortNames[$currentClass][$qualifiedClass] = true;
                 $classMembers[$qualifiedClass] ??= [];
+                $classDeclarationLines[$qualifiedClass] ??= $lineNo;
                 $classDepth       = $depthBefore;
                 $classDecorators  = $pendingDecorators;
                 $pendingDecorators = [];
@@ -483,6 +486,8 @@ final class TypeScriptParser implements FileParser
         foreach ($nodes as $node) {
             $localTypes[$node->id()] = $this->localTypesOf($node, $structuralByLine);
         }
+        $hierarchy = $this->typeHierarchy($structuralByLine, $module, $classDeclarationLines, $bindings, $classByShortName);
+        array_push($edges, ...$hierarchy['edges']);
         $callResolver = new TypeScriptCallResolver(
             $this->language,
             $file,
@@ -491,7 +496,9 @@ final class TypeScriptParser implements FileParser
             $this->classPropertyTypes($classMemberLines),
             $classByShortName,
             $this->nonClassTypeNames($structuralByLine),
-            $localTypes
+            $localTypes,
+            $hierarchy['superclasses'],
+            $hierarchy['interfaces']
         );
         /** @var UnresolvedCall[] $unresolved */
         $unresolved = [];
@@ -929,6 +936,125 @@ final class TypeScriptParser implements FileParser
         );
 
         return array_fill_keys($matches[1], true);
+    }
+
+    /**
+     * Classes and interfaces of the file with their `extends`/`implements`, as `ts_type` pseudo-edges
+     * that only CrossLanguageEdgeDetector reads (TypeScriptTypeHierarchy): an interface to itself with
+     * method `interface` (the declaration; a class is known by its method nodes), and a type to
+     * `ts_type:<module>.<Name>` with method `extends`/`implements` for each parent of the project (same file, relative import,
+     * `ns.Name` of a namespace import). A parent from a package, a call (`extends mixin(A)`) or an
+     * interface declared inside a namespace is not recorded.
+     *
+     * @param array<int, string> $structuralByLine
+     * @param array<string, int> $classDeclarationLines
+     * @param array<string, array{module: ?string, exported: string, kind: string}> $bindings
+     * @param array<string, string> $classByShortName
+     * @return array{edges: Edge[], superclasses: array<string, string>, interfaces: array<string, string>}
+     */
+    private function typeHierarchy(
+        array $structuralByLine,
+        string $module,
+        array $classDeclarationLines,
+        array $bindings,
+        array $classByShortName
+    ): array {
+        $interfaces = [];
+        $interfaceHeritage = [];
+        foreach ($structuralByLine as $code) {
+            if (preg_match('/^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?interface\s+([A-Za-z_$][\w$]*)(.*)$/', $code, $match)) {
+                $interfaces[$match[1]] = $module . '.' . $match[1];
+                $interfaceHeritage[$match[1]] = ['extends' => $this->heritageNames($match[2], 'extends')];
+            }
+        }
+
+        $keyOf = function (string $name) use ($bindings, $classByShortName, $interfaces): ?string {
+            if (str_contains($name, '.')) {
+                [$head, $tail] = explode('.', $name, 2);
+                $binding = $bindings[$head] ?? null;
+
+                return $binding !== null && $binding['module'] !== null && $binding['kind'] === 'namespace'
+                    ? $binding['module'] . '.' . $tail
+                    : null;
+            }
+            if (isset($classByShortName[$name]) || isset($interfaces[$name])) {
+                return $classByShortName[$name] ?? $interfaces[$name];
+            }
+            $binding = $bindings[$name] ?? null;
+
+            return $binding !== null && $binding['module'] !== null && $binding['kind'] !== 'namespace'
+                ? $binding['module'] . '.' . $binding['exported']
+                : null;
+        };
+
+        $declarations = [];
+        foreach ($classDeclarationLines as $qualified => $line) {
+            $header = '';
+            for ($next = $line; $next < $line + 5 && isset($structuralByLine[$next]); $next++) {
+                $header .= ' ' . $structuralByLine[$next];
+                if (str_contains($structuralByLine[$next], '{')) {
+                    break;
+                }
+            }
+            $header = preg_match('/\bclass\s+[A-Za-z_$][\w$]*(.*)$/s', $header, $match) ? $match[1] : '';
+            $declarations[$qualified] = ['class', [
+                'extends' => array_slice($this->heritageNames($header, 'extends'), 0, 1),
+                'implements' => $this->heritageNames($header, 'implements'),
+            ]];
+        }
+        foreach ($interfaces as $name => $qualified) {
+            $declarations[$qualified] = ['interface', $interfaceHeritage[$name]];
+        }
+
+        $edges = [];
+        $superclasses = [];
+        foreach ($declarations as $qualified => [$kind, $clauses]) {
+            if ($kind === 'interface') {
+                $edges[] = new Edge('ts_type:' . $qualified, 'ts_type:' . $qualified, $kind, TypeScriptTypeHierarchy::EDGE_TYPE);
+            }
+            foreach ($clauses as $clause => $names) {
+                foreach ($names as $name) {
+                    $key = $keyOf($name);
+                    if ($key === null) {
+                        continue;
+                    }
+                    $edges[] = new Edge('ts_type:' . $qualified, 'ts_type:' . $key, $clause, TypeScriptTypeHierarchy::EDGE_TYPE);
+                    if ($kind === 'class' && $clause === 'extends') {
+                        $superclasses[$qualified] = $key;
+                    }
+                }
+            }
+        }
+
+        return ['edges' => $edges, 'superclasses' => $superclasses, 'interfaces' => $interfaces];
+    }
+
+    /**
+     * Type names of an `extends`/`implements` clause in a declaration header (text after the name,
+     * up to `{`), type arguments removed: `<T> extends Base<T> implements A, B {` gives `Base` / `A`, `B`.
+     *
+     * @return string[]
+     */
+    private function heritageNames(string $header, string $keyword): array
+    {
+        $header = explode('{', $header, 2)[0];
+        do {
+            $header = (string) preg_replace('/<[^<>]*>/', '', $header, -1, $count);
+        } while ($count > 0);
+
+        if (!preg_match('/\b' . $keyword . '\s+(.+?)\s*(?:\bimplements\b|$)/s', $header, $match)) {
+            return [];
+        }
+
+        $names = [];
+        foreach (explode(',', $match[1]) as $name) {
+            $name = trim($name);
+            if (preg_match('/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?$/', $name)) {
+                $names[] = $name;
+            }
+        }
+
+        return $names;
     }
 
     /**

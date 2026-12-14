@@ -116,6 +116,8 @@ TS);
                 // `new Widget()` is a call to its declared constructor; `new Bare()` (no constructor) is nothing,
                 // and in particular not a link to Bare's first method.
                 ['typescript:src.factory.Factory::build', 'typescript:src.base.Widget::constructor', 'resolved'],
+                // method Widget inherits from Base (#43): the base class method, not an unresolved call
+                ['typescript:src.factory.Factory::build', 'typescript:src.base.Base::inherited', 'resolved'],
             ],
             $edges
         );
@@ -128,20 +130,18 @@ TS);
             [
                 ['typescript:src.report.ReportService::loose', 'client', 'getUser', 'typescript'],
                 ['javascript:src.legacy::run', 'client', 'send', 'javascript'],
-                // method inherited from a base class: the placeholder finds no node and is not lost
-                ['typescript:src.factory.Factory::build', 'src.base.Widget', 'inherited', 'typescript'],
                 // import of a file that is not in the project
                 ['typescript:src.user%2Eservice.UserService::broken', 'src.does-not-exist', 'Missing', 'typescript'],
             ],
             $unresolved
         );
 
-        $inherited = array_values(array_filter(
+        $missing = array_values(array_filter(
             $flow->unresolvedCalls(),
-            fn($call) => $call->method === 'inherited'
+            fn($call) => $call->method === 'Missing'
         ));
-        self::assertSame(9, $inherited[0]->line);
-        self::assertStringEndsWith('src' . DIRECTORY_SEPARATOR . 'factory.ts', $inherited[0]->file);
+        self::assertSame(14, $missing[0]->line);
+        self::assertStringEndsWith('src' . DIRECTORY_SEPARATOR . 'user.service.ts', $missing[0]->file);
     }
 
     public function test_import_of_a_directory_resolves_declarations_made_in_its_index_file(): void
@@ -177,8 +177,8 @@ TS);
         $summary = (new CallResolution())->summarize($container->getFlow());
 
         self::assertTrue($summary['unresolvedTracked']);
-        self::assertSame(4, $summary['resolved']);
-        self::assertSame(4, $summary['unresolved']);
+        self::assertSame(5, $summary['resolved']);
+        self::assertSame(3, $summary['unresolved']);
         self::assertTrue($summary['byLanguage']['typescript']['unresolvedTracked']);
         self::assertTrue($summary['byLanguage']['javascript']['unresolvedTracked']);
         self::assertSame(1.0, $summary['byLanguage']['javascript']['unresolvedRatio']);
