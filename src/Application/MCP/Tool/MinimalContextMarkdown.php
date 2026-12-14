@@ -46,6 +46,10 @@ final class MinimalContextMarkdown
         $fanIn = [];
         $fanOut = [];
         foreach ($flow->edges() as $edge) {
+            // via_interface is caller evidence, not coupling: no fan-in, fan-out or dependency.
+            if ($edge->isViaInterface()) {
+                continue;
+            }
             $fanOut[$edge->from()] = ($fanOut[$edge->from()] ?? 0) + 1;
             if (!$edge->isInferred()) { // fan-in = só arestas resolved
                 $fanIn[$edge->to()] = ($fanIn[$edge->to()] ?? 0) + 1;
@@ -73,7 +77,7 @@ final class MinimalContextMarkdown
 
         $externalDependencies = [];
         foreach ($edges as $edge) {
-            if (isset($nodeIds[$edge->from()]) && !isset($nodeIds[$edge->to()])) {
+            if (!$edge->isViaInterface() && isset($nodeIds[$edge->from()]) && !isset($nodeIds[$edge->to()])) {
                 $externalDependencies[$edge->to()] = ($externalDependencies[$edge->to()] ?? 0) + 1;
             }
         }

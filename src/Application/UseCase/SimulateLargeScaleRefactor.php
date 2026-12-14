@@ -87,7 +87,7 @@ final class SimulateLargeScaleRefactor
             // dependsOn: unique callees within scope
             $dependsOn = [];
             foreach ($flow->edges() as $edge) {
-                if ($edge->from() === $nodeId && $edge->to() !== $nodeId && isset($targetSet[$edge->to()])) {
+                if ($edge->from() === $nodeId && $edge->to() !== $nodeId && isset($targetSet[$edge->to()]) && !$edge->isViaInterface()) {
                     $dependsOn[$edge->to()] = true;
                 }
             }
@@ -107,7 +107,11 @@ final class SimulateLargeScaleRefactor
         // 4. Build unique in-scope edges (no self-loops, no duplicates)
         //    Edge direction: caller → callee (caller calls callee)
         $scopeEdgePairs = []; // "caller|callee" => [caller, callee]
+        //    via_interface is dependency inversion, not a dependency: it does not order phases.
         foreach ($flow->edges() as $edge) {
+            if ($edge->isViaInterface()) {
+                continue;
+            }
             $from = $edge->from();
             $to   = $edge->to();
             if (isset($targetSet[$from]) && isset($targetSet[$to]) && $from !== $to) {

@@ -26,6 +26,9 @@ final class LookupNodesBySymbol
         $fanInMap = [];
         $fanOutMap = [];
         foreach ($flow->edges() as $edge) {
+            if ($edge->isViaInterface()) {
+                continue; // caller evidence, not a call: neither fan-in nor fan-out (as in MetricsAnalyzer)
+            }
             $from = $edge->from();
             $to   = $edge->to();
             $fanOutMap[$from] = ($fanOutMap[$from] ?? 0) + 1;

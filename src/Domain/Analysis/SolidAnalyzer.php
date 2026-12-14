@@ -81,6 +81,11 @@ final class SolidAnalyzer
         $classTargets = [];
 
         foreach ($this->flow->edges() as $edge) {
+            // Implementação alcançada pela interface é inversão de dependência, não dependência da classe.
+            if ($edge->isViaInterface()) {
+                continue;
+            }
+
             $fromClass = $this->extractClass($edge->from());
             $toClass   = $this->extractClass($edge->to());
 
