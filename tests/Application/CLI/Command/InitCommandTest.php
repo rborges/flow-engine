@@ -375,6 +375,15 @@ final class InitCommandTest extends TestCase
         self::assertStringContainsString("'application'", $warnings[0]);
     }
 
+    public function test_psr4_root_spelled_with_other_case_is_not_scanned_twice(): void
+    {
+        // Windows: `App/` finds the folder `app/`, which also enters as the Laravel folder.
+        $this->write('composer.json', '{"autoload": {"psr-4": {"App\\\\": "App/"}}}');
+        $this->write('app/Service.php', "<?php\nclass Service {}\n");
+
+        self::assertSame(['app'], $this->init()['scan']['include']);
+    }
+
     /**
      * @return array<string, mixed>
      */

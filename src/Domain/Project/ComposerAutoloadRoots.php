@@ -84,6 +84,35 @@ final class ComposerAutoloadRoots
 
         $absolute = $relative === '.' ? $projectRoot : rtrim($projectRoot, '/\\') . DIRECTORY_SEPARATOR . $relative;
 
-        return is_dir($absolute) ? $relative : null;
+        return is_dir($absolute) ? $this->onDiskSpelling($projectRoot, $relative) : null;
+    }
+
+    /**
+     * Spelling of the folders as they are on disk: on a case-insensitive file system `App/` finds
+     * `app/`, and the scan include and the warnings have to name the folder that exists.
+     */
+    private function onDiskSpelling(string $projectRoot, string $relative): string
+    {
+        if ($relative === '.') {
+            return $relative;
+        }
+
+        $current = rtrim($projectRoot, '/\\');
+        $segments = [];
+        foreach (explode('/', $relative) as $segment) {
+            $entries = @scandir($current) ?: [];
+            if (!in_array($segment, $entries, true)) {
+                foreach ($entries as $entry) {
+                    if (strcasecmp($entry, $segment) === 0) {
+                        $segment = $entry;
+                        break;
+                    }
+                }
+            }
+            $segments[] = $segment;
+            $current .= DIRECTORY_SEPARATOR . $segment;
+        }
+
+        return implode('/', $segments);
     }
 }

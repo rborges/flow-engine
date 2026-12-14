@@ -302,6 +302,39 @@ final class FilesystemProjectScannerTest extends TestCase
         $this->assertStringContainsString("namespace Lib\\ to 'lib', which is excluded", $warnings[0]);
     }
 
+    public function test_warns_when_a_psr4_root_sits_under_a_default_ignored_directory(): void
+    {
+        $this->createFile('composer.json', json_encode(['autoload' => ['psr-4' => [
+            'Pkg\\' => 'node_modules/pkg/src/',
+            'Lib\\' => 'lib/',
+        ]]]));
+        $this->createFile('node_modules/pkg/src/Pkg.php');
+        $this->createFile('lib/Lib.php');
+
+        $scanner = new FilesystemProjectScanner();
+        $scanner->scan($this->makeContext(includePaths: ['.']));
+
+        $warnings = $scanner->scanWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString("namespace Pkg\\ to 'node_modules/pkg/src', which is excluded", $warnings[0]);
+    }
+
+    public function test_psr4_root_spelled_with_other_case_is_covered_by_the_folder_on_disk(): void
+    {
+        if (DIRECTORY_SEPARATOR !== '\\') {
+            self::markTestSkipped('Case-sensitive file system: `App/` does not exist.');
+        }
+
+        $this->createFile('composer.json', json_encode(['autoload' => ['psr-4' => ['App\\' => 'App/']]]));
+        $this->createFile('app/Service.php');
+
+        $scanner = new FilesystemProjectScanner();
+        foreach (['app', 'APP'] as $include) {
+            $scanner->scan($this->makeContext(includePaths: [$include]));
+            $this->assertSame([], $scanner->scanWarnings(), $include);
+        }
+    }
+
     public function test_no_composer_warning_for_a_scan_without_php(): void
     {
         $this->createFile('composer.json', json_encode(['autoload' => ['psr-4' => ['App\\' => 'src/']]]));

@@ -270,11 +270,14 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
             $includes
         );
 
+        // Windows: `APP` no include alcança a pasta `app`.
+        $key = static fn(string $path): string => DIRECTORY_SEPARATOR === '\\' ? strtolower($path) : $path;
+
         $warnings = [];
         foreach ((new ComposerAutoloadRoots())->psr4Roots($root) as $directory => $namespace) {
             $covered = false;
             foreach ($normalized as $include) {
-                if ($include === '.' || $directory === $include || str_starts_with($directory, $include . '/')) {
+                if ($include === '.' || $key($directory) === $key($include) || str_starts_with($key($directory), $key($include) . '/')) {
                     $covered = true;
                     break;
                 }

@@ -452,6 +452,86 @@ class Welcome {
         $this->assertArrayNotHasKey('Welcome::index -> Mailer::send', $r['pairs']);
     }
 
+    public function test_codeigniter_load_in_a_method_declared_after_the_use_still_types_the_property(): void
+    {
+        $r = $this->analyze('<?php
+class Welcome extends CI_Controller {
+    public function index() {
+        $this->mailer->send();
+        $this->user_model->find(1);
+    }
+    public function __construct() {
+        $this->load->library("/mailer.php");
+        $this->load->model("admin/user_model");
+    }
+}
+');
+
+        $this->assertSame(Edge::INFERRED, $r['pairs']['Welcome::index -> Mailer::send'] ?? null);
+        $this->assertSame(Edge::INFERRED, $r['pairs']['Welcome::index -> User_model::find'] ?? null);
+    }
+
+    public function test_codeigniter_list_form_maps_name_to_alias_for_library_and_model(): void
+    {
+        $r = $this->analyze('<?php
+class Welcome extends CI_Controller {
+    public function index() {
+        $this->load->library(["cart", "mailer" => "mail"]);
+        $this->load->model(["user_model", "order_model" => "orders"]);
+        $this->cart->total();
+        $this->mail->send();
+        $this->user_model->find(1);
+        $this->orders->all();
+    }
+}
+');
+
+        $this->assertArrayHasKey('Welcome::index -> Cart::total', $r['pairs']);
+        $this->assertArrayHasKey('Welcome::index -> Mailer::send', $r['pairs']);
+        $this->assertArrayNotHasKey('Welcome::index -> Mail::send', $r['pairs']);
+        $this->assertArrayHasKey('Welcome::index -> User_model::find', $r['pairs']);
+        $this->assertArrayHasKey('Welcome::index -> Order_model::all', $r['pairs']);
+    }
+
+    public function test_codeigniter_property_copied_into_another_property_in_any_order(): void
+    {
+        $r = $this->analyze('<?php
+class Welcome extends CI_Controller {
+    public function notify() {
+        $this->last->send();
+    }
+    public function __construct() {
+        $this->last = $this->channel;
+        $this->channel = $this->mailer;
+        $this->load->library("mailer");
+    }
+}
+');
+
+        $this->assertSame(Edge::INFERRED, $r['pairs']['Welcome::notify -> Mailer::send'] ?? null);
+    }
+
+    public function test_codeigniter_loader_does_not_override_a_declared_property_type_nor_leak_to_the_next_class(): void
+    {
+        $r = $this->analyze('<?php
+class Welcome extends CI_Controller {
+    public function __construct(private Notifier $mailer) {
+        $this->load->library("mailer");
+    }
+    public function index() {
+        $this->mailer->send();
+    }
+}
+class Other {
+    public function run() { $this->mailer->send(); }
+}
+');
+
+        $this->assertSame(Edge::RESOLVED, $r['pairs']['Welcome::index -> Notifier::send'] ?? null);
+        $this->assertArrayNotHasKey('Welcome::index -> Mailer::send', $r['pairs']);
+        $this->assertArrayNotHasKey('Other::run -> Mailer::send', $r['pairs']);
+    }
+
     // ------------------------------------------------- FlowBuilder (alvo inferred)
 
     public function test_flow_builder_keeps_inferred_method_edges_only_when_the_target_exists(): void
