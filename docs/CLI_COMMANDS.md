@@ -150,6 +150,17 @@ says so, instead of returning an empty graph:
 The usual cause is a project without `flow-engine.json` (`init` creates one) or with the wrong
 `context.type`, `scan.include` or `scan.extensions`.
 
+An empty graph always carries one warning that names the cause. Without `flow-engine.json` the
+scan falls back to `scan.include: ["src"]`; when no `scan.include` entry exists and nothing was
+scanned, the warning says
+``scan.include path not found: 'src' (under /path/to/project); nothing was scanned. Fix scan.include in flow-engine.json, or run `init` to create one.``
+When the entries exist but hold no source file of `scan.extensions`, it says
+`0 source files scanned (scan.include: 'src'; scan.extensions: php); the graph is empty. ...`.
+A missing entry is also named inside the `0 nodes from N source files` warning. A run whose graph
+has nodes stays quiet about missing entries (Flutter's default `integration_test` is often absent).
+These are warnings: the command still exits 0, since a non-zero exit is reserved for commands that
+fail (invalid arguments, gates, a baseline that cannot be compared).
+
 ## Parse coverage
 
 `analyze` and `nodes` (and `flow_map` over MCP) add `parseDiagnostics`:

@@ -618,8 +618,10 @@ class McpServerTest extends TestCase
         ]);
 
         $empty = array_values(array_filter($payload['warnings'], static fn(string $w): bool => str_starts_with($w, 'svc-empty: ')));
-        $this->assertCount(1, $empty);
-        $this->assertStringContainsString('analyzed with 0 nodes (context: php, extensions: php)', $empty[0]);
+        // The catalog summary plus the service's own cause (#48: its scan.include `src` does not exist).
+        $this->assertCount(2, $empty);
+        $this->assertStringContainsString('analyzed with 0 nodes (context: php, extensions: php)', implode("\n", $empty));
+        $this->assertStringContainsString("svc-empty: scan.include path not found: 'src'", implode("\n", $empty));
         $this->assertSame([], array_filter($payload['warnings'], static fn(string $w): bool => str_starts_with($w, 'svc-a: ')));
     }
 
@@ -2333,6 +2335,36 @@ PHP);
         } finally {
             putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);
             $this->deleteDirectory($stateRoot);
+        }
+    }
+
+    public function test_flow_map_warns_when_the_configured_scan_include_does_not_exist(): void
+    {
+        $project = sys_get_temp_dir() . '/flow-engine-mcp-missing-include-' . uniqid('', true);
+        mkdir($project, 0777, true);
+        file_put_contents($project . '/flow-engine.json', json_encode([
+            'version' => '1.0',
+            'context' => ['type' => 'php'],
+            'scan' => ['include' => ['missing']],
+        ]));
+        $stateRoot = $project . '-state';
+        $originalState = getenv('FLOW_ENGINE_STATE_DIR') ?: '';
+        putenv('FLOW_ENGINE_STATE_DIR=' . $stateRoot);
+
+        try {
+            $payload = $this->dispatchJsonTool('flow_map', ['project' => $project]);
+
+            self::assertStringContainsString(
+                "scan.include path not found: 'missing'",
+                implode("\n", $payload['warnings'] ?? []),
+            );
+        } finally {
+            putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);
+            foreach ([$stateRoot, $project] as $dir) {
+                if (is_dir($dir)) {
+                    $this->deleteDirectory($dir);
+                }
+            }
         }
     }
 

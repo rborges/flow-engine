@@ -135,6 +135,8 @@ an anonymous `export default class {}` or a generator `function* gen() {}`. The 
 may be a parser gap, not an absent symbol. `total: 0` means every declaration the parser looked at became a node.
 Go, Dart and PHP do not report diagnostics yet, and catalog maps do not carry the field. A graph with zero nodes
 over a project that has source files adds the warning `0 nodes from N source files; check context.type/scan.include`.
+When no `scan.include` entry exists the warning is `scan.include path not found: '<path>' (under <root>); nothing was
+scanned ...`, and when the entries hold no source file it is `0 source files scanned (scan.include: ...; scan.extensions: ...)`.
 
 ## Tool Annotations
 

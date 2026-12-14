@@ -16,6 +16,9 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
     /** @var array<string, int> */
     private array $unscannedSourceFiles = [];
 
+    /** @var string[] */
+    private array $missingIncludePaths = [];
+
     /** Extensions of the languages the engine parses; used only to report what a scan left out. */
     private const SOURCE_EXTENSIONS = ['php', 'py', 'ts', 'tsx', 'js', 'jsx', 'go', 'dart'];
 
@@ -100,6 +103,7 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
     {
         $this->warnings = [];
         $this->unscannedSourceFiles = [];
+        $this->missingIncludePaths = [];
         $root = $context->rootPath();
         $includes = $context->includePaths();
         $ignored = self::effectiveIgnoredPaths($context->ignoredPaths());
@@ -126,6 +130,7 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
                 : $root . DIRECTORY_SEPARATOR . $include;
 
             if (!is_dir($base)) {
+                $this->missingIncludePaths[] = $include;
                 continue;
             }
 
@@ -311,6 +316,11 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
     public function unscannedSourceFiles(): array
     {
         return $this->unscannedSourceFiles;
+    }
+
+    public function missingIncludePaths(): array
+    {
+        return $this->missingIncludePaths;
     }
 
     private function relativePath(string $root, string $path): string

@@ -349,9 +349,9 @@ final class AstFlowRepository implements FlowRepository
     }
 
     /**
-     * Análise vazia sobre arquivos de código-fonte quase sempre é configuração (tipo de
-     * contexto, `scan.include`/extensões), não um projeto sem código. Diz isso em vez de
-     * devolver um "0 nós" que parece resultado.
+     * Análise vazia quase sempre é configuração (tipo de contexto, `scan.include` que não
+     * existe, extensões), não um projeto sem código. Diz isso em vez de devolver um "0 nós"
+     * que parece resultado. Um warning só, para não repetir a mesma causa em duas linhas.
      *
      * @return string[]
      */
@@ -361,28 +361,57 @@ final class AstFlowRepository implements FlowRepository
             return [];
         }
 
-        $unscanned = $this->scanner instanceof ScanDiagnosticsProvider
-            ? $this->scanner->unscannedSourceFiles()
-            : [];
+        $diagnostics = $this->scanner instanceof ScanDiagnosticsProvider ? $this->scanner : null;
+        $unscanned = $diagnostics?->unscannedSourceFiles() ?? [];
+        $missing = $diagnostics?->missingIncludePaths() ?? [];
+        $missingText = $missing === [] ? '' : sprintf(
+            'scan.include %s not found: %s',
+            count($missing) === 1 ? 'path' : 'paths',
+            self::quotedList($missing)
+        );
+
         $sourceFiles = $scannedFiles + array_sum($unscanned);
         if ($sourceFiles === 0) {
-            return [];
+            if ($missingText !== '') {
+                return [sprintf(
+                    '%s (under %s); nothing was scanned. Fix scan.include in flow-engine.json, or run `init` to create one.',
+                    $missingText,
+                    $this->context->rootPath()
+                )];
+            }
+
+            return [sprintf(
+                '0 source files scanned (scan.include: %s; scan.extensions: %s); the graph is empty. Check scan.include/scan.extensions in flow-engine.json, or run `init`.',
+                self::quotedList($this->context->includePaths() ?: ['.']),
+                implode(', ', $this->context->extensions())
+            )];
         }
 
-        $detail = '';
-        if ($unscanned !== []) {
-            $parts = [];
-            foreach ($unscanned as $extension => $count) {
-                $parts[] = sprintf('%d .%s', $count, $extension);
-            }
-            $detail = sprintf(' (found outside the scan scope: %s)', implode(', ', $parts));
+        $parts = [];
+        foreach ($unscanned as $extension => $count) {
+            $parts[] = sprintf('%d .%s', $count, $extension);
         }
+        $details = array_filter([
+            $parts === [] ? '' : 'found outside the scan scope: ' . implode(', ', $parts),
+            $missingText,
+        ]);
+        $detail = $details === [] ? '' : ' (' . implode('; ', $details) . ')';
 
         return [sprintf(
             '0 nodes from %d source files%s; check context.type/scan.include.',
             $sourceFiles,
             $detail
         )];
+    }
+
+    /**
+     * @param array<mixed> $paths
+     */
+    private static function quotedList(array $paths): string
+    {
+        $paths = array_filter(array_map(static fn($path): string => trim((string) $path), $paths), static fn(string $path): bool => $path !== '');
+
+        return implode(', ', array_map(static fn(string $path): string => "'" . $path . "'", $paths));
     }
 
     /**
