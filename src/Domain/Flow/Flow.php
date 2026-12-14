@@ -14,6 +14,9 @@ final class Flow implements FlowContract
 
     private SymbolIndex $symbolIndex;
 
+    /** @var array<string, Node>|null Lazy id index; first node wins on duplicate ids. */
+    private ?array $nodeIndex = null;
+
     public function __construct(array $nodes, array $edges, ?SymbolIndex $symbols = null)
     {
         $this->nodes       = $nodes;
@@ -51,13 +54,14 @@ final class Flow implements FlowContract
      */
     public function node(string $id): ?Node
     {
-        foreach ($this->nodes as $node) {
-            if ($node->id() === $id) {
-                return $node;
+        if ($this->nodeIndex === null) {
+            $this->nodeIndex = [];
+            foreach ($this->nodes as $node) {
+                $this->nodeIndex[$node->id()] ??= $node;
             }
         }
 
-        return null;
+        return $this->nodeIndex[$id] ?? null;
     }
 
     public function findNode(string $id): ?Node

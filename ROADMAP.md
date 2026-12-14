@@ -136,23 +136,23 @@ session through `docker run --rm -i composer:2 php bin/engine.php mcp`, on a 30-
   state mount in `docs/docker.md` and `docs/mcp.md`, including the lighter option already supported by
   `StateDirectory` (`-e FLOW_ENGINE_STATE_DIR=<dir> -v <dir>:<dir>`, writable by the container user),
   and have `doctor` (or a startup line on stderr) warn when the state directory sits on an ephemeral
-  root `HOME`.
+  root `HOME`. Fixed (partial): documented the state mount in `docs/docker.md` and `docs/mcp.md` (both options); the `doctor`/startup warning for an ephemeral root `HOME` is still open.
 - **A cold first call blocks for minutes with no progress signal.** The cold calls above took 322-334 s
   with no output at all, which looks the same as a hang from the client side. Emit MCP progress notifications (or at least stderr lines with
-  files parsed / total) during the initial analysis.
+  files parsed / total) during the initial analysis. Fixed: a cold analysis writes `flow-engine: analysis: parsing files N/TOTAL` to stderr (at most every 2 s) and sends `notifications/progress` when the client passes `_meta.progressToken`; STDOUT stays JSON-RPC only.
 - **`flow_lookup` on one method never answered.** With `targetType: node` it ran for more than
   24 minutes at 100% CPU (~650-760 MB RSS), with a warm cache and default depth, for
   `Application\Billing\UseCases\StartTrialUseCase::execute` (`fan_in: 1` according to `flow_find`).
   Seen twice; both runs were killed. A one-hop lookup on a method with one caller should be bounded by
   its neighborhood; add a time/node budget that returns a partial result with a warning instead of
-  spinning.
+  spinning. Fixed: root cause was `Flow::node()` doing a linear scan, called twice per edge by `relatedAreasForNodes` (edges x nodes, hours on the monorepo); it now uses a lazy id index. No time/node budget was added: the lookup is bounded by the graph size again.
 - **`flow_find` returns a class id that `flow_lookup targetType: node` rejects** (`Unknown node target:
   Application\Billing\UseCases\StartTrialUseCase`). Either accept the class id (and list its methods) or
-  make the error say that `node` expects `Class::method` and suggest the matches.
+  make the error say that `node` expects `Class::method` and suggest the matches. Fixed: the error now says `node` expects `Class::method` and lists the methods of that class (a class id is not accepted, so `node` keeps meaning exactly one method).
 - **Stopping the client does not stop the work.** When the MCP client goes away mid-call, `php` keeps
   computing as PID 1 of the container (it did not stop on SIGTERM; 39 min at 100% CPU until
   `docker kill`). Handle
-  stdin EOF and SIGTERM by aborting the current analysis and exiting.
+  stdin EOF and SIGTERM by aborting the current analysis and exiting. Fixed: SIGTERM/SIGINT handlers (when `ext-pcntl` exists) exit even mid-analysis, and the cold-analysis progress hook exits when the parent process is gone. Not covered: STDIN EOF during a call (the loop only reads STDIN between requests) and containers without `ext-pcntl` (stop with `docker kill`).
 
 ## Longer-Term Public Work
 

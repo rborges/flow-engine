@@ -39,6 +39,40 @@ The repository includes `.mcp.json`:
 }
 ```
 
+## Run In A Container Without Losing The Cache
+
+`docker run --rm -i ... php bin/engine.php mcp` runs as root with `HOME=/root`, so the state
+directory is `/root/.cache/flow-engine` inside a container that `--rm` discards. Every new session
+then pays the cold analysis again (minutes on a ~9k-file monorepo; a warm start is seconds). Persist
+the state with one of:
+
+```bash
+# Keep the default location, owned by your user
+docker run --rm -i --user "$(id -u):$(id -g)" -e HOME="$HOME" \
+  -v "$HOME/.cache/flow-engine:$HOME/.cache/flow-engine" \
+  -v "$PWD:/workspace:ro" flow-engine mcp
+
+# Or point the state anywhere writable by the container user
+mkdir -p /srv/fe-state
+docker run --rm -i --user "$(id -u):$(id -g)" -e FLOW_ENGINE_STATE_DIR=/srv/fe-state \
+  -v /srv/fe-state:/srv/fe-state -v "$PWD:/workspace:ro" flow-engine mcp
+```
+
+The state directory must be writable by the container user (`--user`), otherwise the cache is
+silently not reused. See [docker.md](docker.md).
+
+## First Call, Progress And Shutdown
+
+- The first call on a project (or after files change) analyzes the whole project. While it runs the
+  server writes `flow-engine: analysis: parsing files N/TOTAL` lines to STDERR (at most one every 2 s).
+  If the client sends `_meta.progressToken` in `tools/call`, the server also sends the same data as
+  `notifications/progress` (`progress`, `total`, `message`). STDOUT carries only JSON-RPC.
+- The server exits on STDIN EOF (read only between requests, not in the middle of a call), when its parent process goes away, and on SIGTERM/SIGINT, including in the
+  middle of an analysis (needs `ext-pcntl`, which the official `composer` image does not ship; there,
+  stop the container with `docker kill`).
+- `flow_lookup` with `targetType: node` takes a method id (`Class::method`). A class id (what `flow_find`
+  returns for `type: class`) is rejected with an error that lists the class's methods.
+
 ## Available Tools
 
 | Tool | Purpose |

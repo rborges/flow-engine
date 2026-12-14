@@ -77,6 +77,20 @@ The Compose service mounts:
 
 Both directories are local runtime data and are ignored by Git.
 
+## MCP server and the analysis cache
+
+A throwaway container (`--rm`) as root writes its cache to `/root/.cache/flow-engine` and loses it on
+exit, so every MCP session repeats the cold analysis. Run as your user and mount the state:
+
+```bash
+docker run --rm -i --user "$(id -u):$(id -g)" -e HOME="$HOME" \
+  -v "$HOME/.cache/flow-engine:$HOME/.cache/flow-engine" \
+  -v "$PWD:/workspace:ro" flow-engine mcp
+```
+
+or use `-e FLOW_ENGINE_STATE_DIR=<dir> -v <dir>:<dir>` with a directory writable by the container user.
+Details: [mcp.md](mcp.md#run-in-a-container-without-losing-the-cache).
+
 ## Notes
 
 - Mount analyzed projects read-only unless a command needs to create `flow-engine.json` or write local snapshots.
