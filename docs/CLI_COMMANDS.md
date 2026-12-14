@@ -168,6 +168,9 @@ are not nodes by design and are not reported. Go, Dart and PHP do not report dia
 
 Native `watch` recursively monitors configured source roots, adds newly created directories, and
 periodically checks content fingerprints so missed filesystem events do not become silent gaps.
+A batch of events that only touches ignored paths does not trigger that check; the next quiet
+interval still runs it. The engine's own source signature (part of the cache key) is hashed once
+per process, so heartbeats only fingerprint the project files.
 
 The router also registers commands meant for interactive or experimental use — `interactive` (guided menu), `compare`, `simulate`, and `appmap-diff`. They are not part of this stable reference yet and may change.
 

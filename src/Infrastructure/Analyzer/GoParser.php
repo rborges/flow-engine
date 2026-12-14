@@ -22,11 +22,19 @@ use FlowEngine\Domain\Flow\NodeIdCodec;
  */
 final class GoParser implements FileParser
 {
+    private \Closure $realpath;
+    private ?string $resolvedRoot = null;
+    /** @var array{file: string, path: string}|null Resolved path of the file being parsed. */
+    private ?array $resolvedFile = null;
+
+    /** @param (\Closure(string): (string|false))|null $realpath Replaces realpath() (tests count calls). */
     public function __construct(
         private readonly NodeFactory $nodeFactory,
         private readonly ?string $projectRoot = null,
+        ?\Closure $realpath = null,
     )
     {
+        $this->realpath = $realpath ?? static fn(string $path): string|false => realpath($path);
     }
 
     /**
@@ -34,6 +42,7 @@ final class GoParser implements FileParser
      */
     public function parse(string $file): array
     {
+        $this->resolvedFile = null;
         $content = @file_get_contents($file);
         if ($content === false) {
             return ['nodes' => [], 'edges' => []];
@@ -188,8 +197,12 @@ final class GoParser implements FileParser
             return $declaredPackage;
         }
 
-        $root = str_replace('\\', '/', rtrim(realpath($this->projectRoot) ?: $this->projectRoot, '/\\'));
-        $path = str_replace('\\', '/', realpath($file) ?: $file);
+        $this->resolvedRoot ??= str_replace('\\', '/', rtrim(($this->realpath)($this->projectRoot) ?: $this->projectRoot, '/\\'));
+        $root = $this->resolvedRoot;
+        if ($this->resolvedFile === null || $this->resolvedFile['file'] !== $file) {
+            $this->resolvedFile = ['file' => $file, 'path' => str_replace('\\', '/', ($this->realpath)($file) ?: $file)];
+        }
+        $path = $this->resolvedFile['path'];
 
         if (!str_starts_with($path, $root . '/')) {
             return $declaredPackage;

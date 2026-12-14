@@ -50,6 +50,40 @@ final class GoParserTest extends TestCase
 
     // -------------------------------------------------------------------------
 
+    public function test_resolves_realpath_once_per_file_not_per_declaration(): void
+    {
+        mkdir($this->tempDir . '/internal/users', 0777, true);
+        $file = $this->createTempFile('internal/users/service.go', <<<'GO'
+package users
+
+type UserService struct{}
+
+func (s *UserService) GetUser() {}
+func (s *UserService) ListUsers() {}
+func NewService() *UserService { return nil }
+GO);
+
+        $calls = [];
+        $parser = new GoParser(
+            new DefaultNodeFactory(),
+            $this->tempDir,
+            static function (string $path) use (&$calls): string|false {
+                $calls[] = $path;
+                return realpath($path);
+            },
+        );
+
+        $first = $parser->parse($file);
+        $parser->parse($file);
+
+        $this->assertCount(3, $first['nodes']);
+        $this->assertSame(2, count(array_keys($calls, $file, true)), 'one realpath per parse of the file');
+        $this->assertSame(1, count(array_keys($calls, $this->tempDir, true)), 'project root resolved once per parser');
+        $ids = array_map(static fn($n) => $n->id(), $first['nodes']);
+        $this->assertContains('go:~path~.internal.users.UserService::GetUser', $ids);
+    }
+
+
     public function test_detects_exported_package_function(): void
     {
         $file = $this->createTempFile('handlers.go', <<<'GO'
