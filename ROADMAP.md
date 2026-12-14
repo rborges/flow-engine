@@ -133,13 +133,15 @@ session through `docker run --rm -i composer:2 php bin/engine.php mcp`, on a 30-
   class took 322 s and 330 s in two fresh processes. Running the same container with
   `--user "$(id -u):$(id -g)" -e HOME="$HOME" -v "$HOME/.cache/flow-engine:$HOME/.cache/flow-engine"`
   made the first call 334 s and the same call in a new process 7.9 s (13 MB of state). Document the
-  state mount in `docs/docker.md` and `docs/mcp.md`, and have `doctor` (or a startup line on stderr) warn
-  when the state directory sits on an ephemeral root `HOME`.
-- **A cold first call blocks for minutes with no progress signal.** The client sees nothing for ~5.5 min
-  and cannot tell a slow index from a hang. Emit MCP progress notifications (or at least stderr lines with
+  state mount in `docs/docker.md` and `docs/mcp.md`, including the lighter option already supported by
+  `StateDirectory` (`-e FLOW_ENGINE_STATE_DIR=<dir> -v <dir>:<dir>`, writable by the container user),
+  and have `doctor` (or a startup line on stderr) warn when the state directory sits on an ephemeral
+  root `HOME`.
+- **A cold first call blocks for minutes with no progress signal.** The cold calls above took 322-334 s
+  with no output at all, which looks the same as a hang from the client side. Emit MCP progress notifications (or at least stderr lines with
   files parsed / total) during the initial analysis.
-- **`flow_lookup` with `targetType: node` on one method ran for more than 24 minutes at 100% CPU
-  (~650-760 MB RSS) without answering**, with a warm cache and default depth, for
+- **`flow_lookup` on one method never answered.** With `targetType: node` it ran for more than
+  24 minutes at 100% CPU (~650-760 MB RSS), with a warm cache and default depth, for
   `Application\Billing\UseCases\StartTrialUseCase::execute` (`fan_in: 1` according to `flow_find`).
   Seen twice; both runs were killed. A one-hop lookup on a method with one caller should be bounded by
   its neighborhood; add a time/node budget that returns a partial result with a warning instead of
@@ -148,7 +150,8 @@ session through `docker run --rm -i composer:2 php bin/engine.php mcp`, on a 30-
   Application\Billing\UseCases\StartTrialUseCase`). Either accept the class id (and list its methods) or
   make the error say that `node` expects `Class::method` and suggest the matches.
 - **Stopping the client does not stop the work.** When the MCP client goes away mid-call, `php` keeps
-  computing as PID 1 of the container (ignores SIGTERM; 39 min at 100% CPU until `docker kill`). Handle
+  computing as PID 1 of the container (it did not stop on SIGTERM; 39 min at 100% CPU until
+  `docker kill`). Handle
   stdin EOF and SIGTERM by aborting the current analysis and exiting.
 
 ## Longer-Term Public Work
