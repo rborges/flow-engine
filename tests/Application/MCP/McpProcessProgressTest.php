@@ -16,6 +16,9 @@ final class McpProcessProgressTest extends TestCase
 
     protected function setUp(): void
     {
+        if (!self::shellOnPath()) {
+            self::markTestSkipped('sh not found on PATH: these tests start the server through sh -c.');
+        }
         $this->dir = sys_get_temp_dir() . '/fe-mcp-progress-' . bin2hex(random_bytes(4));
         mkdir($this->dir . '/proj/src', 0777, true);
         mkdir($this->dir . '/state', 0777, true);
@@ -25,6 +28,9 @@ final class McpProcessProgressTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (!isset($this->dir) || !is_dir($this->dir)) {
+            return;
+        }
         $it = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($this->dir, \FilesystemIterator::SKIP_DOTS),
             \RecursiveIteratorIterator::CHILD_FIRST
@@ -129,5 +135,17 @@ final class McpProcessProgressTest extends TestCase
         $this->assertIsString(fgets($pipes[1]));
         fclose($pipes[0]);
         proc_close($proc);
+    }
+
+    private static function shellOnPath(): bool
+    {
+        $name = DIRECTORY_SEPARATOR === '\\' ? 'sh.exe' : 'sh';
+        foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $dir) {
+            if ($dir !== '' && is_file($dir . DIRECTORY_SEPARATOR . $name)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
