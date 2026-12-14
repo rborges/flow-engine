@@ -79,9 +79,73 @@ final class BudgetedTool
         if ($length <= $maxChars) {
             return $error;
         }
+        $json = $this->jsonWithinBudget($message, $maxChars);
+        if ($json !== null) {
+            return new \RuntimeException($json, 0, $error);
+        }
         $kept = $maxChars - 64;
         $suffix = ' … [error message truncated: ' . ($length - $kept) . ' chars omitted]';
 
         return new \RuntimeException(mb_substr($message, 0, $kept, 'UTF-8') . $suffix, 0, $error);
+    }
+
+    /**
+     * A JSON error object stays JSON: its lists lose items from the end (`<key>Omitted: n`), then its strings
+     * are shortened, until it fits; past that, only its kind and size. Null when the message is not a JSON object.
+     */
+    private function jsonWithinBudget(string $message, int $maxChars): ?string
+    {
+        $decoded = json_decode($message, true);
+        if (!is_array($decoded) || array_is_list($decoded)) {
+            return null;
+        }
+        $lists = array_keys(array_filter($decoded, static fn(mixed $value): bool => is_array($value) && array_is_list($value)));
+        $longest = max(array_map(static fn(mixed $value): int => is_array($value) ? count($value) : 0, $decoded + [0]));
+        for ($keep = $longest; $keep >= 0; $keep--) {
+            foreach ([null, 200, 80, 30] as $stringLimit) {
+                $fitted = $this->encodeIfFits($this->shrunkError($decoded, $lists, $keep, $stringLimit), $maxChars);
+                if ($fitted !== null) {
+                    return $fitted;
+                }
+            }
+        }
+
+        $kind = is_string($decoded['kind'] ?? null) ? mb_substr($decoded['kind'], 0, 100, 'UTF-8') : null;
+
+        return $this->encodeIfFits(
+            array_filter(['kind' => $kind, 'errorTruncated' => true, 'originalChars' => mb_strlen($message, 'UTF-8')]),
+            $maxChars
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $error
+     * @param list<string> $lists
+     * @return array<string, mixed>
+     */
+    private function shrunkError(array $error, array $lists, int $keep, ?int $stringLimit): array
+    {
+        $out = [];
+        foreach ($error as $key => $value) {
+            if (in_array($key, $lists, true) && count($value) > $keep) {
+                $out[$key] = array_slice($value, 0, $keep);
+                $out[$key . 'Omitted'] = count($value) - $keep;
+                continue;
+            }
+            if ($stringLimit !== null && is_string($value) && mb_strlen($value, 'UTF-8') > $stringLimit) {
+                $value = mb_substr($value, 0, $stringLimit, 'UTF-8') . '…';
+            }
+            $out[$key] = $value;
+        }
+
+        return $out;
+    }
+
+    /** @param array<string, mixed> $value */
+    private function encodeIfFits(array $value, int $maxChars): ?string
+    {
+        $encoded = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        return is_string($encoded) && mb_strlen($encoded, 'UTF-8') <= $maxChars ? $encoded : null;
     }
 }

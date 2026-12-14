@@ -2,7 +2,9 @@
 
 namespace Tests\Application\MCP;
 
+use FlowEngine\Application\MCP\BudgetedTool;
 use FlowEngine\Application\MCP\McpServer;
+use FlowEngine\Application\MCP\McpTool;
 use FlowEngine\Application\MCP\ResponseBudget;
 use PHPUnit\Framework\TestCase;
 
@@ -111,6 +113,58 @@ class McpResponseBudgetTest extends TestCase
         $this->assertTrue($response['isError']);
         $this->assertLessThanOrEqual(ResponseBudget::MIN_MAX_CHARS, mb_strlen($response['content'][0]['text'], 'UTF-8'));
         $this->assertStringContainsString('error message truncated', $response['content'][0]['text']);
+    }
+
+    public function test_ambiguous_target_error_stays_json_within_the_budget(): void
+    {
+        $arguments = ['project' => $this->project, 'node' => 'cancel'];
+        $plain = $this->call('flow_impact', $arguments)['content'][0]['text'];
+        $full = json_decode($plain, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertGreaterThan(ResponseBudget::MIN_MAX_CHARS, mb_strlen($plain, 'UTF-8'), 'fixture too small');
+
+        $response = $this->call('flow_impact', $arguments + ['max_chars' => ResponseBudget::MIN_MAX_CHARS]);
+
+        $this->assertTrue($response['isError']);
+        $text = $response['content'][0]['text'];
+        $this->assertLessThanOrEqual(ResponseBudget::MIN_MAX_CHARS, mb_strlen($text, 'UTF-8'));
+        $error = json_decode($text, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('node_target_unresolved', $error['kind']);
+        $this->assertSame($full['ambiguousTotal'], $error['ambiguousTotal']);
+        $this->assertGreaterThan(0, $error['ambiguousOmitted']);
+        $this->assertSame(count($full['ambiguous']), count($error['ambiguous']) + $error['ambiguousOmitted']);
+        $this->assertSame(array_slice($full['ambiguous'], 0, count($error['ambiguous'])), $error['ambiguous']);
+    }
+
+    public function test_large_json_error_is_cut_by_list_items_and_strings_not_by_characters(): void
+    {
+        $payload = [
+            'kind' => 'node_target_unresolved',
+            'query' => str_repeat('q', 900),
+            'didYouMean' => array_map(static fn(int $i): string => "App\\Service\\Candidate{$i}::handle", range(1, 200)),
+            'hint' => 'No node matches this target.',
+        ];
+        $tool = (new BudgetedTool())->decorate(new McpTool(
+            name: 'boom',
+            description: 'throws a large JSON error',
+            inputSchema: ['type' => 'object', 'properties' => []],
+            handler: static fn(array $args): string => throw new \InvalidArgumentException(
+                json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)
+            ),
+        ));
+
+        try {
+            ($tool->handler)(['max_chars' => ResponseBudget::MIN_MAX_CHARS]);
+            $this->fail('the handler error must propagate');
+        } catch (\Throwable $e) {
+            $message = $e->getMessage();
+        }
+
+        $this->assertLessThanOrEqual(ResponseBudget::MIN_MAX_CHARS, mb_strlen($message, 'UTF-8'));
+        $error = json_decode($message, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('node_target_unresolved', $error['kind']);
+        $this->assertSame('No node matches this target.', $error['hint']);
+        $this->assertSame(200, count($error['didYouMean']) + $error['didYouMeanOmitted']);
+        $this->assertLessThan(900, mb_strlen($error['query'], 'UTF-8'));
     }
 
     /** @param array<string, mixed> $arguments */

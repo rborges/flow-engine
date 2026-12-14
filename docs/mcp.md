@@ -216,7 +216,11 @@ comes back unchanged. A result that does not fit comes back as a JSON envelope t
 - Markdown and text digest: `{"head", "lineCut", "linesShown", "linesOmitted", "charsOmitted"}`. `head` is an exact
   prefix of the result cut at a line boundary; only when the first line alone does not fit it is cut inside the line,
   with `lineCut: true` and `linesShown: 0`.
-- Errors honour the budget too: a longer error message ends with `… [error message truncated: N chars omitted]`.
+- Errors honour the budget too. A JSON error (an ambiguous or unknown `node`/`target`, for example) stays valid JSON:
+  its lists keep their first items and a sibling `<key>Omitted` counts the rest (`ambiguousOmitted`,
+  `didYouMeanOmitted`), then long strings are shortened with `…`; if even that does not fit, only
+  `{"kind", "errorTruncated": true, "originalChars"}` remains. Any other longer error message ends with
+  `… [error message truncated: N chars omitted]`.
 
 To read the full result, call the same tool with the same arguments plus `continuation.arguments`. Each call returns
 a raw window of the result, as a JSON envelope that fits `max_chars`:
