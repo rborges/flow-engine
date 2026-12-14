@@ -178,7 +178,7 @@ final class FlowDiagramGenerator
         }
         $edgesSeen = [];
         foreach ($flow->edges() as $edge) {
-            if (!in_array($edge->type(), ['method_call', 'static_call', 'instantiation', 'wp_hook', 'import_call', 'via_callable'], true)) {
+            if (!in_array($edge->type(), ['method_call', 'static_call', 'instantiation', 'wp_hook', 'import_call', 'via_callable', 'event_listener'], true)) {
                 continue;
             }
             if (!isset($nodeClassMap[$edge->from()]) || !isset($nodeClassMap[$edge->to()])) {
@@ -374,6 +374,7 @@ final class FlowDiagramGenerator
             'wp_hook'        => 'hook',
             'function_call'  => 'fn',
             'via_callable'   => 'callable',
+            'event_listener' => 'event',
             default          => '',
         };
     }

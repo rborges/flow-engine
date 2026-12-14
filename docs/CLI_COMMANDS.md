@@ -21,7 +21,12 @@ a local baseline, or integration with AI tooling.
 
 ## Setup
 
-- `init <path>`: create `flow-engine.json`.
+- `init <path>`: create `flow-engine.json`. For PHP projects `scan.include` lists the roots of
+  `composer.json` `autoload.psr-4` and `autoload.classmap` (existing directories, relative, never
+  `vendor`), plus `app`, `application`, `routes` and `config` when they contain PHP, without
+  duplicates or folders nested inside another listed folder. Without any of those it falls back to
+  `src`, or the project root when there is no `src`. Analysis warns when a `psr-4` root is left out
+  of `scan.include` later (see [mcp](mcp.md#caller-evidence)).
 - `doctor <path>`: validate configuration.
 - `analyze <path>`: build the dependency graph. The JSON carries `parseDiagnostics` (see
   [Parse coverage](#parse-coverage)).

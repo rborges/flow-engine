@@ -24,6 +24,7 @@ final readonly class NodeImpactReportDTO
      * @param array<int, array<string, mixed>> $potentialBugs Bug entries from BugReportDTO (optional)
      * @param array<string, mixed> $metadata Optional transport metadata
      * @param array<string, mixed> $callerEvidence CallerEvidence::payload(): fanInIsLowerBound, inferredCallers, possibleCallers, possibleCallersTotal
+     * @param array<int, array<string, mixed>> $siblingListeners EventListeners::siblings(): per event the node listens to, its order and the other listeners; empty (and omitted from the payload) when the node is not an event listener
      */
     public function __construct(
         public string $nodeId,
@@ -40,6 +41,7 @@ final readonly class NodeImpactReportDTO
         public array $potentialBugs = [],
         public array $metadata = [],
         public array $callerEvidence = [],
+        public array $siblingListeners = [],
     ) {
     }
 
@@ -64,6 +66,10 @@ final readonly class NodeImpactReportDTO
         ];
 
         $payload = array_merge($payload, $this->callerEvidence);
+
+        if ($this->siblingListeners !== []) {
+            $payload['siblingListeners'] = $this->siblingListeners;
+        }
 
         if ($this->metadata !== []) {
             $payload['metadata'] = $this->metadata;

@@ -47,6 +47,7 @@ use FlowEngine\Infrastructure\Cache\FlowSnapshotSerializer;
 use FlowEngine\Infrastructure\Cache\PerFileCache;
 use FlowEngine\Infrastructure\Cache\ReportCache;
 use FlowEngine\Infrastructure\Cache\AnalysisSignature;
+use FlowEngine\Infrastructure\Docker\DockerScriptEntrypoints;
 use FlowEngine\Infrastructure\Context\DefaultProjectContextFactory;
 use FlowEngine\Infrastructure\Context\DefaultFrameworkDetector;
 use FlowEngine\Infrastructure\Repository\AstFlowRepository;
@@ -131,6 +132,9 @@ final class Container
     private ?ExecutionMonitor $monitor = null;
     private ?AnalysisSessionStore $sessionStore = null;
 
+    /** @var string[] Commands of Dockerfile/compose that run a Python file the analysis could not place in the project */
+    private array $dockerScriptWarnings = [];
+
     public function __construct(string $projectPath, bool $allowReadOnlyInference = false, bool $useCache = true)
     {
         /* 1. Config */
@@ -151,7 +155,19 @@ final class Container
         /* 3. Framework detection */
         $frameworkDetector = new DefaultFrameworkDetector();
         $framework = $frameworkDetector->detect($this->context);
+        // The entry block of a Python script run by a Dockerfile/compose command is part of what the
+        // parser emits, but those files are not scanned sources: their effect joins the cache key.
+        // Only a scan that reads Python can use them: without it the Dockerfile/compose walk is skipped.
+        $pythonScriptEntries = [];
+        if (in_array('py', array_map('strtolower', $this->context->extensions()), true)) {
+            $dockerScripts = new DockerScriptEntrypoints();
+            $pythonScriptEntries = $dockerScripts->pythonFiles($this->config->rootPath(), $this->context->ignoredPaths());
+            $this->dockerScriptWarnings = $dockerScripts->warnings();
+        }
         $this->analysisContext = $framework->value();
+        if ($pythonScriptEntries !== []) {
+            $this->analysisContext .= '|python-scripts:' . DockerScriptEntrypoints::fingerprint($pythonScriptEntries);
+        }
 
         /* 4. Visibility policy (governança) */
         $this->visibilityPolicy = new ConfigurableNodeVisibilityPolicy(
@@ -173,7 +189,8 @@ final class Container
         $parserMaps = $languageSupportCatalog->parserMaps(
             $nodeFactory,
             $this->config->rootPath(),
-            $this->config->livewireNamespace()
+            $this->config->livewireNamespace(),
+            $pythonScriptEntries
         );
 
         $parser = new MultiLanguageParser(
@@ -275,6 +292,7 @@ final class Container
             $this->flowRepository->scanWarnings(),
             $this->flowRepository->cacheWarnings(),
             $this->flowRepository->analysisWarnings(),
+            $this->dockerScriptWarnings,
         );
         $duplicates = $this->flowRepository->duplicateIds();
 

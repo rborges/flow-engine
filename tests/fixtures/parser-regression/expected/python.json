@@ -63,6 +63,12 @@
             "type": "py_call"
         },
         {
+            "from": "python:service::__main__",
+            "to": "python:service::build_user",
+            "method": "build_user",
+            "type": "py_call"
+        },
+        {
             "from": "python:service::build_user",
             "to": "helpers::clean_name",
             "method": "clean_name",

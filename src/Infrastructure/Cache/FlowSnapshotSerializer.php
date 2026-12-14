@@ -4,7 +4,7 @@ namespace FlowEngine\Infrastructure\Cache;
 
 use FlowEngine\Application\DTO\EdgeDTO;
 use FlowEngine\Application\DTO\NodeDTO;
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 use FlowEngine\Domain\Contracts\Flow as FlowContract;
 use FlowEngine\Domain\Contracts\FlowSnapshotExporterPort;
 use FlowEngine\Domain\Flow\Edge;

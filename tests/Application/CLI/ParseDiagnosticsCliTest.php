@@ -60,9 +60,9 @@ final class ParseDiagnosticsCliTest extends TestCase
         }
     }
 
-    public function test_typescript_export_default_class_shows_up_in_analyze_and_nodes_diagnostics(): void
+    public function test_typescript_anonymous_default_class_shows_up_in_analyze_and_nodes_diagnostics(): void
     {
-        $project = $this->project('typescript', 'a.ts', "export default class Foo {\n  bar() { return 1; }\n}\nexport function ok() {}\n");
+        $project = $this->project('typescript', 'a.ts', "export default class {\n  bar() { return 1; }\n}\nexport function ok() {}\n");
 
         foreach (['analyze', 'nodes'] as $command) {
             [, $stdout] = $this->runCli([$command, $project]);
@@ -70,7 +70,7 @@ final class ParseDiagnosticsCliTest extends TestCase
             $payload = json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
             $this->assertSame(1, $payload['parseDiagnostics']['total'], $command);
             $this->assertSame(
-                ['file' => 'src/a.ts', 'line' => 1, 'text' => 'export default class Foo {'],
+                ['file' => 'src/a.ts', 'line' => 1, 'text' => 'export default class {'],
                 $payload['parseDiagnostics']['items'][0],
                 $command,
             );

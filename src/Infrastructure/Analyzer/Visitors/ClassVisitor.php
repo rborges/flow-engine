@@ -66,6 +66,11 @@ final class ClassVisitor implements NodeVisitor
         $fqn = $context->resolveFQN($className);
         $context->setClass($fqn);
 
+        // Propriedades tipadas (declaradas ou promovidas no construtor): coletadas aqui,
+        // e não na ordem da travessia, porque a declaração pode vir depois do método que a usa.
+        $this->declarePropertyTypes($node, $context);
+        PropertyAssignmentScanner::declare($node, $context);
+
         // Extrair atributos PHP 8 da classe (#[Controller], #[AsCommand], etc.)
         $context->setClassAttributes($this->extractAttributeNames($node->attrGroups));
 
@@ -89,6 +94,39 @@ final class ClassVisitor implements NodeVisitor
         if ($node->implements) {
             foreach ($node->implements as $interface) {
                 $this->processInterfaceImplementation($interface, $context);
+            }
+        }
+    }
+
+    /**
+     * Registra o tipo de `$this->prop` para cada propriedade de instância com tipo de classe
+     * (`private Mailer $mailer;`, `?Mailer`, union) e para cada parâmetro promovido do construtor.
+     */
+    private function declarePropertyTypes(Node\Stmt\ClassLike $class, VisitorContext $context): void
+    {
+        foreach ($class->getProperties() as $property) {
+            if ($property->isStatic()) {
+                continue;
+            }
+
+            $binding = TypeNodeResolver::resolve($property->type, $context);
+            if ($binding === null) {
+                continue;
+            }
+
+            foreach ($property->props as $item) {
+                $context->setPropertyBinding($item->name->toString(), $binding);
+            }
+        }
+
+        foreach ($class->getMethod('__construct')?->params ?? [] as $param) {
+            if (!$param->isPromoted() || !$param->var instanceof Node\Expr\Variable || !is_string($param->var->name)) {
+                continue;
+            }
+
+            $binding = TypeNodeResolver::resolve($param->type, $context);
+            if ($binding !== null) {
+                $context->setPropertyBinding($param->var->name, $binding);
             }
         }
     }
@@ -271,6 +309,8 @@ final class ClassVisitor implements NodeVisitor
         $context->setClass($fqn);
         $context->setClassIsTrait(true);
         $context->setClassAttributes([]);
+        $this->declarePropertyTypes($node, $context);
+        PropertyAssignmentScanner::declare($node, $context);
 
         foreach ($node->getTraitUses() as $traitUse) {
             $this->processTraitUse($traitUse, $context);

@@ -170,6 +170,18 @@ GO);
         self::assertNotSame($hyphenId, $underscoreId);
     }
 
+    public function test_module_segments_decode_back_to_the_directory_names(): void
+    {
+        $directory = $this->tempDir . '/cmd/my-app_v2';
+        mkdir($directory, 0777, true);
+        file_put_contents($directory . '/main.go', "package main\n\nfunc Run() {}\n");
+
+        $class = $this->makeParser()->parse($directory . '/main.go')['nodes'][0]->class();
+
+        self::assertSame('~path~.cmd.my_2Dapp_5Fv2@main', $class);
+        self::assertSame('~path~.cmd.my-app_v2@main', \FlowEngine\Domain\Flow\NodeIdCodec::decodeGoModule($class));
+    }
+
     public function test_external_test_package_in_same_directory_has_distinct_id(): void
     {
         $directory = $this->tempDir . '/pkg/auth';

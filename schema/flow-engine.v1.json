@@ -23,7 +23,7 @@
       "properties": {
         "type": {
           "type": "string",
-          "enum": ["composer", "wordpress", "custom", "flutter", "python", "typescript"],
+          "enum": ["composer", "wordpress", "custom", "flutter", "python", "typescript", "go", "dart"],
           "description": "Project context type"
         },
         "autoload": {
