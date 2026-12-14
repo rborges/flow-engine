@@ -33,6 +33,10 @@
                     "offset": {
                         "type": "integer",
                         "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
                     }
                 }
             },
@@ -86,6 +90,10 @@
                     "offset": {
                         "type": "integer",
                         "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
                     }
                 }
             },
@@ -154,6 +162,10 @@
                     "offset": {
                         "type": "integer",
                         "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
                     }
                 },
                 "required": [
@@ -203,6 +215,10 @@
                     "offset": {
                         "type": "integer",
                         "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
                     }
                 },
                 "required": [
@@ -245,6 +261,10 @@
                     "offset": {
                         "type": "integer",
                         "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
                     }
                 },
                 "required": [
@@ -279,6 +299,10 @@
                     "offset": {
                         "type": "integer",
                         "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
                     }
                 },
                 "required": [
@@ -314,6 +338,10 @@
                     "offset": {
                         "type": "integer",
                         "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
                     }
                 },
                 "required": [
@@ -349,6 +377,10 @@
                     "offset": {
                         "type": "integer",
                         "description": "Optional character offset into the full result, used with max_chars (from `continuation.arguments`)."
+                    },
+                    "expect_hash": {
+                        "type": "string",
+                        "description": "Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). If the result changed since, the call fails asking to restart from offset 0."
                     }
                 },
                 "required": [

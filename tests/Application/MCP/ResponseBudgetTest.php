@@ -71,7 +71,10 @@ class ResponseBudgetTest extends TestCase
         $this->assertNotEmpty($digest['items']);
         $this->assertSame($items[0], $digest['items'][0]);
         $this->assertSame(500, count($digest['items']) + $digest['itemsOmitted']);
-        $this->assertSame(['max_chars' => 2000, 'offset' => 0], $envelope['continuation']['arguments']);
+        $this->assertSame(
+            ['max_chars' => 2000, 'offset' => 0, 'expect_hash' => $envelope['originalHash']],
+            $envelope['continuation']['arguments']
+        );
     }
 
     public function test_json_digest_marks_shortened_strings(): void
@@ -198,6 +201,35 @@ class ResponseBudgetTest extends TestCase
             $out = $this->budget->apply($text, $max, null);
             $this->assertLessThanOrEqual($max, mb_strlen($out, 'UTF-8'), "max_chars {$max}");
             $this->assertTrue($this->decode($out)['truncated']);
+        }
+    }
+
+    public function test_window_continuation_carries_the_hash_of_the_original(): void
+    {
+        $text = str_repeat('abcdef', 400);
+        $first = $this->decode($this->budget->apply($text, 512, null));
+        $arguments = $first['continuation']['arguments'];
+        $this->assertSame($first['originalHash'], $arguments['expect_hash']);
+
+        $window = $this->decode($this->budget->apply($text, 512, $arguments['offset'], $arguments['expect_hash']));
+
+        $this->assertSame($first['originalHash'], $window['continuation']['arguments']['expect_hash']);
+        $this->assertSame($window['offset'] + mb_strlen($window['chunk']), $window['continuation']['arguments']['offset']);
+    }
+
+    public function test_window_of_an_output_that_changed_is_an_explicit_error_within_the_budget(): void
+    {
+        $first = $this->decode($this->budget->apply(str_repeat('abcdef', 400), 512, null));
+        $arguments = $first['continuation']['arguments'];
+        $changed = str_repeat('abcdeg', 400);
+
+        try {
+            $this->budget->apply($changed, 512, $arguments['offset'], $arguments['expect_hash']);
+            $this->fail('a window of a different output must not be returned');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('output changed since the first window', $e->getMessage());
+            $this->assertStringContainsString('restart from offset 0', $e->getMessage());
+            $this->assertLessThanOrEqual(512, mb_strlen($e->getMessage(), 'UTF-8'));
         }
     }
 

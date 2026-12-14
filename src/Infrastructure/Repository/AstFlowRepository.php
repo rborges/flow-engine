@@ -32,6 +32,8 @@ final class AstFlowRepository implements FlowRepository
 {
     private ?Flow $flow = null;
     private ?string $cacheHash = null;
+    /** Unix time the analysis behind the flow was made: when the cached flow was built, on a cache hit. */
+    private ?int $analyzedAt = null;
 
     /** @var string[] */
     private array $duplicateIds = [];
@@ -104,6 +106,7 @@ final class AstFlowRepository implements FlowRepository
             $this->assertSourceStateUnchanged($sourceFingerprints, $configPath, $configFingerprint);
             $this->flow = $cachedFlow['flow'];
             $this->cacheHash = $cachedFlow['hash'];
+            $this->analyzedAt = $cachedFlow['generatedAt'] ?? time();
             $this->duplicateIds = $cachedFlow['duplicateIds'];
             $this->analysisWarnings = $cachedFlow['analysisWarnings'];
             $this->parseDiagnostics = $cachedFlow['parseDiagnostics'];
@@ -301,6 +304,7 @@ final class AstFlowRepository implements FlowRepository
 
         $this->assertSourceStateUnchanged($sourceFingerprints, $configPath, $configFingerprint);
         $this->perFileCache?->save($newMap);
+        $analyzedAt = time();
 
         if ($this->cache) {
             $cacheHash = $this->cache->saveFlow(
@@ -313,6 +317,7 @@ final class AstFlowRepository implements FlowRepository
                 $configFingerprint,
                 $analysisWarnings,
                 $parseDiagnostics,
+                $analyzedAt,
             );
         }
 
@@ -322,6 +327,7 @@ final class AstFlowRepository implements FlowRepository
         $this->analysisWarnings = $analysisWarnings;
         $this->parseDiagnostics = $parseDiagnostics;
         $this->cacheHash = $cacheHash ?? null;
+        $this->analyzedAt = $analyzedAt;
     }
 
     /**
@@ -588,6 +594,12 @@ final class AstFlowRepository implements FlowRepository
     public function cacheHash(): ?string
     {
         return $this->cacheHash;
+    }
+
+    /** Unix time of the analysis behind the flow (null before analyze()); stable across loads of the same cache. */
+    public function analyzedAt(): ?int
+    {
+        return $this->analyzedAt;
     }
 
     /**

@@ -30,7 +30,8 @@ final class ResponseBudget
         }
     }
 
-    public function apply(string $text, int $maxChars, ?int $offset): string
+    /** @param ?string $expectHash `originalHash` of the output the window must come from (from `continuation.arguments`) */
+    public function apply(string $text, int $maxChars, ?int $offset, ?string $expectHash = null): string
     {
         $this->assertMaxChars($maxChars);
 
@@ -45,6 +46,13 @@ final class ResponseBudget
             'originalChars' => mb_strlen($text, 'UTF-8'),
             'originalHash' => substr(hash('sha256', $text), 0, 16),
         ];
+
+        if ($offset !== null && $expectHash !== null && !hash_equals($base['originalHash'], $expectHash)) {
+            throw new \InvalidArgumentException(
+                "The output changed since the first window (originalHash is now {$base['originalHash']}, expect_hash was "
+                . mb_substr($expectHash, 0, 32, 'UTF-8') . "): restart from offset 0 with expect_hash {$base['originalHash']}."
+            );
+        }
 
         return $offset === null
             ? $this->digest($text, $base, $maxChars)
@@ -66,12 +74,21 @@ final class ResponseBudget
                 'truncated' => $offset > 0 || $end < $total,
                 'offset' => $offset,
                 'chunk' => mb_substr($text, $offset, $length, 'UTF-8'),
-                'continuation' => $end < $total ? ['arguments' => ['max_chars' => $maxChars, 'offset' => $end]] : null,
+                'continuation' => $end < $total ? ['arguments' => $this->continuation($maxChars, $end, $base)] : null,
             ]);
         };
 
         return $this->largestFitting(0, $total - $offset, $build, $maxChars)
             ?? throw new \LogicException('The window envelope does not fit max_chars.');
+    }
+
+    /**
+     * @param array<string, mixed> $base
+     * @return array{max_chars: int, offset: int, expect_hash: string}
+     */
+    private function continuation(int $maxChars, int $offset, array $base): array
+    {
+        return ['max_chars' => $maxChars, 'offset' => $offset, 'expect_hash' => $base['originalHash']];
     }
 
     /** @param array<string, mixed> $base */
@@ -81,7 +98,7 @@ final class ResponseBudget
         $format = $decoded !== null ? 'json' : (preg_match('/^(#{1,6} |```)/m', $text) === 1 ? 'markdown' : 'text');
         $base += [
             'format' => $format,
-            'continuation' => ['arguments' => ['max_chars' => $maxChars, 'offset' => 0]],
+            'continuation' => ['arguments' => $this->continuation($maxChars, 0, $base)],
         ];
 
         $fitted = $decoded !== null

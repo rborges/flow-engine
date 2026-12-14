@@ -18,10 +18,21 @@ use FlowEngine\Domain\Flow\TraceDirection;
 
 final class ProjectLookupBuilder
 {
+    /** ISO 8601 time of the analysis, for the `Generated:` line of diagrams; now when unset. */
+    private ?string $generatedAt = null;
+
     public function __construct(
         private ?ProjectMapBuilder $mapBuilder = null
     ) {
         $this->mapBuilder ??= new ProjectMapBuilder();
+    }
+
+    public function withAnalysisTimestamp(string $generatedAt): self
+    {
+        $copy = clone $this;
+        $copy->generatedAt = $generatedAt;
+
+        return $copy;
     }
 
     public function lookupProject(
@@ -1288,7 +1299,7 @@ final class ProjectLookupBuilder
     private function mermaidMarkdown(string $title, string $root, string $mermaid): string
     {
         $markdown  = "# {$title}\n\n";
-        $markdown .= 'Generated: ' . date('c') . "\n";
+        $markdown .= 'Generated: ' . ($this->generatedAt ?? date('c')) . "\n";
         $markdown .= 'Root: ' . $root . "\n\n";
         $markdown .= "```mermaid\n{$mermaid}\n```\n";
 

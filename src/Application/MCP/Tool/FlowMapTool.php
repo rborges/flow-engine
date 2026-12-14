@@ -71,7 +71,7 @@ final class FlowMapTool implements McpToolUnit
         [$container, $stalenessReport] = $this->projects->prepare($projectPath);
         $capabilities = $this->singleProjectCapabilities($container);
 
-        $payload = $builder->buildForProject($projectPath, $container->getFlow(), $capabilities, $mode, $depth, $extraWarnings)->toArray();
+        $payload = $builder->buildForProject($projectPath, $container->getFlow(), $capabilities, $mode, $depth, $extraWarnings, $container->analysisTimestamp())->toArray();
         $payload = $this->output->attachProjectWarnings($payload, $container, $stalenessReport);
         $payload['parseDiagnostics'] = $container->parseDiagnostics();
 

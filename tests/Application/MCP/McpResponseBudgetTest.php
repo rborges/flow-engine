@@ -167,6 +167,43 @@ class McpResponseBudgetTest extends TestCase
         $this->assertLessThan(900, mb_strlen($error['query'], 'UTF-8'));
     }
 
+    public function test_window_with_a_stale_expect_hash_is_an_error(): void
+    {
+        $arguments = ['project' => $this->project, 'mode' => 'full', 'max_chars' => ResponseBudget::MIN_MAX_CHARS];
+
+        $response = $this->call('flow_map', $arguments + ['offset' => 0, 'expect_hash' => '0000000000000000']);
+
+        $this->assertTrue($response['isError']);
+        $this->assertStringContainsString('output changed since the first window', $response['content'][0]['text']);
+    }
+
+    public function test_expect_hash_without_max_chars_is_a_clear_error(): void
+    {
+        $response = $this->call('flow_map', ['project' => $this->project, 'expect_hash' => 'abc']);
+
+        $this->assertTrue($response['isError']);
+        $this->assertSame('expect_hash requires max_chars and offset.', $response['content'][0]['text']);
+    }
+
+    public function test_map_and_diagram_are_stable_across_calls_over_the_same_analysis(): void
+    {
+        $map = ['project' => $this->project, 'mode' => 'full'];
+        $diagram = [
+            'project' => $this->project,
+            'targetType' => 'entrypoint',
+            'target' => 'App\\Http\\Controller0::handle',
+            'format' => 'diagram',
+            'depth' => 3,
+        ];
+        $firstMap = $this->call('flow_map', $map)['content'][0]['text'];
+        $firstDiagram = $this->call('flow_lookup', $diagram)['content'][0]['text'];
+
+        sleep(1); // the timestamps in both outputs have second precision
+
+        $this->assertSame($firstMap, $this->call('flow_map', $map)['content'][0]['text']);
+        $this->assertSame($firstDiagram, $this->call('flow_lookup', $diagram)['content'][0]['text']);
+    }
+
     /** @param array<string, mixed> $arguments */
     private function assertWalksBack(string $tool, array $arguments, ?string $format): void
     {

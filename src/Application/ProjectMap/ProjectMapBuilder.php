@@ -17,8 +17,9 @@ final class ProjectMapBuilder
     /**
      * @param array<string, mixed> $capabilities
      * @param string[] $extraWarnings  Extra warnings to prepend (e.g. include_hotspots deprecation).
+     * @param ?string $analysisTimestamp when the analysis behind $flow was made; now when omitted
      */
-    public function buildForProject(string $projectRoot, FlowContract $flow, array $capabilities, string $mode = 'summary', int $depth = 1, array $extraWarnings = []): ProjectMapDTO
+    public function buildForProject(string $projectRoot, FlowContract $flow, array $capabilities, string $mode = 'summary', int $depth = 1, array $extraWarnings = [], ?string $analysisTimestamp = null): ProjectMapDTO
     {
         $depth = max(1, $depth);
         $mode = $mode === 'full' ? 'full' : 'summary';
@@ -88,7 +89,7 @@ final class ProjectMapBuilder
             project: [
                 'name' => basename(rtrim($projectRoot, DIRECTORY_SEPARATOR)),
                 'root' => $projectRoot,
-                'analysisTimestamp' => date('c'),
+                'analysisTimestamp' => $analysisTimestamp ?? date('c'),
                 'languages' => $capabilities['detectedProjectLanguages'] ?? $this->projectLanguages($flow),
                 'detectedFrameworks' => $this->projectFrameworks($flow, $projectRoot),
                 'callResolution' => (new CallResolution())->summarize($flow),

@@ -196,13 +196,14 @@ in `flow_context`, `limit` in the search tools) keep working and are applied fir
 |---|---|
 | `max_chars` | Maximum length of the returned text, in characters (Unicode code points, never a split multibyte character). Minimum `512`; a lower value is rejected with `max_chars must be at least 512.` |
 | `offset` | Character offset into the full result. Only valid with `max_chars` (`offset requires max_chars.` otherwise). |
+| `expect_hash` | `originalHash` of the result the window must come from. Only valid with `max_chars` and `offset` (`expect_hash requires max_chars and offset.` otherwise). |
 
 Without `max_chars` the response is exactly what it was before. With `max_chars` and a result that fits, the result
 comes back unchanged. A result that does not fit comes back as a JSON envelope that always fits:
 
 ```json
 {"truncated": true, "maxChars": 2000, "originalChars": 48211, "originalHash": "9f2c4e1ab0d37c55",
- "format": "json", "continuation": {"arguments": {"max_chars": 2000, "offset": 0}},
+ "format": "json", "continuation": {"arguments": {"max_chars": 2000, "offset": 0, "expect_hash": "9f2c4e1ab0d37c55"}},
  "digest": {"kind": "project_map", "nodes": [{"id": "App\\Http\\OrderController::store"}], "nodesOmitted": 311},
  "omitted": {"items": 311, "keys": 0, "stringsShortened": 0, "containersCollapsed": 0}}
 ```
@@ -227,12 +228,18 @@ a raw window of the result, as a JSON envelope that fits `max_chars`:
 
 ```json
 {"truncated": true, "maxChars": 2000, "originalChars": 48211, "originalHash": "9f2c4e1ab0d37c55",
- "offset": 0, "chunk": "{\"kind\":\"project_map\", ...", "continuation": {"arguments": {"max_chars": 2000, "offset": 1873}}}
+ "offset": 0, "chunk": "{\"kind\":\"project_map\", ...", "continuation": {"arguments": {"max_chars": 2000, "offset": 1873, "expect_hash": "9f2c4e1ab0d37c55"}}}
 ```
 
 Concatenating the `chunk` values until `continuation` is `null` gives back the original text exactly. The server keeps
-no state: each call recomputes the result and slices it, so a window with an `originalHash` different from the first
-one means the project changed between calls (start again). `truncated` is `false` only for a window that holds the
+no state: each call recomputes the result and slices it. `continuation.arguments` carries the `originalHash` of the
+first result as `expect_hash`; when the recomputed result has another hash, the call fails with
+`The output changed since the first window (...): restart from offset 0 with expect_hash <new hash>.` instead of
+returning a window that would not join the earlier ones. The timestamps in a result (`analysisTimestamp` of
+`flow_map`, `Generated:` of a `flow_lookup` diagram) are the time of the analysis, that is when the cached flow was
+built, so windows read over the same cache have the same hash; a change in the project between windows makes the
+cache rebuild and the reading start again. The catalog scope has no single cached flow: its `analysisTimestamp` is the
+time of the call, so a catalog reading that crosses a second boundary starts again. `truncated` is `false` only for a window that holds the
 whole result. Invalid UTF-8 in a result is replaced by U+FFFD inside the envelope.
 
 ## Tool Annotations

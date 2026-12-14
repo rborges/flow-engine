@@ -548,6 +548,14 @@ final class Container
         return $this->flowRepository->getFlow();
     }
 
+    /** ISO 8601 time of the analysis behind getFlow(): the build time of the cached flow it was loaded from. */
+    public function analysisTimestamp(): string
+    {
+        $this->flowRepository->getFlow();
+
+        return date('c', $this->flowRepository->analyzedAt() ?? time());
+    }
+
     public function explainNodeGovernance(): ExplainNodeGovernance
     {
         return new ExplainNodeGovernance(

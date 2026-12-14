@@ -235,6 +235,7 @@ DESC . ' ' . $this->supportSummary,
         $projectPath = $this->arguments->normalizeProjectPath((string) ($args['project'] ?? ''));
         $this->arguments->assertProjectPathExists($projectPath);
         [$container, $stalenessReport] = $this->projects->prepare($projectPath);
+        $builder = $builder->withAnalysisTimestamp($container->analysisTimestamp());
         $flow = $container->getFlow();
 
         // Expand "all" for project
@@ -323,6 +324,7 @@ DESC . ' ' . $this->supportSummary,
         $projectPath = $this->arguments->normalizeProjectPath((string) ($args['project'] ?? ''));
         $this->arguments->assertProjectPathExists($projectPath);
         [$container, $stalenessReport] = $this->projects->prepare($projectPath);
+        $builder = $builder->withAnalysisTimestamp($container->analysisTimestamp());
 
         $flow = $container->getFlow();
         $resolution = null;

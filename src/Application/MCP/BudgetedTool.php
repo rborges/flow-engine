@@ -2,7 +2,7 @@
 
 namespace FlowEngine\Application\MCP;
 
-/** Gives a tool the optional `max_chars` and `offset` arguments and holds its result, errors included, to the budget. */
+/** Gives a tool the optional `max_chars`, `offset` and `expect_hash` arguments and holds its result, errors included, to the budget. */
 final class BudgetedTool
 {
     public function __construct(private ResponseBudget $budget = new ResponseBudget()) {}
@@ -19,6 +19,11 @@ final class BudgetedTool
         $schema['properties']['offset'] = [
             'type' => 'integer',
             'description' => 'Optional character offset into the full result, used with max_chars (from `continuation.arguments`).',
+        ];
+        $schema['properties']['expect_hash'] = [
+            'type' => 'string',
+            'description' => 'Optional `originalHash` the window must come from, used with offset (from `continuation.arguments`). '
+                . 'If the result changed since, the call fails asking to restart from offset 0.',
         ];
         $handler = $tool->handler;
 
@@ -39,6 +44,10 @@ final class BudgetedTool
     {
         $maxChars = $this->integerArgument($args, 'max_chars');
         $offset = $this->integerArgument($args, 'offset');
+        $expectHash = isset($args['expect_hash']) ? (string) $args['expect_hash'] : null;
+        if ($expectHash !== null && ($maxChars === null || $offset === null)) {
+            throw new \InvalidArgumentException('expect_hash requires max_chars and offset.');
+        }
         if ($maxChars === null) {
             if ($offset !== null) {
                 throw new \InvalidArgumentException('offset requires max_chars.');
@@ -47,7 +56,7 @@ final class BudgetedTool
             return $handler($args);
         }
         $this->budget->assertMaxChars($maxChars);
-        unset($args['max_chars'], $args['offset']);
+        unset($args['max_chars'], $args['offset'], $args['expect_hash']);
 
         try {
             $text = $handler($args);
@@ -55,7 +64,7 @@ final class BudgetedTool
             throw $this->withinBudget($e, $maxChars);
         }
 
-        return $this->budget->apply($text, $maxChars, $offset);
+        return $this->budget->apply($text, $maxChars, $offset, $expectHash);
     }
 
     /** @param array<string, mixed> $args */
