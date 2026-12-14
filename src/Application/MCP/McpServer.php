@@ -35,20 +35,98 @@ final class McpServer
     /** @var McpTool[] */
     private array $tools;
 
+    /** Seconds between progress lines/notifications during a cold analysis. */
+    private const PROGRESS_INTERVAL = 2.0;
+
+    /** Client-supplied `_meta.progressToken` of the tools/call being served, if any. */
+    private string|int|null $progressToken = null;
+
+    private float $lastProgressAt = 0.0;
+
+    private ?int $originalParent = null;
+
     public function __construct()
     {
         $this->tools = $this->buildTools();
+    }
+
+    /**
+     * Makes SIGTERM/SIGINT end the process even in the middle of an analysis. As PID 1 of a
+     * container, a process without handlers ignores these signals. No-op without ext-pcntl.
+     */
+    private function installSignalHandlers(): void
+    {
+        if (!function_exists('pcntl_signal') || !function_exists('pcntl_async_signals')) {
+            return;
+        }
+
+        pcntl_async_signals(true);
+        $stop = static function (): never {
+            exit(0);
+        };
+        pcntl_signal(SIGTERM, $stop);
+        pcntl_signal(SIGINT, $stop);
+    }
+
+    /** Whether the original parent of this process is gone (reparented), meaning the client left. */
+    private function clientGone(?int $originalParent): bool
+    {
+        if ($originalParent === null || !function_exists('posix_getppid')) {
+            return false;
+        }
+        $current = posix_getppid();
+
+        return $current !== $originalParent;
+    }
+
+    /**
+     * Progress of a cold analysis: a throttled stderr line and, when the client sent a
+     * progressToken, a `notifications/progress`. Never writes anything but JSON-RPC to STDOUT.
+     * Also stops the work when the client has gone away.
+     */
+    private function reportAnalysisProgress(string $phase, int $done, int $total, ?int $originalParent): void
+    {
+        if ($this->clientGone($originalParent)) {
+            exit(0);
+        }
+
+        $now = microtime(true);
+        if ($phase === 'parse' && $now - $this->lastProgressAt < self::PROGRESS_INTERVAL) {
+            return;
+        }
+        $this->lastProgressAt = $now;
+
+        $progress = $phase === 'graph' ? max(0, $total - 1) : $done;
+        $message = $phase === 'graph'
+            ? sprintf('flow-engine: analysis: parsed %d files, building graph', $total)
+            : sprintf('flow-engine: analysis: parsing files %d/%d', $done, $total);
+        fwrite(STDERR, $message . "\n");
+
+        if ($this->progressToken !== null) {
+            $this->writeResponse([
+                'jsonrpc' => '2.0',
+                'method'  => 'notifications/progress',
+                'params'  => [
+                    'progressToken' => $this->progressToken,
+                    'progress'      => $progress,
+                    'total'         => $total,
+                    'message'       => $message,
+                ],
+            ]);
+        }
     }
 
     public function run(): void
     {
         $hasPosix = function_exists('posix_getppid');
         $originalParent = $hasPosix ? posix_getppid() : null;
+        $this->originalParent = $originalParent;
+        $this->installSignalHandlers();
 
         while (true) {
             if ($hasPosix) {
                 $current = posix_getppid();
-                if ($current === 1 || ($originalParent !== null && $current !== $originalParent)) {
+                if ($originalParent !== null && $current !== $originalParent) {
                     return;
                 }
             }
@@ -191,6 +269,10 @@ final class McpServer
             }
         }
 
+        $token = $params['_meta']['progressToken'] ?? null;
+        $this->progressToken = is_string($token) || is_int($token) ? $token : null;
+        $this->lastProgressAt = 0.0;
+
         try {
             $text = ($tool->handler)($args);
             return $this->respond($id, [
@@ -202,6 +284,8 @@ final class McpServer
                 'isError' => true,
                 'content' => [['type' => 'text', 'text' => $e->getMessage()]],
             ]);
+        } finally {
+            $this->progressToken = null;
         }
     }
 
@@ -755,6 +839,9 @@ DESC . ' ' . $supportSummary,
         $this->assertProjectPathExists($projectPath);
 
         $container = new Container($projectPath, true);
+        $container->onAnalysisProgress(
+            fn(string $phase, int $done, int $total) => $this->reportAnalysisProgress($phase, $done, $total, $this->originalParent)
+        );
         $stalenessReport = $container->checkStaleness()->execute();
         $container->analyzeProject()->execute();
 

@@ -195,6 +195,16 @@ final class Container
        UseCases
        ====================== */
 
+    /**
+     * Listener for cold-analysis progress: ($phase, $done, $total). See AstFlowRepository::onProgress().
+     *
+     * @param \Closure(string, int, int): void $listener
+     */
+    public function onAnalysisProgress(\Closure $listener): void
+    {
+        $this->flowRepository->onProgress($listener);
+    }
+
     public function analyzeProject(): AnalyzeProject
     {
         return new AnalyzeProject($this->flowRepository);

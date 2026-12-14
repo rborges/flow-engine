@@ -375,7 +375,7 @@ final class ProjectLookupBuilder
     {
         $node = $flow->node($target);
         if ($node === null) {
-            throw new \InvalidArgumentException("Unknown {$targetType} target: {$target}");
+            throw $this->unknownNodeTarget($flow, $targetType, $target);
         }
 
         $tracer = new FlowTracer($flow);
@@ -823,10 +823,39 @@ final class ProjectLookupBuilder
         return $this->mermaidMarkdown("Area Diagram: {$target}", $projectRoot, $mermaid);
     }
 
+    /**
+     * A node id is `Class::method`. When the target is a class id (what flow_find
+     * returns for type=class), say so and list that class's methods instead of a bare "unknown".
+     */
+    private function unknownNodeTarget(FlowContract $flow, string $targetType, string $target): \InvalidArgumentException
+    {
+        $message = "Unknown {$targetType} target: {$target}";
+
+        if (!str_contains($target, '::')) {
+            $methods = [];
+            foreach ($flow->nodes() as $candidate) {
+                if ($candidate->class() === $target) {
+                    $methods[] = $candidate->id();
+                }
+            }
+            sort($methods);
+
+            $message .= ". targetType={$targetType} expects a method id (Class::method), not a class id.";
+            if ($methods !== []) {
+                $shown = array_slice($methods, 0, 20);
+                $message .= ' Methods of this class: ' . implode(', ', $shown)
+                    . (count($methods) > count($shown) ? sprintf(' (+%d more)', count($methods) - count($shown)) : '')
+                    . '.';
+            }
+        }
+
+        return new \InvalidArgumentException($message);
+    }
+
     private function renderProjectNodeDiagram(string $projectRoot, FlowContract $flow, string $target, int $depth): string
     {
         if ($flow->node($target) === null) {
-            throw new \InvalidArgumentException("Unknown node target: {$target}");
+            throw $this->unknownNodeTarget($flow, 'node', $target);
         }
 
         $mermaid = (new FlowDiagramGenerator())->flowchart($flow, new FlowTracer($flow), $target, max(1, $depth + 1));

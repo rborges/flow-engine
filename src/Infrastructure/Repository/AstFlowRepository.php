@@ -50,6 +50,20 @@ final class AstFlowRepository implements FlowRepository
     ) {
     }
 
+    /** @var (\Closure(string, int, int): void)|null */
+    private ?\Closure $progress = null;
+
+    /**
+     * Registers a listener for the cold analysis: ($phase, $done, $total). Only called when the
+     * flow cache misses, so a warm start stays silent.
+     *
+     * @param \Closure(string, int, int): void $listener
+     */
+    public function onProgress(\Closure $listener): void
+    {
+        $this->progress = $listener;
+    }
+
     /**
      * @api 
      */
@@ -93,7 +107,13 @@ final class AstFlowRepository implements FlowRepository
         $guard = new SourceFileGuard();
         $skipped = [];
 
+        $totalFiles = count($files);
+        $doneFiles = 0;
         foreach ($files as $file) {
+            if ($this->progress !== null) {
+                ($this->progress)('parse', $doneFiles, $totalFiles);
+            }
+            $doneFiles++;
             // Bundles minificados não têm valor analítico e estouram a memória do
             // parser. Melhor pular e dizer que pulou do que morrer com fatal error.
             $skipReason = $guard->skipReason($file);
@@ -158,6 +178,10 @@ final class AstFlowRepository implements FlowRepository
                     $sd['sourceModule'] ?? null
                 );
             }
+        }
+
+        if ($this->progress !== null) {
+            ($this->progress)('graph', $totalFiles, $totalFiles);
         }
 
         // Símbolos globais homônimos em arquivos diferentes precisam ser separados
