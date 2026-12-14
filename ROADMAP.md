@@ -338,7 +338,6 @@ it changes.
   fixed to `tests/` and `test/`; the plain `impact` CLI and the HTTP API do not list test callers.
 - **Literal search.** Python nodes have no end line, so a module-level literal after a `def` is
   attributed to that function; a term present only in escaped form in the source is not found.
-- **Missing include warning is per analysis**, not per include site (#48).
 - **The `windows-tests` CI job is not part of `track-main`**; Windows-only tests still shell out to
   `rm -rf` for cleanup and leave temp folders behind without `sh`.
 - **Large Infrastructure layer analysis (#47).** A real ~0.9k-file layer took 275 s to analyze; no
