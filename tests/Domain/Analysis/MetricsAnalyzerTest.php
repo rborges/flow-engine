@@ -211,4 +211,74 @@ final class MetricsAnalyzerTest extends TestCase
         $this->assertNotNull($analyzer->metricsFor('typescript:mod::c')->complexityScore());
         $this->assertNotNull($analyzer->metricsFor('javascript:mod::d')->complexityScore());
     }
+
+    /**
+     * Entidade imutável: o wither repassa cada campo ao construtor (fan-out = aridade),
+     * e um normalizador compartilhado com fan-in alto (issue #49).
+     */
+    private function witherAndSharedFlow(): Flow
+    {
+        $cls = 'App\\Domain\\Product';
+        $nodes = [
+            new Node($cls, '__construct', __FILE__, 1),
+            new Node($cls, 'withPrice', __FILE__, 2),
+            new Node('App\\Support\\TextNormalizer', 'normalize', __FILE__, 3),
+        ];
+        $edges = [new Edge($cls . '::withPrice', 'App\\Domain\\self::__construct', 'new', 'direct_instantiation')];
+        for ($i = 1; $i <= 40; $i++) {
+            $edges[] = new Edge($cls . '::withPrice', $cls . '::$field' . $i, '$field' . $i, 'property_access');
+        }
+        for ($i = 1; $i <= 12; $i++) {
+            $nodes[] = new Node('App\\Domain\\Caller' . $i, 'run', __FILE__, 10 + $i);
+            $edges[] = new Edge('App\\Domain\\Caller' . $i . '::run', 'App\\Support\\TextNormalizer::normalize', 'normalize');
+        }
+
+        return new Flow($nodes, $edges);
+    }
+
+    public function test_immutable_copy_hotspots_rank_after_real_shared_points(): void
+    {
+        $analyzer = new MetricsAnalyzer($this->witherAndSharedFlow());
+
+        $hotspots = $analyzer->hotspots();
+        $ids = array_map(fn($m) => $m->nodeId, $hotspots);
+
+        $this->assertSame(
+            ['App\\Support\\TextNormalizer::normalize', 'App\\Domain\\Product::withPrice'],
+            $ids,
+            'the wither stays a hotspot but ranks after the shared node'
+        );
+        $this->assertFalse($hotspots[0]->immutableCopy);
+        $this->assertTrue($hotspots[1]->immutableCopy);
+        $this->assertSame(2, $analyzer->stats()['hotspotCount'], 'withers still count as hotspots');
+    }
+
+    public function test_immutable_copy_flag_is_serialized(): void
+    {
+        $analyzer = new MetricsAnalyzer($this->witherAndSharedFlow());
+
+        $this->assertTrue($analyzer->metricsFor('App\\Domain\\Product::withPrice')->toArray()['immutableCopy']);
+        $this->assertFalse($analyzer->metricsFor('App\\Support\\TextNormalizer::normalize')->toArray()['immutableCopy']);
+    }
+
+    public function test_hotspot_ties_on_capped_score_break_by_blast_radius_then_fan_in(): void
+    {
+        // Os dois batem no teto 100 do complexityScore; o desempate é blast radius.
+        $nodes = [new Node('Wide', 'm', __FILE__, 1), new Node('Shared', 'm', __FILE__, 2)];
+        $edges = [];
+        for ($i = 1; $i <= 40; $i++) {
+            $nodes[] = new Node('Dep' . $i, 'm', __FILE__, 10 + $i);
+            $edges[] = new Edge('Wide::m', 'Dep' . $i . '::m', 'm');
+        }
+        for ($i = 1; $i <= 40; $i++) {
+            $nodes[] = new Node('Caller' . $i, 'm', __FILE__, 100 + $i);
+            $edges[] = new Edge('Caller' . $i . '::m', 'Shared::m', 'm');
+        }
+
+        $hotspots = (new MetricsAnalyzer(new Flow($nodes, $edges)))->hotspots();
+
+        $this->assertSame(100, $hotspots[0]->complexityScore());
+        $this->assertSame(100, $hotspots[1]->complexityScore());
+        $this->assertSame(['Shared::m', 'Wide::m'], [$hotspots[0]->nodeId, $hotspots[1]->nodeId]);
+    }
 }

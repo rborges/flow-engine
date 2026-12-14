@@ -17,6 +17,8 @@ Benefits:
 - Prioritize refactors using graph facts instead of intuition.
 - Create a baseline before a large cleanup.
 
+Immutable copy methods (`withX()`/`withoutX()` that only rebuild their own class) are tagged `immutableCopy: true` and listed after the other hotspots, so shared points with high fan-in and blast radius come first. See [concepts](concepts.md#metrics).
+
 ## Cycles
 
 ```bash

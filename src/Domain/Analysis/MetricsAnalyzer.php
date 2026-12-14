@@ -11,7 +11,7 @@ use FlowEngine\Domain\Contracts\Flow;
  * - Fan-in (quantos chamam cada método; só arestas resolved, ver CallerEvidence)
  * - Fan-out (quantos cada método chama)
  * - Blast radius (impacto transitivo de mudanças)
- * - Hotspots (código arriscado)
+ * - Hotspots (código arriscado; wither imutável marcado e listado por último)
  */
 final class MetricsAnalyzer
 {
@@ -27,10 +27,13 @@ final class MetricsAnalyzer
     /** @var array<string, int> Blast radius já calculado por node ID */
     private array $blastRadiusCache = [];
 
+    private ImmutableCopyDetector $immutableCopies;
+
     public function __construct(
         private Flow $flow
     ) {
         $this->buildCaches();
+        $this->immutableCopies = new ImmutableCopyDetector($flow);
     }
 
     private function complexityComputedFor(string $nodeId): bool
@@ -57,7 +60,8 @@ final class MetricsAnalyzer
             fanOut: $fanOut,
             blastRadius: $blastRadius,
             riskLevel: $riskLevel,
-            complexityComputed: $this->complexityComputedFor($nodeId)
+            complexityComputed: $this->complexityComputedFor($nodeId),
+            immutableCopy: $this->immutableCopies->isImmutableCopy($nodeId)
         );
     }
 
@@ -79,8 +83,11 @@ final class MetricsAnalyzer
             }
         }
 
-        // Ordenar por complexity score (descendente)
-        usort($hotspots, fn($a, $b) => $b->complexityScore() <=> $a->complexityScore());
+        // Wither imutável por último (fan-out = aridade do construtor); depois complexity
+        // score, blast radius e fan-in decrescentes, e o id para ordem estável no teto 100.
+        usort($hotspots, fn(NodeMetrics $a, NodeMetrics $b): int =>
+            [$a->immutableCopy, $b->complexityScore(), $b->blastRadius, $b->fanIn, $a->nodeId]
+            <=> [$b->immutableCopy, $a->complexityScore(), $a->blastRadius, $a->fanIn, $b->nodeId]);
 
         return $hotspots;
     }

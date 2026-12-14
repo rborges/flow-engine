@@ -100,6 +100,8 @@ Use `flow <path>` or `nodes <path>` to inspect it from the CLI.
 
 Metrics measure graph shape: fan-in, fan-out, coupling, hotspots, and counts.
 
+Hotspots are the nodes with risk level `HIGH` or `CRITICAL`. They are ordered by `complexityScore`, then `blastRadius`, then `fanIn` (all descending), then node id. An immutable copy method (a wither such as `withPrice()` or `withoutDeletedAt()`: named `with`/`without` + uppercase or `_`, it instantiates its own class and only reads its own class otherwise) has `immutableCopy: true` and is listed after every other hotspot, because its fan-out is the constructor arity, not logic. It still counts in `hotspotCount` and stays in `hotspots` and `topCoupled`; the Markdown of `metrics --context` and `flow_context` marks it `immutable copy`. Every metrics entry carries `immutableCopy`.
+
 `fanIn` counts only `resolved` edges: it is the proven minimum number of callers, not the exact number. `flow_impact`, `flow_risk` and the node lookup add the evidence `fanIn` leaves out:
 
 - `inferredCallers`: nodes with an `inferred` edge to the target.

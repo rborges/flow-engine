@@ -18,6 +18,7 @@ use FlowEngine\Bootstrap\ConfigResolution;
 use FlowEngine\Bootstrap\Container;
 use FlowEngine\Bootstrap\InfraServices;
 use FlowEngine\Bootstrap\LanguageSupportCatalog;
+use FlowEngine\Domain\Analysis\ImmutableCopyDetector;
 use FlowEngine\Domain\Contracts\Flow as FlowContract;
 use FlowEngine\Domain\Flow\FlowTracer;
 use FlowEngine\Domain\Flow\Node;
@@ -1304,6 +1305,7 @@ DESC . ' ' . $supportSummary,
             }
         }
 
+        $immutableCopies = new ImmutableCopyDetector($flow);
         $hotspots = [];
         foreach ($nodes as $node) {
             $score = ($fanIn[$node->id()] ?? 0) + ($fanOut[$node->id()] ?? 0);
@@ -1315,9 +1317,12 @@ DESC . ' ' . $supportSummary,
                 'fanIn' => $fanIn[$node->id()] ?? 0,
                 'fanOut' => $fanOut[$node->id()] ?? 0,
                 'score' => $score,
+                'immutableCopy' => $immutableCopies->isImmutableCopy($node->id()),
             ];
         }
-        usort($hotspots, static fn(array $a, array $b): int => [$b['score'], $a['id']] <=> [$a['score'], $b['id']]);
+        // Wither imutável por último: o fan-out dele é a aridade do construtor.
+        usort($hotspots, static fn(array $a, array $b): int =>
+            [$a['immutableCopy'], $b['score'], $a['id']] <=> [$b['immutableCopy'], $a['score'], $b['id']]);
 
         $externalDependencies = [];
         foreach ($edges as $edge) {
@@ -1364,10 +1369,11 @@ DESC . ' ' . $supportSummary,
         } else {
             foreach (array_slice($hotspots, 0, 8) as $hotspot) {
                 $lines[] = sprintf(
-                    '- `%s` (fan-in: %d, fan-out: %d)',
+                    '- `%s` (fan-in: %d, fan-out: %d%s)',
                     $hotspot['id'],
                     $hotspot['fanIn'],
-                    $hotspot['fanOut']
+                    $hotspot['fanOut'],
+                    $hotspot['immutableCopy'] ? ', immutable copy' : ''
                 );
             }
         }

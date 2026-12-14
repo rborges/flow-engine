@@ -793,6 +793,22 @@ class McpServerTest extends TestCase
         $this->assertStringContainsString('## Recommended Next Lookups', $markdown);
     }
 
+    public function test_flow_context_minimal_ranks_immutable_copies_after_shared_nodes(): void
+    {
+        $project = $this->createImmutableEntityProjectFixture();
+        $markdown = $this->dispatchTextTool('flow_context', [
+            'project' => $project,
+            'minimal' => true,
+        ]);
+
+        $normalizer = strpos($markdown, '`App\\Support\\TextNormalizer::normalize`');
+        $wither = strpos($markdown, '`App\\Domain\\Product::withPrice`');
+        $this->assertNotFalse($normalizer, $markdown);
+        $this->assertNotFalse($wither, $markdown);
+        $this->assertLessThan($wither, $normalizer, 'the shared node is listed before the wither');
+        $this->assertMatchesRegularExpression('/`App\\\\Domain\\\\Product::withPrice` \(fan-in: 0, fan-out: \d+, immutable copy\)/', $markdown);
+    }
+
     public function test_flow_context_minimal_invalid_entrypoint_returns_error(): void
     {
         $project = $this->createConfiglessPhpProjectFixture();
@@ -1505,6 +1521,62 @@ final class OrderRepository
     }
 }
 PHP);
+
+        return $project;
+    }
+
+    private function createImmutableEntityProjectFixture(): string
+    {
+        if ($this->tmpDir === null) {
+            $this->tmpDir = sys_get_temp_dir() . '/flow-engine-mcp-' . uniqid('', true);
+        }
+
+        $project = $this->tmpDir . '/immutable-entity-project';
+        $this->writeFile($project . '/src/Domain/Product.php', <<<'PHP'
+<?php
+
+namespace App\Domain;
+
+final class Product
+{
+    public function __construct(private string $f1, private string $f2, private string $f3, private string $f4, private string $f5, private string $f6, private string $f7, private string $f8, private string $f9, private string $f10) {}
+
+    public function withPrice(string $price): self
+    {
+        return new self($price, $this->f2, $this->f3, $this->f4, $this->f5, $this->f6, $this->f7, $this->f8, $this->f9, $this->f10);
+    }
+}
+PHP);
+        $this->writeFile($project . '/src/Support/TextNormalizer.php', <<<'PHP'
+<?php
+
+namespace App\Support;
+
+final class TextNormalizer
+{
+    public static function normalize(string $text): string
+    {
+        return trim($text);
+    }
+}
+PHP);
+        foreach (['Alpha', 'Beta', 'Gamma'] as $name) {
+            $this->writeFile($project . "/src/Application/{$name}Handler.php", <<<PHP
+<?php
+
+namespace App\Application;
+
+use App\Support\TextNormalizer;
+
+final class {$name}Handler
+{
+    public function handle(string \$text): string
+    {
+        return TextNormalizer::normalize(\$text);
+    }
+}
+PHP);
+        }
 
         return $project;
     }
