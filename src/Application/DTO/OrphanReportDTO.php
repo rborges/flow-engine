@@ -16,6 +16,9 @@ final readonly class OrphanReportDTO
      * @param float $percentageOrphans Percentual de orfaos no projeto
      * @param array<int, array<string, mixed>> $orphans Lista de orfaos
      * @param array<int, array<string, mixed>> $suspiciousLeaves Lista de leaf nodes suspeitos
+     * @param string $status 'ok' | 'no_entrypoints' (sem entrypoint detectado nada e safeToRemove) | 'empty' (nenhum no analisado)
+     * @param string[] $warnings Avisos visiveis (taxa atipica de orfaos, sem entrypoint)
+     * @param string|null $suggestion Proximo passo quando o relatorio nao e confiavel
      */
     public function __construct(
         public int $totalOrphans,
@@ -23,7 +26,10 @@ final readonly class OrphanReportDTO
         public int $suspiciousLeafNodes,
         public float $percentageOrphans,
         public array $orphans,
-        public array $suspiciousLeaves
+        public array $suspiciousLeaves,
+        public string $status = 'ok',
+        public array $warnings = [],
+        public ?string $suggestion = null
     ) {
     }
 
@@ -34,7 +40,8 @@ final readonly class OrphanReportDTO
      */
     public function toArray(): array
     {
-        return [
+        $report = [
+            'status' => $this->status,
             'totalOrphans' => $this->totalOrphans,
             'highConfidenceOrphans' => $this->highConfidenceOrphans,
             'suspiciousLeafNodes' => $this->suspiciousLeafNodes,
@@ -42,6 +49,15 @@ final readonly class OrphanReportDTO
             'orphans' => $this->orphans,
             'suspiciousLeaves' => $this->suspiciousLeaves,
         ];
+
+        if ($this->warnings !== []) {
+            $report['warnings'] = $this->warnings;
+        }
+        if ($this->suggestion !== null) {
+            $report['suggestion'] = $this->suggestion;
+        }
+
+        return $report;
     }
 
     /**

@@ -12,7 +12,7 @@ final class ChangeImpactContext
      * @param int $fanIn Number of callers
      * @param int $fanOut Number of dependencies
      * @param string $riskLevel LOW/MEDIUM/HIGH/CRITICAL
-     * @param int $complexityScore 0-100 complexity score
+     * @param int|null $complexityScore 0-100 complexity score
      * @param array<int, array<string, mixed>> $cyclesInvolved
      * @param array<int, array<string, mixed>> $violationsInvolved
      * @param array<string, mixed> $riskSummary
@@ -25,7 +25,7 @@ final class ChangeImpactContext
         public readonly int $fanIn,
         public readonly int $fanOut,
         public readonly string $riskLevel,
-        public readonly int $complexityScore,
+        public readonly ?int $complexityScore,
         public readonly array $cyclesInvolved,
         public readonly array $violationsInvolved,
         public readonly array $riskSummary

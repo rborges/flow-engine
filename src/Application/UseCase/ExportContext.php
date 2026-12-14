@@ -88,7 +88,8 @@ final class ExportContext
                 $reports['complexity'] = new ComplexityReportDTO(
                     totalMethods: $r->totalMethods, avgComplexity: $r->avgComplexity,
                     maxComplexity: $r->maxComplexity, minComplexity: $r->minComplexity,
-                    byLevel: $r->byLevel, complexMethods: $cm
+                    byLevel: $r->byLevel, complexMethods: $cm,
+                    notComputed: $r->notComputed
                 );
             }
             $sections[] = 'complexity';
@@ -120,9 +121,10 @@ final class ExportContext
                     fn($v) => isset($subgraphIds[$v['from'] ?? '']) || isset($subgraphIds[$v['to'] ?? ''])
                 ));
                 $reports['architecture'] = new ArchitectureReportDTO(
-                    isClean: empty($vl), totalViolations: count($vl),
+                    isClean: $r->isClean === null ? null : empty($vl), totalViolations: count($vl),
                     bySeverity: $r->bySeverity, byType: $r->byType,
-                    layerDistribution: $r->layerDistribution, violations: $vl
+                    layerDistribution: $r->layerDistribution, violations: $vl,
+                    status: $r->status, reason: $r->reason, coverage: $r->coverage, warnings: $r->warnings
                 );
             }
             $sections[] = 'architecture';
@@ -138,7 +140,8 @@ final class ExportContext
                 $reports['orphans'] = new OrphanReportDTO(
                     totalOrphans: count($or), highConfidenceOrphans: $hc,
                     suspiciousLeafNodes: count($sl), percentageOrphans: $r->percentageOrphans,
-                    orphans: $or, suspiciousLeaves: $sl
+                    orphans: $or, suspiciousLeaves: $sl,
+                    status: $r->status, warnings: $r->warnings, suggestion: $r->suggestion
                 );
             }
             $sections[] = 'orphans';

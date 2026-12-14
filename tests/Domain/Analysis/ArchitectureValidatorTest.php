@@ -249,4 +249,71 @@ final class ArchitectureValidatorTest extends TestCase
         $this->assertEquals(1, $distribution['Application']); // Service
         $this->assertEquals(1, $distribution['Infrastructure']); // Repository
     }
+
+    public function test_nothing_classified_is_not_evaluated_not_clean(): void
+    {
+        $flow = new Flow([new Node('App\\Tool', 'run', __FILE__, 1), new Node('App\\Other', 'go', __FILE__, 2)], []);
+        $validator = new ArchitectureValidator($flow);
+
+        $evaluation = $validator->evaluation();
+
+        $this->assertSame('not_evaluated', $evaluation['status']);
+        $this->assertSame('no layers configured', $evaluation['reason']);
+        $this->assertSame(['classified' => 0, 'unknown' => 2, 'ratio' => 1.0], $evaluation['coverage']);
+        $this->assertNotEmpty($evaluation['warnings']);
+    }
+
+    public function test_configured_layers_matching_nothing_give_a_distinct_reason(): void
+    {
+        $flow = new Flow([new Node('App\\Tool', 'run', __FILE__, 1)], []);
+        $validator = new ArchitectureValidator($flow, ['Core' => ['Nope\\']]);
+
+        $this->assertSame('no node matched a layer', $validator->evaluation()['reason']);
+    }
+
+    public function test_empty_flow_is_not_evaluated(): void
+    {
+        $evaluation = (new ArchitectureValidator(new Flow([], [])))->evaluation();
+
+        $this->assertSame('not_evaluated', $evaluation['status']);
+        $this->assertSame('no nodes analyzed', $evaluation['reason']);
+    }
+
+    public function test_high_unknown_ratio_warns_but_stays_evaluated(): void
+    {
+        $nodes = [
+            new Node('App\\Domain\\Entity', 'm', __FILE__, 1),
+            new Node('App\\X', 'm', __FILE__, 2),
+            new Node('App\\Y', 'm', __FILE__, 3),
+        ];
+        $validator = new ArchitectureValidator(new Flow($nodes, []));
+
+        $evaluation = $validator->evaluation();
+
+        $this->assertSame('evaluated', $evaluation['status']);
+        $this->assertSame(['classified' => 1, 'unknown' => 2, 'ratio' => 0.6667], $evaluation['coverage']);
+        $this->assertCount(1, $evaluation['warnings']);
+        $this->assertTrue($validator->isClean());
+    }
+
+    public function test_unknown_threshold_is_configurable(): void
+    {
+        $nodes = [
+            new Node('App\\Domain\\Entity', 'm', __FILE__, 1),
+            new Node('App\\X', 'm', __FILE__, 2),
+            new Node('App\\Y', 'm', __FILE__, 3),
+        ];
+
+        $this->assertSame([], (new ArchitectureValidator(new Flow($nodes, []), [], 0.9))->evaluation()['warnings']);
+    }
+
+    public function test_mostly_classified_graph_has_no_warning(): void
+    {
+        $nodes = [
+            new Node('App\\Domain\\Entity', 'm', __FILE__, 1),
+            new Node('App\\Application\\UseCase', 'm', __FILE__, 2),
+        ];
+
+        $this->assertSame([], (new ArchitectureValidator(new Flow($nodes, [])))->evaluation()['warnings']);
+    }
 }

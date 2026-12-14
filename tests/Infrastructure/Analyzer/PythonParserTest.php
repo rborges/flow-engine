@@ -353,6 +353,42 @@ PY);
         self::assertSame('script', $main->metadata()['entrypoint_type']);
     }
 
+    public function test_function_called_at_module_level_is_a_script_entrypoint(): void
+    {
+        $dir = sys_get_temp_dir() . '/py-toplevel-' . uniqid();
+        mkdir($dir, 0777, true);
+        $file = $dir . '/tool.py';
+        file_put_contents($file, <<<'PY'
+"""Docs mention unused() but never call it."""
+import sys
+
+def helper():
+    return 1
+
+def unused():
+    return 2
+
+def main():
+    helper()
+
+sys.exit(main())
+PY);
+
+        try {
+            $nodes = [];
+            foreach ((new PythonParser(new DefaultNodeFactory(), $dir))->parse($file)['nodes'] as $node) {
+                $nodes[$node->id()] = $node;
+            }
+        } finally {
+            unlink($file);
+            rmdir($dir);
+        }
+
+        self::assertSame('script', $nodes['python:tool::main']->metadata()['entrypoint_type']);
+        self::assertNull($nodes['python:tool::helper']->metadata());
+        self::assertNull($nodes['python:tool::unused']->metadata());
+    }
+
     public function test_internal_helper_has_no_entrypoint_metadata(): void
     {
         $nodeMap = $this->loadFrameworkFixture();

@@ -16,14 +16,19 @@ final class InMemoryFlowRepository implements FlowRepository
     /** @var Edge[] */
     private array $edges;
 
+    /** @var \FlowEngine\Domain\Flow\UnresolvedCall[] */
+    private array $unresolvedCalls;
+
     /**
      * @param Node[] $nodes
      * @param Edge[] $edges
+     * @param \FlowEngine\Domain\Flow\UnresolvedCall[] $unresolvedCalls
      */
-    public function __construct(array $nodes = [], array $edges = [])
+    public function __construct(array $nodes = [], array $edges = [], array $unresolvedCalls = [])
     {
         $this->nodes = $nodes;
         $this->edges = $edges;
+        $this->unresolvedCalls = $unresolvedCalls;
     }
 
     /**
@@ -78,7 +83,8 @@ final class InMemoryFlowRepository implements FlowRepository
     {
         return new Flow(
             nodes: $this->nodes,
-            edges: $this->edges
+            edges: $this->edges,
+            unresolvedCalls: $this->unresolvedCalls
         );
     }
 }

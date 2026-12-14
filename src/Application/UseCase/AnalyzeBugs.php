@@ -23,7 +23,12 @@ final class AnalyzeBugs
         $this->scanners = $scanners;
     }
 
-    public function execute(int $minScore = 0, string $type = ''): BugReportDTO
+    /**
+     * INFO findings (see Bug::INFO_TYPES) are never part of `totalBugs`. They are also left out of
+     * the `bugs` list unless `$includeInfo` is set or `$type` filters on a type explicitly; their
+     * count stays in `bySeverity.INFO` and `infoOmitted` says how many entries the list left out.
+     */
+    public function execute(int $minScore = 0, string $type = '', bool $includeInfo = false): BugReportDTO
     {
         $flow     = $this->repository->getFlow();
         $metrics  = new MetricsAnalyzer($flow);
@@ -43,7 +48,12 @@ final class AnalyzeBugs
         $bugs  = $detector->detectBugs($rawFindings, $minScore);
         $stats = $detector->stats($bugs);
 
-        $bugsArray = array_map(fn($b) => $b->toArray(), $bugs);
+        $showInfo = $includeInfo || $type !== '';
+        $visible  = $showInfo
+            ? $bugs
+            : array_values(array_filter($bugs, fn($b) => $b->severity !== 'INFO'));
+
+        $bugsArray = array_map(fn($b) => $b->toArray(), $visible);
 
         return new BugReportDTO(
             totalBugs:    $stats['totalBugs'],
@@ -51,6 +61,7 @@ final class AnalyzeBugs
             bySeverity:   $stats['bySeverity'],
             byType:       $stats['byType'],
             bugs:         $bugsArray,
+            infoOmitted:  count($bugs) - count($visible),
         );
     }
 }

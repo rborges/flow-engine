@@ -8,7 +8,7 @@ use FlowEngine\Domain\Contracts\Flow;
  * Analisa métricas de complexidade do grafo de dependências.
  * 
  * Calcula:
- * - Fan-in (quantos chamam cada método)
+ * - Fan-in (quantos chamam cada método; só arestas resolved, ver CallerEvidence)
  * - Fan-out (quantos cada método chama)
  * - Blast radius (impacto transitivo de mudanças)
  * - Hotspots (código arriscado)
@@ -27,6 +27,14 @@ final class MetricsAnalyzer
         $this->buildCaches();
     }
 
+    private function complexityComputedFor(string $nodeId): bool
+    {
+        $node = $this->flow->node($nodeId);
+
+        // Id sem nó no grafo: sem linguagem para julgar, mantém o comportamento anterior.
+        return $node === null || ComplexityAnalyzer::isComputedFor($node->language());
+    }
+
     /**
      * Calcula métricas para um node específico.
      */
@@ -42,7 +50,8 @@ final class MetricsAnalyzer
             fanIn: $fanIn,
             fanOut: $fanOut,
             blastRadius: $blastRadius,
-            riskLevel: $riskLevel
+            riskLevel: $riskLevel,
+            complexityComputed: $this->complexityComputedFor($nodeId)
         );
     }
 
@@ -138,7 +147,12 @@ final class MetricsAnalyzer
             }
             $this->fanOutCache[$from]++;
 
-            // Fan-in: quantos chamam o TO
+            // Fan-in: só arestas resolved (mínimo provado). As inferred e as chamadas
+            // não resolvidas aparecem em CallerEvidence.
+            if ($edge->isInferred()) {
+                continue;
+            }
+
             if (!isset($this->fanInCache[$to])) {
                 $this->fanInCache[$to] = 0;
             }

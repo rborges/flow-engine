@@ -4,8 +4,10 @@ namespace FlowEngine\Application\UseCase;
 
 use FlowEngine\Application\DTO\NodeImpactReportDTO;
 use FlowEngine\Domain\Analysis\ArchitectureValidator;
+use FlowEngine\Domain\Analysis\CallerEvidence;
 use FlowEngine\Domain\Analysis\ComplexityAnalyzer;
 use FlowEngine\Domain\Analysis\CycleDetector;
+use FlowEngine\Domain\Analysis\EventListeners;
 use FlowEngine\Domain\Analysis\MetricsAnalyzer;
 use FlowEngine\Domain\Analysis\RiskScorer;
 use FlowEngine\Domain\Contracts\FlowRepository;
@@ -82,7 +84,9 @@ final class AssessNodeImpact
             complexityScore: $metrics->complexityScore(),
             cyclesInvolved: $cyclesInvolved,
             violationsInvolved: $violationsInvolved,
-            riskSummary: $riskScore->toArray()
+            riskSummary: $riskScore->toArray(),
+            callerEvidence: (new CallerEvidence($flow))->payload($nodeId),
+            siblingListeners: (new EventListeners($flow))->siblings($nodeId)
         );
     }
 }

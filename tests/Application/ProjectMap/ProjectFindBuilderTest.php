@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Application\ProjectMap;
 
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 use FlowEngine\Application\Policy\DefaultNodeVisibilityPolicy;
 use FlowEngine\Application\ProjectMap\ProjectFindBuilder;
+use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Flow;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\SymbolIndex;
@@ -145,6 +146,50 @@ final class ProjectFindBuilderTest extends TestCase
         $this->assertContains('App\\Application\\OrderService', $ids);
     }
 
+    public function test_method_filter_suggests_class_match_when_filter_hides_it(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('FlowEngine\\Bootstrap\\Container', 'analyzeProject', __FILE__, 10),
+        ]);
+
+        $result = $this->builder->findInProject('/project', $flow, 'Container', 'method', 10);
+
+        $this->assertSame([], $result['matches']);
+        $this->assertNotEmpty($result['didYouMean']);
+        $this->assertSame('FlowEngine\\Bootstrap\\Container', $result['didYouMean'][0]['id']);
+        $this->assertSame('class', $result['didYouMean'][0]['matchedType']);
+    }
+
+    public function test_method_filter_with_few_matches_still_suggests_hidden_class(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('FlowEngine\\Bootstrap\\Container', 'analyzeProject', __FILE__, 10),
+            new Node('FlowEngine\\Http\\ReadOnlyApi', 'container', __FILE__, 20),
+            new Node('FlowEngine\\Diagram\\Mermaid', 'c4Container', __FILE__, 30),
+        ]);
+
+        $result = $this->builder->findInProject('/project', $flow, 'Container', 'method', 10);
+
+        $this->assertCount(2, $result['matches']);
+        $ids = array_column($result['didYouMean'], 'id');
+        $this->assertContains('FlowEngine\\Bootstrap\\Container', $ids);
+    }
+
+    public function test_method_filter_with_three_matches_has_no_suggestion(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('FlowEngine\\Bootstrap\\Container', 'analyzeProject', __FILE__, 10),
+            new Node('FlowEngine\\Http\\ReadOnlyApi', 'container', __FILE__, 20),
+            new Node('FlowEngine\\Diagram\\Mermaid', 'c4Container', __FILE__, 30),
+            new Node('FlowEngine\\Diagram\\Plant', 'containerBox', __FILE__, 40),
+        ]);
+
+        $result = $this->builder->findInProject('/project', $flow, 'Container', 'method', 10);
+
+        $this->assertCount(3, $result['matches']);
+        $this->assertSame([], $result['didYouMean']);
+    }
+
     public function test_filter_by_type_namespace(): void
     {
         $flow = $this->buildFlow($this->makeNodes());
@@ -245,6 +290,7 @@ final class ProjectFindBuilderTest extends TestCase
         $this->assertSame('usercontroller', $result['query']);
         $this->assertArrayHasKey('matches', $result);
         $this->assertArrayHasKey('truncated', $result);
+        $this->assertArrayHasKey('didYouMean', $result);
 
         $match = $result['matches'][0];
         $this->assertArrayHasKey('type', $match);
@@ -303,5 +349,118 @@ final class ProjectFindBuilderTest extends TestCase
         $this->assertSame([], $result['matches']);
         $this->assertCount(1, $result['symbols']);
         $this->assertSame('lastError', $result['symbols'][0]['name']);
+    }
+
+    public function test_type_symbol_with_three_symbol_matches_has_no_did_you_mean(): void
+    {
+        $symbols = new SymbolIndex([
+            SymbolDTO::make('AlertOne', 'import', '/app/C.tsx', 1, 'lib'),
+            SymbolDTO::make('AlertTwo', 'import', '/app/C.tsx', 2, 'lib'),
+            SymbolDTO::make('AlertThree', 'import', '/app/C.tsx', 3, 'lib'),
+        ]);
+        $flow = $this->buildFlow([
+            new Node('App\\AlertService', 'run', __FILE__, 1),
+        ], $symbols);
+
+        $result = $this->builder->findInProject('/project', $flow, 'alert', 'symbol', 10);
+
+        $this->assertCount(3, $result['symbols']);
+        $this->assertSame([], $result['didYouMean']);
+    }
+
+    public function test_did_you_mean_does_not_repeat_ids_already_in_matches(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('FlowEngine\\Bootstrap\\Container', 'container', __FILE__, 10),
+        ]);
+
+        $result = $this->builder->findInProject('/project', $flow, 'container', 'method', 10);
+
+        $this->assertSame(['FlowEngine\\Bootstrap\\Container'], array_column($result['matches'], 'id'));
+        $this->assertSame([], $result['didYouMean']);
+    }
+
+    // -------------------------------------------------------------------------
+    // Encoded ids and naming styles (T30, T16)
+    // -------------------------------------------------------------------------
+
+    public function test_decoded_typescript_name_finds_the_encoded_class_and_returns_the_encoded_id(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('user%2Eservice.UserService', 'getUser', __FILE__, 3, 'typescript'),
+            new Node('App\\Other', 'run', __FILE__, 1),
+        ]);
+
+        foreach (['user.service', 'user%2Eservice', 'user%2eservice', 'UserService'] as $query) {
+            $result = $this->builder->findInProject('/project', $flow, $query, null, 10);
+
+            $this->assertSame(['user%2Eservice.UserService'], array_column($result['matches'], 'id'), $query);
+        }
+    }
+
+    public function test_decoded_go_path_finds_the_encoded_module(): void
+    {
+        $flow = $this->buildFlow([new Node('~path~.cmd.my_2Dapp', 'main', __FILE__, 1, 'go')]);
+
+        $result = $this->builder->findInProject('/project', $flow, 'my-app', null, 10);
+
+        $this->assertSame(['~path~.cmd.my_2Dapp'], array_column($result['matches'], 'id'));
+    }
+
+    public function test_method_query_ignores_separators_and_case(): void
+    {
+        $flow = $this->buildFlow([
+            new Node('src.integrity', 'verifyIntegrity', __FILE__, 1, 'typescript'),
+            new Node('src.other', 'verify_integrity_batch', __FILE__, 1, 'python'),
+            new Node('src.unrelated', 'save', __FILE__, 1, 'typescript'),
+        ]);
+
+        foreach (['verify-integrity', 'verify_integrity', 'verifyIntegrity'] as $query) {
+            $result = $this->builder->findInProject('/project', $flow, $query, 'method', 10);
+
+            $this->assertEqualsCanonicalizing(['src.integrity', 'src.other'], array_column($result['matches'], 'id'), $query);
+        }
+    }
+
+    public function test_matches_are_ordered_by_quality_before_the_limit_cuts_them(): void
+    {
+        // Graph order puts the loosest match (separators ignored) first and the exact one last.
+        $flow = $this->buildFlow([
+            new Node('xab', 'run', __FILE__, 1),
+            new Node('x.a.b.thing', 'run', __FILE__, 1),
+            new Node('a.b.c', 'run', __FILE__, 1),
+            new Node('a.b', 'run', __FILE__, 1),
+        ]);
+
+        $all = $this->builder->findInProject('/project', $flow, 'a.b', 'class', 10);
+        // exact > prefix > substring > collapsed
+        $this->assertSame(['a.b', 'a.b.c', 'x.a.b.thing', 'xab'], array_column($all['matches'], 'id'));
+
+        $cut = $this->builder->findInProject('/project', $flow, 'a.b', 'class', 1);
+        $this->assertSame(['a.b'], array_column($cut['matches'], 'id'));
+        $this->assertTrue($cut['truncated']);
+    }
+
+    public function test_fan_in_of_the_groups_that_survive_the_cut_is_the_same_as_without_the_cut(): void
+    {
+        $caller1 = new Node('caller.one', 'go', __FILE__, 1);
+        $caller2 = new Node('caller.two', 'go', __FILE__, 1);
+        $exact = new Node('a.b', 'run', __FILE__, 1);
+        $loose = new Node('x.a.b.thing', 'run', __FILE__, 1);
+        $flow = (new FlowBuilder(new DefaultNodeVisibilityPolicy()))->build(
+            [$caller1, $caller2, $exact, $loose],
+            [
+                new Edge($caller1->id(), $exact->id(), 'run', 'method_call'),
+                new Edge($caller2->id(), $exact->id(), 'run', 'method_call'),
+                new Edge($caller1->id(), $loose->id(), 'run', 'method_call'),
+            ]
+        );
+
+        $all = $this->builder->findInProject('/project', $flow, 'a.b', 'class', 10);
+        $cut = $this->builder->findInProject('/project', $flow, 'a.b', 'class', 1);
+
+        $this->assertSame(['a.b', 'x.a.b.thing'], array_column($all['matches'], 'id'));
+        $this->assertSame([2, 1], array_column($all['matches'], 'fan_in'));
+        $this->assertSame([$all['matches'][0]], $cut['matches']);
     }
 }

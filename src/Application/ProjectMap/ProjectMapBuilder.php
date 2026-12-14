@@ -5,6 +5,7 @@ namespace FlowEngine\Application\ProjectMap;
 use FlowEngine\Application\AppMap\ServiceInfo;
 use FlowEngine\Application\DTO\ProjectMapDTO;
 use FlowEngine\Domain\Analysis\ScriptEntrypointClassifier;
+use FlowEngine\Domain\Analysis\CallResolution;
 use FlowEngine\Domain\Contracts\Flow as FlowContract;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\FlowTracer;
@@ -57,6 +58,7 @@ final class ProjectMapBuilder
                     'root' => $projectRoot,
                     'languages' => $capabilities['detectedProjectLanguages'] ?? $this->projectLanguages($flow),
                     'detectedFrameworks' => $this->projectFrameworks($flow, $projectRoot),
+                    'callResolution' => (new CallResolution())->summarize($flow),
                 ],
                 capabilities: [],
                 structure: [
@@ -89,6 +91,7 @@ final class ProjectMapBuilder
                 'analysisTimestamp' => date('c'),
                 'languages' => $capabilities['detectedProjectLanguages'] ?? $this->projectLanguages($flow),
                 'detectedFrameworks' => $this->projectFrameworks($flow, $projectRoot),
+                'callResolution' => (new CallResolution())->summarize($flow),
             ],
             capabilities: $capabilities,
             structure: [
@@ -730,6 +733,7 @@ final class ProjectMapBuilder
                 'hostnames' => $service->hostnames,
                 'entrypointSamples' => $samples,
                 'configResolution' => $service->configResolution,
+                'callResolution' => (new CallResolution())->summarize($service->flow),
             ];
         }
 

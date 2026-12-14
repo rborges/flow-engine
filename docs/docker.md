@@ -96,3 +96,11 @@ Details: [mcp.md](mcp.md#run-in-a-container-without-losing-the-cache).
 - Mount analyzed projects read-only unless a command needs to create `flow-engine.json` or write local snapshots.
 - Use a normal writable mount if you run `init`, `snapshot`, `cleanup`, or other commands that write files.
 - The Compose service includes a healthcheck and bounded JSON-file logs for local API testing.
+
+## Published image
+
+Each release publishes `ghcr.io/rborges/flow-engine:<version>` and `:latest`, built from this `Dockerfile` (see [releasing](maintainers/releasing.md)):
+
+```bash
+docker run --rm -v "$PWD:/workspace:ro" ghcr.io/rborges/flow-engine:latest analyze /workspace
+```

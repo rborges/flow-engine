@@ -4,6 +4,7 @@ namespace FlowEngine\Infrastructure\Cache;
 
 use FlowEngine\Domain\Contracts\ProjectContext;
 use FlowEngine\Domain\Contracts\SnapshotStorePort;
+use FlowEngine\Domain\Flow\NodeIdFormat;
 use FlowEngine\Infrastructure\Paths\StateDirectory;
 use RuntimeException;
 
@@ -80,6 +81,11 @@ final class SnapshotStore implements SnapshotStorePort
     public function exists(string $label): bool
     {
         return file_exists($this->pathFor($label));
+    }
+
+    public function analyzerSchemaVersion(): string
+    {
+        return NodeIdFormat::VERSION;
     }
 
     /**

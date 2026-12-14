@@ -5,6 +5,7 @@ namespace FlowEngine\Infrastructure\Analyzer;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;
+use FlowEngine\Domain\Flow\NodeIdCodec;
 
 /**
  * GoParser (prototype)
@@ -108,6 +109,14 @@ final class GoParser implements FileParser
                 continue;
             }
 
+            // Program entrypoint: `func main()` of `package main` (the only unexported function we model).
+            if ($package === 'main' && preg_match('/^func\s+main\s*\(\s*\)/', $trim)) {
+                $node    = $this->nodeFactory->create($this->moduleName($file, $package), 'main', $file, $lineNo, 'go', ['entrypoint_type' => 'cli']);
+                $nodes[] = $node;
+                $topLevel['main'] = $node->id();
+                continue;
+            }
+
             // Exported package function: func FuncName(
             if (preg_match('/^func\s+([A-Z][A-Za-z0-9_]*)\s*\(/', $trim, $m)) {
                 $funcName = $m[1];
@@ -148,8 +157,8 @@ final class GoParser implements FileParser
                 continue;
             }
 
-            // Exported function
-            if (preg_match('/^func\s+([A-Z][A-Za-z0-9_]*)\s*\(/', $trim, $m)) {
+            // Exported function (or the `main` entrypoint of package main)
+            if (preg_match('/^func\s+([A-Z][A-Za-z0-9_]*|main)\s*\(/', $trim, $m)) {
                 $currentNodeId = $topLevel[$m[1]] ?? null;
                 $inFunc        = true;
                 $funcDepth     = 0;
@@ -192,21 +201,8 @@ final class GoParser implements FileParser
         }
 
         $segments = array_values(array_filter(explode('/', $relativeDirectory), static fn(string $segment): bool => $segment !== ''));
-        $segments = array_map(self::encodeIdentifier(...), $segments);
-        $module = '~path~.' . implode('.', $segments);
         $directoryPackage = basename($relativeDirectory);
 
-        return $declaredPackage === $directoryPackage
-            ? $module
-            : $module . '@' . self::encodeIdentifier($declaredPackage);
-    }
-
-    private static function encodeIdentifier(string $value): string
-    {
-        return preg_replace_callback(
-            '/[^A-Za-z0-9]/',
-            static fn(array $match): string => sprintf('_%02X', ord($match[0])),
-            $value
-        ) ?: '_';
+        return NodeIdCodec::encodeGoModule($segments, $declaredPackage === $directoryPackage ? null : $declaredPackage);
     }
 }

@@ -1,0 +1,66 @@
+{
+    "nodes": [
+        {
+            "id": "javascript:widget::bootWidget",
+            "class": "widget",
+            "method": "bootWidget",
+            "file": "javascript/widget.js",
+            "line": 3,
+            "language": "javascript",
+            "metadata": {
+                "endLine": 5
+            }
+        },
+        {
+            "id": "javascript:widget::refreshWidget",
+            "class": "widget",
+            "method": "refreshWidget",
+            "file": "javascript/widget.js",
+            "line": 7,
+            "language": "javascript",
+            "metadata": {
+                "endLine": 9
+            }
+        }
+    ],
+    "edges": [
+        {
+            "from": "javascript:widget::bootWidget",
+            "to": "ts_import:render::renderWidget",
+            "method": "renderWidget",
+            "type": "import_call"
+        },
+        {
+            "from": "javascript:widget::refreshWidget",
+            "to": "http:GET:/api/widget",
+            "method": "fetch",
+            "type": "http_call"
+        }
+    ],
+    "symbols": [
+        {
+            "id": "export_const:javascript/widget.js::refreshWidget",
+            "name": "refreshWidget",
+            "kind": "export_const",
+            "file": "javascript/widget.js",
+            "line": 7,
+            "sourceModule": null
+        },
+        {
+            "id": "export_function:javascript/widget.js::bootWidget",
+            "name": "bootWidget",
+            "kind": "export_function",
+            "file": "javascript/widget.js",
+            "line": 3,
+            "sourceModule": null
+        },
+        {
+            "id": "import:javascript/widget.js::renderWidget",
+            "name": "renderWidget",
+            "kind": "import",
+            "file": "javascript/widget.js",
+            "line": 1,
+            "sourceModule": "./render"
+        }
+    ]
+}

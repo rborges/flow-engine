@@ -17,13 +17,15 @@ final readonly class BugReportDTO
      * @param array<string, int>       $bySeverity   Bug counts keyed by severity label
      * @param array<string, int>       $byType       Bug counts keyed by bug type
      * @param array<int, array<string, mixed>> $bugs Bug entries sorted by bugScore desc
+     * @param int                      $infoOmitted  INFO entries left out of `bugs` (use --include-info); counted in bySeverity.INFO
      */
     public function __construct(
         public int   $totalBugs,
         public int   $criticalBugs,
         public array $bySeverity,
         public array $byType,
-        public array $bugs
+        public array $bugs,
+        public int   $infoOmitted = 0
     ) {}
 
     /**
@@ -36,6 +38,7 @@ final readonly class BugReportDTO
             'criticalBugs' => $this->criticalBugs,
             'bySeverity'   => $this->bySeverity,
             'byType'       => $this->byType,
+            'infoOmitted'  => $this->infoOmitted,
             'bugs'         => $this->bugs,
         ];
     }

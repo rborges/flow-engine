@@ -2,11 +2,12 @@
 
 namespace FlowEngine\Infrastructure\Repository;
 
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 use FlowEngine\Domain\Contracts\FlowRepository;
 use FlowEngine\Domain\Contracts\Flow as FlowContract;
 use FlowEngine\Domain\Flow\Flow;
 use FlowEngine\Domain\Flow\SymbolIndex;
+use FlowEngine\Domain\Flow\UnresolvedCall;
 
 use FlowEngine\Domain\Contracts\ProjectContext;
 use FlowEngine\Domain\Flow\Edge;
@@ -16,7 +17,9 @@ use FlowEngine\Infrastructure\Analyzer\ScanDiagnosticsProvider;
 use FlowEngine\Infrastructure\Analyzer\FileParser;
 use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use FlowEngine\Infrastructure\Analyzer\CrossLanguageEdgeDetector;
+use FlowEngine\Infrastructure\Analyzer\EventListenerEdgeResolver;
 use FlowEngine\Infrastructure\Analyzer\NodeIdDisambiguator;
+use FlowEngine\Infrastructure\Analyzer\ProjectScopeAware;
 use FlowEngine\Infrastructure\Analyzer\SourceFileGuard;
 use FlowEngine\Domain\Flow\ProjectRelativePath;
 use FlowEngine\Infrastructure\Cache\FlowCache;
@@ -38,6 +41,9 @@ final class AstFlowRepository implements FlowRepository
     /** @var string[] Avisos estruturais: arquivos ignorados, colisões de ID, chamadas ambíguas. */
     private array $analysisWarnings = [];
 
+    /** @var array<int, array{file: string, line: int, text: string}> Declarações vistas por prefixo que não viraram nó. */
+    private array $parseDiagnostics = [];
+
     public function __construct(
         private ProjectScanner $scanner,
         private FileParser $parser,
@@ -47,6 +53,7 @@ final class AstFlowRepository implements FlowRepository
         private ?CrossLanguageEdgeDetector $crossLanguageDetector = null,
         private ?PerFileCache $perFileCache = null,
         private string $analysisContext = '',
+        private ?\Closure $onAnalyzed = null,
     ) {
     }
 
@@ -73,6 +80,12 @@ final class AstFlowRepository implements FlowRepository
             return;
         }
 
+        $this->analyzeSources();
+        $this->onAnalyzed?->__invoke();
+    }
+
+    private function analyzeSources(): void
+    {
         // Sem boot: análise estática não executa código do projeto (autoload, platform_check).
         // Quem precisa de reflection ou execução chama boot() por conta própria.
         $files = $this->scanner->scan($this->context);
@@ -92,6 +105,7 @@ final class AstFlowRepository implements FlowRepository
             $this->cacheHash = $cachedFlow['hash'];
             $this->duplicateIds = $cachedFlow['duplicateIds'];
             $this->analysisWarnings = $cachedFlow['analysisWarnings'];
+            $this->parseDiagnostics = $cachedFlow['parseDiagnostics'];
             return;
         }
 
@@ -99,11 +113,33 @@ final class AstFlowRepository implements FlowRepository
         // de iteração do sistema de arquivos, e o grafo varia entre máquinas.
         sort($files);
 
+        // Cross-file resolution (Python imports) stays inside the scan: the per-file cache below
+        // fingerprints exactly these files, so a result may not depend on any other.
+        if ($this->parser instanceof ProjectScopeAware) {
+            $this->parser->restrictToProjectFiles($files);
+        }
+
         $cached = $this->perFileCache?->load() ?? [];
+        // Python edges are resolved against other project files (imports, base classes), so a
+        // cached Python entry is only valid while every Python source is unchanged. Paths count
+        // too: moving a file changes what an import resolves to.
+        $pythonSources = array_filter(
+            $sourceFingerprints,
+            static fn(string $path): bool => str_ends_with(strtolower($path), '.py'),
+            ARRAY_FILTER_USE_KEY
+        );
+        $pythonScope = hash('sha256', implode('|', array_map(
+            static fn(string $path, string $fingerprint): string => $path . '=' . $fingerprint,
+            array_keys($pythonSources),
+            $pythonSources
+        )));
         $newMap  = [];
         $nodesByFile = [];
         $edgesByFile = [];
+        $unresolvedByFile = [];
+        $eventsByFile = [];
         $symbols = [];
+        $parseDiagnostics = [];
         $guard = new SourceFileGuard();
         $skipped = [];
 
@@ -125,6 +161,9 @@ final class AstFlowRepository implements FlowRepository
             }
 
             $fp = $file . '|' . $sourceFingerprints[$file] . '|parser:' . $parserSignature;
+            if (str_ends_with(strtolower($file), '.py')) {
+                $fp .= '|py:' . $pythonScope;
+            }
 
             if (isset($cached[$file]) && $cached[$file]['fp'] === $fp) {
                 $entry = $cached[$file];
@@ -144,15 +183,44 @@ final class AstFlowRepository implements FlowRepository
                     'to'     => $e->to(),
                     'method' => $e->method(),
                     'type'   => $e->type(),
+                    'confidence' => $e->confidence(),
+                    'line'   => $e->line(),
                 ], $ast['edges'] ?? []);
+                $rawUnresolved = array_map(
+                    fn(UnresolvedCall $c) => $c->toArray(),
+                    $ast['unresolved'] ?? []
+                );
                 $rawSymbols = array_map(fn(SymbolDTO $s) => $s->toArray(), $ast['symbols'] ?? []);
-                $entry = ['fp' => $fp, 'nodes' => $rawNodes, 'edges' => $rawEdges, 'symbols' => $rawSymbols];
+                $entry = [
+                    'fp' => $fp,
+                    'nodes' => $rawNodes,
+                    'edges' => $rawEdges,
+                    'symbols' => $rawSymbols,
+                    'unresolved' => $rawUnresolved,
+                    'diagnostics' => $ast['diagnostics'] ?? [],
+                ];
+                if (!empty($ast['events'])) {
+                    $entry['events'] = $ast['events'];
+                }
             }
 
             $newMap[$file] = $entry;
 
+            foreach ($entry['diagnostics'] ?? [] as $diagnostic) {
+                $parseDiagnostics[] = [
+                    'file' => ProjectRelativePath::for($file, $this->context->rootPath()),
+                    'line' => (int) $diagnostic['line'],
+                    'text' => (string) $diagnostic['text'],
+                ];
+            }
+
+            if (!empty($entry['events'])) {
+                $eventsByFile[$file] = $entry['events'];
+            }
+
             $nodesByFile[$file] = [];
             $edgesByFile[$file] = [];
+            $unresolvedByFile[$file] = [];
 
             foreach ($entry['nodes'] as $nd) {
                 $nodesByFile[$file][] = new Node(
@@ -166,7 +234,17 @@ final class AstFlowRepository implements FlowRepository
                 );
             }
             foreach ($entry['edges'] as $ed) {
-                $edgesByFile[$file][] = new Edge($ed['from'], $ed['to'], $ed['method'], $ed['type']);
+                $edgesByFile[$file][] = new Edge(
+                    $ed['from'],
+                    $ed['to'],
+                    $ed['method'],
+                    $ed['type'],
+                    $ed['confidence'] ?? Edge::RESOLVED,
+                    isset($ed['line']) ? (int) $ed['line'] : null
+                );
+            }
+            foreach ($entry['unresolved'] ?? [] as $ud) {
+                $unresolvedByFile[$file][] = UnresolvedCall::fromArray($ud);
             }
             foreach ($entry['symbols'] ?? [] as $sd) {
                 $symbols[] = new SymbolDTO(
@@ -189,7 +267,8 @@ final class AstFlowRepository implements FlowRepository
         $disambiguated = (new NodeIdDisambiguator())->apply(
             $nodesByFile,
             $edgesByFile,
-            $this->context->rootPath()
+            $this->context->rootPath(),
+            $unresolvedByFile
         );
 
         $nodes = $disambiguated['nodes'];
@@ -201,13 +280,24 @@ final class AstFlowRepository implements FlowRepository
 
         $nodes = $this->materializeIncludedFiles($nodes, $edges, $files);
 
+        // Registration and dispatch of an event live in different files: only now, with every
+        // file parsed (or restored from the per-file cache), can they be joined into edges.
+        if ($eventsByFile !== []) {
+            $edges = array_merge($edges, (new EventListenerEdgeResolver())->resolve($eventsByFile, $nodes));
+        }
+
+        $unresolvedCalls = $disambiguated['unresolved'];
         if ($this->crossLanguageDetector !== null) {
-            $edges = $this->crossLanguageDetector->detect($nodes, $edges);
+            $detected = $this->crossLanguageDetector->detectWithUnresolved($nodes, $edges);
+            $edges = $detected['edges'];
+            array_push($unresolvedCalls, ...$detected['unresolved']);
         }
 
         $symbolIndex = new SymbolIndex($symbols);
-        $flow = $this->builder->build($nodes, $edges, $symbolIndex);
+        $flow = $this->builder->build($nodes, $edges, $symbolIndex, $unresolvedCalls);
         $duplicateIds = $this->builder->lastDuplicateIds();
+
+        $analysisWarnings = array_merge($analysisWarnings, $this->emptyGraphWarning($flow->nodeCount(), count($files)));
 
         $this->assertSourceStateUnchanged($sourceFingerprints, $configPath, $configFingerprint);
         $this->perFileCache?->save($newMap);
@@ -222,6 +312,7 @@ final class AstFlowRepository implements FlowRepository
                 $sourceFingerprints,
                 $configFingerprint,
                 $analysisWarnings,
+                $parseDiagnostics,
             );
         }
 
@@ -229,6 +320,7 @@ final class AstFlowRepository implements FlowRepository
         $this->flow = $flow;
         $this->duplicateIds = $duplicateIds;
         $this->analysisWarnings = $analysisWarnings;
+        $this->parseDiagnostics = $parseDiagnostics;
         $this->cacheHash = $cacheHash ?? null;
     }
 
@@ -241,6 +333,56 @@ final class AstFlowRepository implements FlowRepository
     public function analysisWarnings(): array
     {
         return $this->analysisWarnings;
+    }
+
+    /**
+     * Declarações que o parser reconheceu por prefixo (`def`, `class`, `function`...) e não
+     * transformou em nó: o grafo não as tem, e quem lê precisa saber.
+     *
+     * @api
+     * @return array<int, array{file: string, line: int, text: string}>
+     */
+    public function parseDiagnostics(): array
+    {
+        $this->ensureAnalyzed();
+        return $this->parseDiagnostics;
+    }
+
+    /**
+     * Análise vazia sobre arquivos de código-fonte quase sempre é configuração (tipo de
+     * contexto, `scan.include`/extensões), não um projeto sem código. Diz isso em vez de
+     * devolver um "0 nós" que parece resultado.
+     *
+     * @return string[]
+     */
+    private function emptyGraphWarning(int $nodeCount, int $scannedFiles): array
+    {
+        if ($nodeCount > 0) {
+            return [];
+        }
+
+        $unscanned = $this->scanner instanceof ScanDiagnosticsProvider
+            ? $this->scanner->unscannedSourceFiles()
+            : [];
+        $sourceFiles = $scannedFiles + array_sum($unscanned);
+        if ($sourceFiles === 0) {
+            return [];
+        }
+
+        $detail = '';
+        if ($unscanned !== []) {
+            $parts = [];
+            foreach ($unscanned as $extension => $count) {
+                $parts[] = sprintf('%d .%s', $count, $extension);
+            }
+            $detail = sprintf(' (found outside the scan scope: %s)', implode(', ', $parts));
+        }
+
+        return [sprintf(
+            '0 nodes from %d source files%s; check context.type/scan.include.',
+            $sourceFiles,
+            $detail
+        )];
     }
 
     /**
@@ -354,7 +496,7 @@ final class AstFlowRepository implements FlowRepository
             $this->captureSourceFingerprints($currentFiles) !== $expectedFingerprints
             || ContentFingerprint::file($configPath) !== $expectedConfigFingerprint
         ) {
-            throw new \RuntimeException('Project sources changed during analysis; retry to avoid publishing a stale graph');
+            throw SourcesChangedDuringAnalysisException::duringAnalysis();
         }
     }
 

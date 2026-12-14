@@ -45,12 +45,16 @@ final class ProjectProfileDetector
         'composer' => ['artisan', 'composer.json', 'vendor/autoload.php'],
         'typescript' => ['package.json', 'tsconfig.json'],
         'python' => ['pyproject.toml', 'requirements.txt'],
+        'go' => ['go.mod'],
+        'dart' => ['pubspec.yaml'],
     ];
 
     private const LANGUAGE_EXTENSIONS = [
         'composer' => ['php'],
         'typescript' => ['ts', 'tsx', 'js', 'jsx'],
         'python' => ['py'],
+        'go' => ['go'],
+        'dart' => ['dart'],
     ];
 
     public function __construct(
@@ -70,7 +74,7 @@ final class ProjectProfileDetector
     }
 
     /**
-     * Linguagens com marcador na raiz, na prioridade composer > typescript > python.
+     * Linguagens com marcador na raiz, na prioridade composer > typescript > python > go > dart.
      *
      * @return string[]
      */

@@ -93,6 +93,8 @@ final class OrphanCodeDetectorTest extends TestCase
     {
         $nodes = [
             new Node('DeadClass', 'isolatedMethod', __FILE__, 1),
+            // A detected entrypoint: without one nothing is suggested for removal.
+            new Node('App\\HomeController', 'index', __FILE__, 1),
         ];
 
         $edges = [];
@@ -692,5 +694,33 @@ final class OrphanCodeDetectorTest extends TestCase
         }
         // If not in orphans, it's been suppressed (also correct).
         $this->assertTrue(true);
+    }
+
+    public function test_without_a_detected_entrypoint_nothing_is_safe_to_remove(): void
+    {
+        $flow = new Flow([
+            new Node('mod', 'dead', __FILE__, 1, 'python'),
+            new Node('Plain', 'unused', __FILE__, 2),
+        ], []);
+        $detector = new OrphanCodeDetector($flow, new MetricsAnalyzer($flow));
+
+        $this->assertFalse($detector->hasDetectedEntrypoints());
+        $orphans = $detector->orphanMethods();
+        $this->assertCount(2, $orphans);
+        foreach ($orphans as $orphan) {
+            $this->assertFalse($orphan->isSafeToRemove());
+            $this->assertStringContainsString('no entrypoint detected', $orphan->reason);
+        }
+        $this->assertSame(0, $detector->stats()['highConfidenceOrphans']);
+    }
+
+    public function test_entrypoint_metadata_or_configured_pattern_counts_as_entrypoint(): void
+    {
+        $withMeta = new Flow([new Node('mod', 'handler', __FILE__, 1, 'python', ['entrypoint_type' => 'http'])], []);
+        $this->assertTrue((new OrphanCodeDetector($withMeta, new MetricsAnalyzer($withMeta)))->hasDetectedEntrypoints());
+
+        $plain = new Flow([new Node('Plain', 'start', __FILE__, 1)], []);
+        $this->assertFalse((new OrphanCodeDetector($plain, new MetricsAnalyzer($plain)))->hasDetectedEntrypoints());
+        $this->assertTrue((new OrphanCodeDetector($plain, new MetricsAnalyzer($plain), ['start']))->hasDetectedEntrypoints());
     }
 }

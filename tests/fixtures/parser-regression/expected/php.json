@@ -1,0 +1,94 @@
+{
+    "nodes": [
+        {
+            "id": "ParserRegression\\Php\\Workflow::guard",
+            "class": "ParserRegression\\Php\\Workflow",
+            "method": "guard",
+            "file": "php/Workflow.php",
+            "line": 16,
+            "language": "php",
+            "metadata": {
+                "endLine": 21,
+                "params": [
+                    {
+                        "name": "$items",
+                        "type": "array"
+                    }
+                ],
+                "returnType": "void"
+            }
+        },
+        {
+            "id": "ParserRegression\\Php\\Workflow::normalize",
+            "class": "ParserRegression\\Php\\Workflow",
+            "method": "normalize",
+            "file": "php/Workflow.php",
+            "line": 23,
+            "language": "php",
+            "metadata": {
+                "endLine": 26,
+                "params": [
+                    {
+                        "name": "$item",
+                        "type": "string"
+                    }
+                ],
+                "returnType": "string"
+            }
+        },
+        {
+            "id": "ParserRegression\\Php\\Workflow::run",
+            "class": "ParserRegression\\Php\\Workflow",
+            "method": "run",
+            "file": "php/Workflow.php",
+            "line": 9,
+            "language": "php",
+            "metadata": {
+                "endLine": 14,
+                "params": [
+                    {
+                        "name": "$items",
+                        "type": "array"
+                    }
+                ],
+                "returnType": "array"
+            }
+        }
+    ],
+    "edges": [
+        {
+            "from": "ParserRegression\\Php\\Workflow::normalize",
+            "to": "func:ParserRegression\\Php\\trim",
+            "method": "trim",
+            "type": "function_call"
+        },
+        {
+            "from": "ParserRegression\\Php\\Workflow::run",
+            "to": "ParserRegression\\Php\\Workflow::guard",
+            "method": "guard",
+            "type": "method_call"
+        },
+        {
+            "from": "ParserRegression\\Php\\Workflow::run",
+            "to": "ParserRegression\\Php\\Workflow::normalize",
+            "method": "normalize",
+            "type": "via_callable"
+        },
+        {
+            "from": "ParserRegression\\Php\\Workflow::run",
+            "to": "func:ParserRegression\\Php\\array_map",
+            "method": "array_map",
+            "type": "function_call"
+        }
+    ],
+    "symbols": [
+        {
+            "id": "import:php/Workflow.php::RuntimeException",
+            "name": "RuntimeException",
+            "kind": "import",
+            "file": "php/Workflow.php",
+            "line": 5,
+            "sourceModule": "RuntimeException"
+        }
+    ]
+}

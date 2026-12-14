@@ -24,3 +24,8 @@ Start with the [project README](../README.md) for the short overview. Use this p
 - [System diagrams](system-diagrams.md): generate Mermaid diagrams and application maps.
 - [Application map output](appmap.md): the `appmap` JSON contract and its schema.
 - [Concepts](concepts.md): glossary for graph terms used by Flow Engine.
+
+## Maintainers
+
+- [Parser regression snapshots](maintainers/parser-regression-snapshots.md): fixture and snapshot workflow for parser changes.
+- [Releasing](maintainers/releasing.md): tag, release workflow, GHCR image and the CI regression issue.

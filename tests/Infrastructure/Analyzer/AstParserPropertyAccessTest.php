@@ -65,14 +65,16 @@ class Controller {
 
         $this->assertCount(1, $result['nodes']);
 
-        // Deve detectar:
-        // 1. $this->service (property access)
-        // 2. $service->execute() (method call)
-        $this->assertGreaterThanOrEqual(2, count($result['edges']));
-
+        // Propriedade sem tipo declarado: o acesso $this->service continua uma aresta,
+        // mas execute() NAO vira aresta (antes inventava Controller::execute) e sim
+        // uma chamada nao resolvida.
         $edgeMethods = array_map(fn($e) => $e->method(), $result['edges']);
         $this->assertContains('$service', $edgeMethods);
-        $this->assertContains('execute', $edgeMethods);
+        $this->assertNotContains('execute', $edgeMethods);
+
+        $this->assertCount(1, $result['unresolved']);
+        $this->assertSame('execute', $result['unresolved'][0]->method);
+        $this->assertSame('$this->service', $result['unresolved'][0]->receiver);
     }
 
     public function test_detects_static_property_access(): void

@@ -33,8 +33,9 @@ final class FlowBuilder
      * @api
      * @param Node[] $nodes
      * @param \FlowEngine\Domain\Flow\Edge[] $edges
+     * @param \FlowEngine\Domain\Flow\UnresolvedCall[] $unresolvedCalls
      */
-    public function build(array $nodes, array $edges, ?SymbolIndex $symbols = null): Flow
+    public function build(array $nodes, array $edges, ?SymbolIndex $symbols = null, array $unresolvedCalls = []): Flow
     {
         $nodes = array_map(
             fn(Node $node) => $node->withVisibility(
@@ -49,7 +50,33 @@ final class FlowBuilder
 
         $deduped = $this->dedupeById($nodes);
 
-        return new Flow($deduped, $this->resolveEdges($deduped, $edges), $symbols);
+        $ids = [];
+        foreach ($deduped as $node) {
+            $ids[$node->id()] = true;
+        }
+
+        // Origem que não virou nó (ex.: classe anônima descartada) não tem a quem atribuir a chamada.
+        $unresolvedCalls = array_values(array_filter(
+            $unresolvedCalls,
+            static fn($call) => isset($ids[$call->fromNodeId])
+        ));
+
+        // Placeholder de import TS que ninguém trocou pelo nó real (detector ausente): a chamada não
+        // vira aresta, mas também não some sem rastro.
+        $nodesById = [];
+        foreach ($deduped as $node) {
+            $nodesById[$node->id()] = $node;
+        }
+        foreach ($edges as $edge) {
+            if ($edge->type() === 'import_call' && str_starts_with($edge->to(), 'ts_import:')) {
+                $call = CrossLanguageEdgeDetector::unresolvedFromPlaceholder($edge, $nodesById[$edge->from()] ?? null);
+                if ($call !== null) {
+                    $unresolvedCalls[] = $call;
+                }
+            }
+        }
+
+        return new Flow($deduped, $this->resolveEdges($deduped, $edges), $symbols, $unresolvedCalls);
     }
 
     /**
@@ -81,8 +108,33 @@ final class FlowBuilder
         }
 
         $resolved = [];
+        $idsByLowercase = null;
 
         foreach ($edges as $edge) {
+            // Placeholder de import TS que o CrossLanguageEdgeDetector não trocou pelo nó real
+            // (detector ausente): não há nó, então não há aresta; build() já o registrou como UnresolvedCall.
+            if ($edge->type() === 'import_call' && str_starts_with($edge->to(), 'ts_import:')) {
+                continue;
+            }
+
+            // Re-export de barrel TS (`export { X } from`): só serve ao detector, nunca é aresta do grafo.
+            if ($edge->type() === 'ts_reexport') {
+                continue;
+            }
+
+            // Aresta `inferred` de method_call/via_callable vem de tipo incerto (union/intersection) ou de
+            // convenção de framework (CodeIgniter), e o visitor não sabe se a classe candidata
+            // é do projeto. Só fica quando o alvo virou nó; a convenção não diferencia
+            // maiúsculas (load->library('mailer') casa com a classe Mailer).
+            if (in_array($edge->type(), ['method_call', 'via_callable'], true) && $edge->isInferred() && !isset($ids[$edge->to()])) {
+                $idsByLowercase ??= $this->idsByLowercase($nodes);
+                $match = $idsByLowercase[strtolower($edge->to())] ?? null;
+                if ($match !== null) {
+                    $resolved[] = $edge->withEndpoints($edge->from(), $match);
+                }
+                continue;
+            }
+
             // include para fora do escopo do scan (vendor, arquivo não analisado):
             // o alvo não virou nó, então a aresta não tem o que ligar.
             if ($edge->type() === 'include') {
@@ -105,16 +157,30 @@ final class FlowBuilder
             $global = $this->globalFunctionId($edge->to());
 
             if ($global !== null && isset($ids[$global])) {
-                $resolved[] = new \FlowEngine\Domain\Flow\Edge(
-                    $edge->from(),
-                    $global,
-                    $edge->method(),
-                    $edge->type()
-                );
+                $resolved[] = $edge->withEndpoints($edge->from(), $global);
             }
         }
 
         return $resolved;
+    }
+
+    /**
+     * @param Node[] $nodes
+     * @return array<string, string> lowercase id => id (ids que só diferem em caixa ficam de fora)
+     */
+    private function idsByLowercase(array $nodes): array
+    {
+        $map = [];
+        $ambiguous = [];
+        foreach ($nodes as $node) {
+            $key = strtolower($node->id());
+            if (isset($map[$key]) && $map[$key] !== $node->id()) {
+                $ambiguous[$key] = true;
+            }
+            $map[$key] = $node->id();
+        }
+
+        return array_diff_key($map, $ambiguous);
     }
 
     /**

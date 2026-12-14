@@ -69,4 +69,18 @@ final class EntrypointFilterTest extends TestCase
 
         $this->assertCount(2, $result->all());
     }
+
+    public function test_inferred_edge_does_not_count_as_a_proven_caller(): void
+    {
+        $nodeA = new Node('A', 'x', __FILE__, 1);
+        $nodeB = new Node('B', 'y', __FILE__, 2);
+
+        // A so chama B por aresta inferred: nao e chamador provado, B segue sem upstream resolvido.
+        $flow = new Flow([$nodeA, $nodeB], [new Edge('A::x', 'B::y', 'y', 'method_call', Edge::INFERRED)]);
+
+        $result = (new EntrypointFilter($flow))->apply(new NodeCollection([$nodeA, $nodeB]));
+
+        $ids = array_map(fn(Node $n) => $n->id(), $result->all());
+        $this->assertContains('B::y', $ids);
+    }
 }

@@ -57,9 +57,12 @@ final class MarkdownFormatter
         $md = "## Complexity\n\n";
         $md .= "| Metric | Value |\n|---|---|\n";
         $md .= "| Total methods | {$report->totalMethods} |\n";
-        $md .= "| Avg complexity | " . round($report->avgComplexity, 2) . " |\n";
-        $md .= "| Max complexity | {$report->maxComplexity} |\n";
-        $md .= "| Min complexity | {$report->minComplexity} |\n";
+        $md .= "| Avg complexity | " . ($report->avgComplexity === null ? 'not computed' : round($report->avgComplexity, 2)) . " |\n";
+        $md .= "| Max complexity | " . ($report->maxComplexity ?? 'not computed') . " |\n";
+        $md .= "| Min complexity | " . ($report->minComplexity ?? 'not computed') . " |\n";
+        foreach ($report->notComputed as $language => $count) {
+            $md .= "| Not computed ({$language}) | {$count} |\n";
+        }
 
         if ($report->byLevel !== []) {
             $md .= "\n### By Level\n\n";
@@ -111,8 +114,19 @@ final class MarkdownFormatter
     public function formatArchitecture(ArchitectureReportDTO $report): string
     {
         $md = "## Architecture\n\n";
-        $md .= "- Status: " . ($report->isClean ? 'Clean' : 'Violations found') . "\n";
+        if ($report->status === 'not_evaluated') {
+            $md .= "- Status: NOT EVALUATED (" . ($report->reason ?? 'unknown reason') . ") - this is not a clean result\n";
+        } else {
+            $md .= "- Status: " . ($report->isClean ? 'Clean' : 'Violations found') . "\n";
+        }
         $md .= "- Total violations: {$report->totalViolations}\n";
+        if ($report->coverage !== null) {
+            $md .= "- Coverage: {$report->coverage['classified']} classified, {$report->coverage['unknown']} Unknown "
+                . "(ratio " . $report->coverage['ratio'] . ")\n";
+        }
+        foreach ($report->warnings as $warning) {
+            $md .= "- WARNING: {$warning}\n";
+        }
 
         if ($report->layerDistribution !== []) {
             $md .= "\n### Layer Distribution\n\n";
@@ -225,6 +239,18 @@ final class MarkdownFormatter
     public function formatOrphans(OrphanReportDTO $report): string
     {
         $md = "## Orphan Code\n\n";
+        if ($report->status !== 'ok') {
+            $md .= "- Status: {$report->status}\n";
+        }
+        foreach ($report->warnings as $warning) {
+            $md .= "- WARNING: {$warning}\n";
+        }
+        if ($report->suggestion !== null) {
+            $md .= "- Next step: {$report->suggestion}\n";
+        }
+        if ($report->status !== 'ok' || $report->warnings !== []) {
+            $md .= "\n";
+        }
         $md .= "| Metric | Value |\n|---|---|\n";
         $md .= "| Total orphans | {$report->totalOrphans} |\n";
         $md .= "| High confidence | {$report->highConfidenceOrphans} |\n";

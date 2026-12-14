@@ -23,9 +23,13 @@ final class EntrypointFilter
      */
     public function apply(NodeCollection $nodes): NodeCollection
     {
-        // Coletar todos os targets de edges (nodes que SÃO chamados)
+        // Coletar targets de edges resolved (nodes com chamador provado). Arestas
+        // inferred são palpite: não provam chamador (ver CallerEvidence::inferredCallers).
         $calledNodes = [];
         foreach ($this->flow->edges() as $edge) {
+            if ($edge->isInferred()) {
+                continue;
+            }
             $calledNodes[$edge->to()] = true;
         }
 

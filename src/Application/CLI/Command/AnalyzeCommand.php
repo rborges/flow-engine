@@ -32,6 +32,7 @@ final class AnalyzeCommand implements Command
         $this->io->json([
             'status' => 'ok',
             'message' => 'Project analyzed successfully',
+            'parseDiagnostics' => $container->parseDiagnostics(),
         ]);
     }
 }

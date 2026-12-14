@@ -251,4 +251,65 @@ final class FilesystemProjectScannerTest extends TestCase
         $this->assertSame([], $scanner->scanWarnings());
         $this->assertNotContains($this->tmpDir . DIRECTORY_SEPARATOR . 'storage', $checks);
     }
+
+    public function test_warns_when_a_psr4_root_of_composer_json_is_outside_scan_include(): void
+    {
+        $this->createFile('composer.json', json_encode(['autoload' => ['psr-4' => [
+            'App\\' => 'src/',
+            'Legacy\\' => 'application/',
+            'Missing\\' => 'nowhere/',
+        ]]]));
+        $this->createFile('src/App.php');
+        $this->createFile('application/Old.php');
+
+        $scanner = new FilesystemProjectScanner();
+        $scanner->scan($this->makeContext(includePaths: ['./src']));
+
+        $warnings = $scanner->scanWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString("namespace Legacy\\ to 'application'", $warnings[0]);
+        $this->assertStringContainsString('outside scan.include (src)', $warnings[0]);
+        $this->assertStringContainsString("Add 'application' to scan.include", $warnings[0]);
+    }
+
+    public function test_no_composer_warning_when_include_covers_every_psr4_root(): void
+    {
+        $this->createFile('composer.json', json_encode(['autoload' => ['psr-4' => [
+            'App\\' => 'app/',
+            'Database\\Seeders\\' => 'database/seeders/',
+        ]]]));
+        $this->createFile('app/App.php');
+        $this->createFile('database/seeders/Seeder.php');
+
+        $scanner = new FilesystemProjectScanner();
+        $scanner->scan($this->makeContext(includePaths: ['app', 'database']));
+        $this->assertSame([], $scanner->scanWarnings());
+
+        $scanner->scan($this->makeContext(includePaths: ['.']));
+        $this->assertSame([], $scanner->scanWarnings());
+    }
+
+    public function test_warns_when_a_psr4_root_is_excluded_even_though_include_reaches_it(): void
+    {
+        $this->createFile('composer.json', json_encode(['autoload' => ['psr-4' => ['Lib\\' => 'lib/']]]));
+        $this->createFile('lib/Lib.php');
+
+        $scanner = new FilesystemProjectScanner();
+        $scanner->scan($this->makeContext(includePaths: ['.'], ignoredPaths: ['lib']));
+
+        $warnings = $scanner->scanWarnings();
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString("namespace Lib\\ to 'lib', which is excluded", $warnings[0]);
+    }
+
+    public function test_no_composer_warning_for_a_scan_without_php(): void
+    {
+        $this->createFile('composer.json', json_encode(['autoload' => ['psr-4' => ['App\\' => 'src/']]]));
+        $this->createFile('web/app.py', 'x = 1');
+
+        $scanner = new FilesystemProjectScanner();
+        $scanner->scan($this->makeContext(includePaths: ['web'], extensions: ['py']));
+
+        $this->assertSame([], $scanner->scanWarnings());
+    }
 }

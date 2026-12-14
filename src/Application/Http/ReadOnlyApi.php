@@ -829,7 +829,9 @@ final class ReadOnlyApi
         $minScore = isset($query['min_score']) ? (int) $query['min_score'] : 0;
         $type = trim((string) ($query['type'] ?? ''));
 
-        return $this->ok($this->container()->analyzeBugs()->execute($minScore, $type)->toArray());
+        $includeInfo = filter_var($query['include_info'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        return $this->ok($this->container()->analyzeBugs()->execute($minScore, $type, $includeInfo)->toArray());
     }
 
 
