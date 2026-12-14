@@ -29,17 +29,27 @@ final class TestInclusiveProjectContext implements ProjectContext
     public function includePaths(): array
     {
         $includes = $this->production->includePaths();
-        if ($includes === [] || in_array('.', $includes, true)) {
+        $normalized = array_map(self::normalize(...), $includes);
+        if ($includes === [] || in_array('.', $normalized, true)) {
             return $includes;
         }
 
         foreach (self::TEST_ROOTS as $root) {
-            if (!in_array($root, $includes, true) && is_dir($this->rootPath() . DIRECTORY_SEPARATOR . $root)) {
+            if (!in_array($root, $normalized, true) && is_dir($this->rootPath() . DIRECTORY_SEPARATOR . $root)) {
                 $includes[] = $root;
             }
         }
 
         return $includes;
+    }
+
+    /** `./`, `.\` and `./tests/` compare as `.` and `tests`: otherwise the scanner lists the same files twice. */
+    private static function normalize(mixed $path): string
+    {
+        $path = (string) preg_replace('#^(\./)+#', '', str_replace('\\', '/', (string) $path));
+        $path = rtrim($path, '/');
+
+        return $path === '' ? '.' : $path;
     }
 
     public function ignoredPaths(): array
