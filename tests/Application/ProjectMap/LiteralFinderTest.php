@@ -137,6 +137,33 @@ PY);
         $this->assertSame([$good], array_column($result['matches'], 'file'));
     }
 
+    public function test_non_utf8_literals_are_scrubbed_and_keep_the_payload_encodable(): void
+    {
+        $latin1 = $this->write('a_latin1.php', "<?php\n\$a = 'Configura\xE7\xE3o inv\xE1lida';\n");
+        $scanned = $this->write('b_latin1.ts', "const a = 'Configura\xE7\xE3o inv\xE1lida';\n");
+        $utf8 = $this->write('c_utf8.php', "<?php\n\$a = 'Configuração válida';\n");
+
+        $result = (new LiteralFinder())->find($this->flow([]), [$latin1, $scanned, $utf8], 'Configura', 10);
+
+        $json = json_encode($result, JSON_THROW_ON_ERROR);
+        $this->assertIsString($json);
+        $this->assertSame([$latin1, $scanned, $utf8], array_column($result['matches'], 'file'));
+        $this->assertSame("Configura??o inv?lida", $result['matches'][0]['literal']);
+        $this->assertSame("Configura??o inv?lida", $result['matches'][1]['literal']);
+        $this->assertSame('Configuração válida', $result['matches'][2]['literal']);
+    }
+
+    public function test_long_non_utf8_literal_is_cut_on_characters_after_scrubbing(): void
+    {
+        $file = $this->write('long.php', "<?php\n\$a = 'needle " . str_repeat("\xE7\xE3", 100) . "';\n");
+
+        $result = (new LiteralFinder())->find($this->flow([]), [$file], 'needle', 10);
+
+        $literal = $result['matches'][0]['literal'];
+        $this->assertTrue(mb_check_encoding($literal, 'UTF-8'));
+        $this->assertSame(120, mb_strlen($literal, 'UTF-8'));
+    }
+
     private function write(string $name, string $content): string
     {
         $path = $this->dir . '/' . $name;

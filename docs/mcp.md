@@ -151,7 +151,7 @@ literal (`` `a ${b}` ``) the interpolated code is not part of the literal.
 |---|---|
 | `file`, `line` | file as scanned and the line of the term (1-based) |
 | `node` | node whose line span contains the literal; outside any node, the file node of procedural PHP (`file:...`) or `null`. Python nodes have no end line, so the node is the last one declared before the literal |
-| `literal` | literal text, cut at 120 characters |
+| `literal` | literal text, cut at 120 characters; bytes that are not valid UTF-8 (a Latin-1 source, for example) come out as `?` |
 
 `limit` caps the matches (default 10, max 50) and `truncated` says more exist; matches come in file path and
 line order. `queries` returns a `literal_find_batch` with one result per term. PHP is read through the AST

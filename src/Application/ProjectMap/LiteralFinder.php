@@ -175,10 +175,13 @@ final class LiteralFinder
         return $found;
     }
 
+    /** Scrubbed first: a literal from a non-UTF-8 source must not make the whole payload unencodable. */
     private function shorten(string $literal): string
     {
-        return mb_strlen($literal) > self::LITERAL_MAX_LENGTH
-            ? mb_substr($literal, 0, self::LITERAL_MAX_LENGTH - 3) . '...'
+        $literal = mb_scrub($literal, 'UTF-8');
+
+        return mb_strlen($literal, 'UTF-8') > self::LITERAL_MAX_LENGTH
+            ? mb_substr($literal, 0, self::LITERAL_MAX_LENGTH - 3, 'UTF-8') . '...'
             : $literal;
     }
 
