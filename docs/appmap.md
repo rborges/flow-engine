@@ -45,6 +45,7 @@ and exits with code 1. Usage errors are plain text, not JSON.
 | `stats.nodeCount`, `stats.edgeCount` | size of the service graph |
 | `endpoints[]` | HTTP routes found in code: `method`, `path`, `handler` (node id). Laravel routes are read from the route files, see below |
 | `contract.endpointCount` | only when the catalog declares an OpenAPI contract |
+| `warnings` | analysis warnings of the service (rebuilt cache, skipped files, zero nodes); only when there are any |
 | `configResolution` | how the scan was configured: `mode` (`explicit_config` or `inferred_read_only`), `configPath`, `hasConfigFile`, `detectedContext`, `includePaths`, `ignoredPaths`, `extensions`, `warnings` |
 
 A failed service keeps its entry, with zero nodes, so the rest of the map stays usable.

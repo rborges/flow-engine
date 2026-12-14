@@ -66,6 +66,39 @@ GO);
         self::assertContains('go:main::Hello', $ids);
     }
 
+    public function test_main_of_package_main_is_a_cli_entrypoint_that_calls_exported_functions(): void
+    {
+        $file = $this->createTempFile('main.go', <<<'GO'
+package main
+
+func Helper() int { return 1 }
+
+func main() {
+    Helper()
+}
+GO);
+
+        $result = $this->makeParser()->parse($file);
+
+        $nodes = [];
+        foreach ($result['nodes'] as $node) {
+            $nodes[$node->id()] = $node;
+        }
+        self::assertArrayHasKey('go:main::main', $nodes);
+        self::assertSame('cli', $nodes['go:main::main']->metadata()['entrypoint_type']);
+        self::assertSame(
+            [['go:main::main', 'go:main::Helper']],
+            array_map(static fn($e) => [$e->from(), $e->to()], $result['edges'])
+        );
+    }
+
+    public function test_main_outside_package_main_is_not_an_entrypoint(): void
+    {
+        $file = $this->createTempFile('lib.go', "package lib\n\nfunc main() {}\n");
+
+        self::assertSame([], $this->makeParser()->parse($file)['nodes']);
+    }
+
     public function test_detects_struct_method(): void
     {
         $file = $this->createTempFile('service.go', <<<'GO'
@@ -135,6 +168,18 @@ GO);
         self::assertSame('go:~path~.foo_2Dbar@first::Run', $hyphenId);
         self::assertSame('go:~path~.foo_5Fbar@second::Run', $underscoreId);
         self::assertNotSame($hyphenId, $underscoreId);
+    }
+
+    public function test_module_segments_decode_back_to_the_directory_names(): void
+    {
+        $directory = $this->tempDir . '/cmd/my-app_v2';
+        mkdir($directory, 0777, true);
+        file_put_contents($directory . '/main.go', "package main\n\nfunc Run() {}\n");
+
+        $class = $this->makeParser()->parse($directory . '/main.go')['nodes'][0]->class();
+
+        self::assertSame('~path~.cmd.my_2Dapp_5Fv2@main', $class);
+        self::assertSame('~path~.cmd.my-app_v2@main', \FlowEngine\Domain\Flow\NodeIdCodec::decodeGoModule($class));
     }
 
     public function test_external_test_package_in_same_directory_has_distinct_id(): void

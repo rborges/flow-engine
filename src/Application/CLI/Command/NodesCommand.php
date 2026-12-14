@@ -51,6 +51,7 @@ final class NodesCommand implements Command
 
         $this->io->json([
             'nodes' => $nodes,
+            'parseDiagnostics' => $container->parseDiagnostics(),
         ]);
     }
 }

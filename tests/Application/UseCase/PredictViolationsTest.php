@@ -95,6 +95,9 @@ final class PredictViolationsTest extends TestCase
                 $nodes[$node->id()] = $node;
             }
         }
+        // One classified node so a violation-free codebase is "evaluated", not "not_evaluated".
+        $anchor = new Node('FlowEngine\\Domain\\Anchor', 'run', __FILE__, 1, 'php');
+        $nodes[$anchor->id()] = $anchor;
         $repo = new InMemoryFlowRepository(array_values($nodes), $edges);
         return new PredictViolations(
             new AnalyzeArchitecture($repo, $customLayers),

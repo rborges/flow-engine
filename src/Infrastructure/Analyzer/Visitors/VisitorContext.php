@@ -2,7 +2,7 @@
 
 namespace FlowEngine\Infrastructure\Analyzer\Visitors;
 
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;
@@ -71,12 +71,15 @@ final class VisitorContext
     private ?string $classHttpBasePath = null;
 
     /**
-     * Maps property name → resolved FQN for constructor-promoted and assigned properties.
-     * Populated by MethodVisitor when parsing __construct, reset on each Stmt\Class_.
+     * Maps property name → type of `$this->prop`. Seeded by ClassVisitor from the typed
+     * property declarations (including constructor-promoted ones), then refined in
+     * traversal order by assignments (`$this->b = $this->a`, `$this->x = $typedParam`)
+     * and framework conventions (CodeIgniter `$this->load->library()`).
+     * Reset on each class-like.
      *
      * Used by MethodCallVisitor to resolve $this->prop->method() to the correct class.
      *
-     * @var array<string, string>
+     * @var array<string, TypeBinding>
      */
     private array $propertyTypes = [];
 
@@ -89,15 +92,32 @@ final class VisitorContext
     private array $selfReturningMethods = [];
 
     /**
-     * Maps local variable name → resolved FQN within the current method.
-     * Populated by MethodCallVisitor (or LocalAssignVisitor) when it sees $var = new Foo().
-     * Reset on each method entry (setMethod).
+     * Maps local variable name → type within the current method or function.
+     * Seeded with the typed parameters on entry, then updated by LocalAssignVisitor
+     * ($var = new Foo(), $var = $typed, reassignment drops the type).
+     * Reset on each method/function entry and exit (setMethod, setFunction).
      *
      * Used by MethodCallVisitor to resolve $var->method() to the correct class.
      *
-     * @var array<string, string>
+     * @var array<string, TypeBinding>
      */
     private array $localVariableTypes = [];
+
+    /**
+     * Locals of the enclosing scopes while inside a closure or arrow function.
+     *
+     * @var array<int, array<string, TypeBinding>>
+     */
+    private array $scopeStack = [];
+
+    /**
+     * State of the enclosing class-like (and method/function) saved when a class-like is
+     * entered inside another one: an anonymous class in a method must not erase what the
+     * method and the outer class know.
+     *
+     * @var array<int, array<string, mixed>>
+     */
+    private array $classStateStack = [];
 
     /**
      * @param string|null $fileNodeId ID do nó-arquivo deste arquivo (null quando o
@@ -272,13 +292,67 @@ final class VisitorContext
     public function setClass(?string $class): void
     {
         if ($class !== null) {
-            // Push: entrando numa classe
+            // Push: entrando numa classe. Guarda o estado de quem a contém (método, tipos de
+            // propriedade, traits...) para devolvê-lo ao sair: uma classe anônima dentro de
+            // um método não pode apagar o que o método e a classe externa já sabem.
+            $this->classStateStack[] = $this->snapshotClassState();
             $this->classStack[] = $class;
-        } else {
-            // Pop: saindo de uma classe
-            array_pop($this->classStack);
+            $this->resetClassState();
+
+            return;
         }
 
+        // Pop: saindo de uma classe
+        array_pop($this->classStack);
+        $enclosing = array_pop($this->classStateStack);
+        if ($enclosing === null) {
+            $this->resetClassState();
+
+            return;
+        }
+        $this->restoreClassState($enclosing);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function snapshotClassState(): array
+    {
+        return [
+            'traits' => $this->currentTraits,
+            'attributes' => $this->currentClassAttributes,
+            'isInterface' => $this->currentClassIsInterface,
+            'isTrait' => $this->currentClassIsTrait,
+            'httpBasePath' => $this->classHttpBasePath,
+            'propertyTypes' => $this->propertyTypes,
+            'selfReturning' => $this->selfReturningMethods,
+            'parent' => $this->currentParent,
+            'method' => $this->currentMethod,
+            'locals' => $this->localVariableTypes,
+            'scopes' => $this->scopeStack,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $state
+     */
+    private function restoreClassState(array $state): void
+    {
+        $this->currentTraits = $state['traits'];
+        $this->currentClassAttributes = $state['attributes'];
+        $this->currentClassIsInterface = $state['isInterface'];
+        $this->currentClassIsTrait = $state['isTrait'];
+        $this->classHttpBasePath = $state['httpBasePath'];
+        $this->propertyTypes = $state['propertyTypes'];
+        $this->selfReturningMethods = $state['selfReturning'];
+        $this->currentParent = $state['parent'];
+        $this->currentMethod = $state['method'];
+        $this->localVariableTypes = $state['locals'];
+        $this->scopeStack = $state['scopes'];
+    }
+
+    private function resetClassState(): void
+    {
         // Limpar traits, atributos, flag de interface, route base e property types quando muda de classe
         $this->currentTraits = [];
         $this->currentClassAttributes = [];
@@ -287,6 +361,8 @@ final class VisitorContext
         $this->classHttpBasePath = null;
         $this->propertyTypes = [];
         $this->selfReturningMethods = [];
+        $this->currentParent = null;
+        $this->scopeStack = [];
     }
 
     /**
@@ -461,21 +537,37 @@ final class VisitorContext
     /**
      * Register a property → FQN binding for $this->prop dispatch resolution.
      *
-     * Called by MethodVisitor when processing __construct promoted properties.
-     *
      * @internal
      */
     public function setPropertyType(string $propName, string $fqn): void
     {
-        $this->propertyTypes[$propName] = $fqn;
+        $this->propertyTypes[$propName] = TypeBinding::resolved($fqn);
     }
 
     /**
-     * Returns the resolved FQN for a property, or null if not tracked.
+     * @internal
+     */
+    public function setPropertyBinding(string $propName, TypeBinding $binding): void
+    {
+        $this->propertyTypes[$propName] = $binding;
+    }
+
+    /**
+     * Returns the FQN of a property only when its type is one proven class, or null
+     * (untracked, union or `inferred` by convention). Callers that accept candidates
+     * (and emit `inferred` edges for them) use getPropertyBinding().
      *
      * @internal
      */
     public function getPropertyType(string $propName): ?string
+    {
+        return ($this->propertyTypes[$propName] ?? null)?->resolvedClass();
+    }
+
+    /**
+     * @internal
+     */
+    public function getPropertyBinding(string $propName): ?TypeBinding
     {
         return $this->propertyTypes[$propName] ?? null;
     }
@@ -489,15 +581,96 @@ final class VisitorContext
      */
     public function setLocalVariableType(string $varName, string $fqn): void
     {
-        $this->localVariableTypes[$varName] = $fqn;
+        $this->localVariableTypes[$varName] = TypeBinding::resolved($fqn);
     }
 
     /**
-     * Returns the resolved FQN for a local variable, or null if not tracked.
+     * @internal
+     */
+    public function setLocalVariableBinding(string $varName, TypeBinding $binding): void
+    {
+        $this->localVariableTypes[$varName] = $binding;
+    }
+
+    /**
+     * The variable was reassigned to something untyped: forget what it was.
+     *
+     * @internal
+     */
+    public function forgetLocalVariableType(string $varName): void
+    {
+        unset($this->localVariableTypes[$varName]);
+    }
+
+    /**
+     * Returns the FQN of a local variable only when its type is one proven class, or null
+     * (untracked, union or `inferred`). Callers that accept candidates use
+     * getLocalVariableBinding().
      *
      * @internal
      */
     public function getLocalVariableType(string $varName): ?string
+    {
+        return ($this->localVariableTypes[$varName] ?? null)?->resolvedClass();
+    }
+
+    /**
+     * Enters a closure: only the variables imported with `use` survive from the outer scope;
+     * everything else is invisible inside it. Pair with leaveFunctionScope().
+     *
+     * @internal
+     * @param string[] $importedVariables names (without `$`) of the closure's `use` variables
+     */
+    public function enterClosureScope(array $importedVariables): void
+    {
+        $outer = $this->localVariableTypes;
+        $this->scopeStack[] = $outer;
+
+        $this->localVariableTypes = [];
+        foreach ($importedVariables as $name) {
+            if (isset($outer[$name])) {
+                $this->localVariableTypes[$name] = $outer[$name];
+            }
+        }
+    }
+
+    /**
+     * Enters an arrow function: it sees every outer variable (captured by value). Its
+     * parameters, bound right after, shadow them. Pair with leaveFunctionScope().
+     *
+     * @internal
+     */
+    public function enterArrowFunctionScope(): void
+    {
+        $this->scopeStack[] = $this->localVariableTypes;
+    }
+
+    /**
+     * Leaves a closure or arrow function and restores the outer variables. The variables the
+     * closure imported by reference can have been rebound inside it: those the outer scope
+     * can no longer vouch for are dropped.
+     *
+     * @internal
+     * @param string[] $byReferenceVariables names of the `use (&$x)` variables
+     */
+    public function leaveFunctionScope(array $byReferenceVariables = []): void
+    {
+        $inner = $this->localVariableTypes;
+        $outer = array_pop($this->scopeStack) ?? [];
+
+        foreach ($byReferenceVariables as $name) {
+            if (($inner[$name] ?? null) !== ($outer[$name] ?? null)) {
+                unset($outer[$name]);
+            }
+        }
+
+        $this->localVariableTypes = $outer;
+    }
+
+    /**
+     * @internal
+     */
+    public function getLocalVariableBinding(string $varName): ?TypeBinding
     {
         return $this->localVariableTypes[$varName] ?? null;
     }

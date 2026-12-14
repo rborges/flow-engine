@@ -3,6 +3,7 @@
 namespace FlowEngine\Infrastructure\Analyzer;
 
 use FlowEngine\Domain\Contracts\ProjectContext;
+use FlowEngine\Domain\Project\ComposerAutoloadRoots;
 
 final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsProvider
 {
@@ -11,6 +12,12 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
 
     /** @var string[] */
     private array $warnings = [];
+
+    /** @var array<string, int> */
+    private array $unscannedSourceFiles = [];
+
+    /** Extensions of the languages the engine parses; used only to report what a scan left out. */
+    private const SOURCE_EXTENSIONS = ['php', 'py', 'ts', 'tsx', 'js', 'jsx', 'go', 'dart'];
 
     public function __construct(?callable $directoryReadable = null)
     {
@@ -92,6 +99,7 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
     public function scan(ProjectContext $context): array
     {
         $this->warnings = [];
+        $this->unscannedSourceFiles = [];
         $root = $context->rootPath();
         $includes = $context->includePaths();
         $ignored = self::effectiveIgnoredPaths($context->ignoredPaths());
@@ -99,6 +107,10 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
 
         if ($includes === []) {
             $includes = ['.'];
+        }
+
+        if (in_array('php', $extensions, true)) {
+            array_push($this->warnings, ...$this->composerRootsOutsideScan($root, $includes, $ignored));
         }
 
         $files = [];
@@ -180,7 +192,58 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
             }
         }
 
-        return array_values(array_unique($files));
+        $files = array_values(array_unique($files));
+
+        if ($files === []) {
+            $this->unscannedSourceFiles = $this->sourceFilesOutsideScope($root, $ignored);
+        }
+
+        return $files;
+    }
+
+    /**
+     * Scan vazio: conta o código-fonte que existe no projeto e ficou fora do escopo (pasta fora de
+     * `scan.include`, extensão fora de `scan.extensions`), para o relatório não dizer só "0 nós".
+     *
+     * @param string[] $ignored
+     * @return array<string, int> extension => count
+     */
+    private function sourceFilesOutsideScope(string $root, array $ignored): array
+    {
+        if (!is_dir($root) || !(($this->directoryReadable)($root))) {
+            return [];
+        }
+
+        $directoryIterator = new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS);
+        $pruned = new \RecursiveCallbackFilterIterator(
+            $directoryIterator,
+            function ($current) use ($ignored, $root): bool {
+                if (!$current->isDir()) {
+                    return true;
+                }
+
+                return !self::isPathIgnored($this->relativePath($root, $current->getPathname()), $ignored)
+                    && !is_file($current->getPathname() . DIRECTORY_SEPARATOR . 'pyvenv.cfg')
+                    && ($this->directoryReadable)($current->getPathname());
+            }
+        );
+
+        $counts = [];
+        $iterator = new \RecursiveIteratorIterator(
+            $pruned,
+            \RecursiveIteratorIterator::LEAVES_ONLY,
+            \RecursiveIteratorIterator::CATCH_GET_CHILD
+        );
+        foreach ($iterator as $file) {
+            $ext = strtolower((string) $file->getExtension());
+            if ($file->isFile() && in_array($ext, self::SOURCE_EXTENSIONS, true)) {
+                $counts[$ext] = ($counts[$ext] ?? 0) + 1;
+            }
+        }
+
+        ksort($counts);
+
+        return $counts;
     }
 
     /**
@@ -192,9 +255,59 @@ final class FilesystemProjectScanner implements ProjectScanner, ScanDiagnosticsP
         return array_values(array_unique(array_merge(self::DEFAULT_IGNORED_DIRS, $configuredPaths)));
     }
 
+    /**
+     * A `psr-4` root of composer.json that the scan does not reach leaves its classes out of the
+     * graph with no sign of it; the warning names the root and what to change.
+     *
+     * @param string[] $includes
+     * @param string[] $ignored
+     * @return string[]
+     */
+    private function composerRootsOutsideScan(string $root, array $includes, array $ignored): array
+    {
+        $normalized = array_map(
+            static fn(string $include): string => trim((string) preg_replace('#^(\./)+#', '', str_replace('\\', '/', trim($include))), '/') ?: '.',
+            $includes
+        );
+
+        $warnings = [];
+        foreach ((new ComposerAutoloadRoots())->psr4Roots($root) as $directory => $namespace) {
+            $covered = false;
+            foreach ($normalized as $include) {
+                if ($include === '.' || $directory === $include || str_starts_with($directory, $include . '/')) {
+                    $covered = true;
+                    break;
+                }
+            }
+
+            if (!$covered) {
+                $warnings[] = sprintf(
+                    "composer.json maps namespace %s to '%s', which is outside scan.include (%s): its classes are missing from the graph. Add '%s' to scan.include in flow-engine.json.",
+                    $namespace,
+                    $directory,
+                    implode(', ', $normalized),
+                    $directory
+                );
+            } elseif ($directory !== '.' && self::isPathIgnored($directory, $ignored)) {
+                $warnings[] = sprintf(
+                    "composer.json maps namespace %s to '%s', which is excluded from the scan (scan.exclude or a default ignored directory): its classes are missing from the graph.",
+                    $namespace,
+                    $directory
+                );
+            }
+        }
+
+        return $warnings;
+    }
+
     public function scanWarnings(): array
     {
         return array_values(array_unique($this->warnings));
+    }
+
+    public function unscannedSourceFiles(): array
+    {
+        return $this->unscannedSourceFiles;
     }
 
     private function relativePath(string $root, string $path): string

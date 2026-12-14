@@ -14,6 +14,11 @@ final class InotifyWatcher implements Watcher
     /** @var string[] */
     private array $rootPaths;
     private \Closure $hasChanged;
+    /** @var array<int, array{kind: 'directory_removed'|'degraded', reason: string, directory?: string, detail?: string}> */
+    private array $signals = [];
+    private bool $degraded = false;
+    /** @var (\Closure(string): int|false)|null Substitui inotify_add_watch (a extensão não existe em todo host de teste). */
+    private ?\Closure $watchAdder = null;
 
     /**
      * @param string[] $paths
@@ -44,6 +49,13 @@ final class InotifyWatcher implements Watcher
 
     public function waitForChange(int $intervalSeconds): bool
     {
+        if ($this->degraded) {
+            // Já sinalizado em drainSignals(); quem consome troca de watcher. Até lá, sem
+            // tocar no inotify (pode estar fechado) e sem busy loop.
+            sleep(max(0, $intervalSeconds));
+            return (bool) ($this->hasChanged)();
+        }
+
         $read = [$this->inotify];
         $write = null;
         $except = null;
@@ -114,16 +126,64 @@ final class InotifyWatcher implements Watcher
             return;
         }
 
-        $descriptor = inotify_add_watch(
-            $this->inotify,
-            $directory,
-            IN_CREATE | IN_MODIFY | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF,
-        );
+        if ($this->degraded) {
+            return;
+        }
+
+        error_clear_last();
+        $descriptor = $this->watchAdder !== null
+            ? ($this->watchAdder)($directory)
+            : @inotify_add_watch(
+                $this->inotify,
+                $directory,
+                IN_CREATE | IN_MODIFY | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF,
+            );
         if ($descriptor === false) {
-            throw new \RuntimeException(sprintf('Failed to watch directory: %s', $directory));
+            $this->handleWatchFailure($directory, error_get_last()['message'] ?? null);
+            return;
         }
 
         $this->rememberWatch($descriptor, $directory);
+    }
+
+    /**
+     * Diretório que sumiu entre o scan e o add é rotina: descarta e avisa.
+     * Diretório que existe e mesmo assim não aceita watch (ENOSPC, limite de
+     * inotify, permissão) é falha sistêmica: o watcher deixa de ser confiável.
+     */
+    private function handleWatchFailure(string $directory, ?string $detail): void
+    {
+        if (!is_dir($directory)) {
+            $this->signals[] = [
+                'kind' => 'directory_removed',
+                'reason' => 'directory_removed_before_watch',
+                'directory' => $directory,
+            ];
+            return;
+        }
+
+        $this->degrade('inotify_add_watch_failed', $directory, $detail);
+    }
+
+    private function degrade(string $reason, ?string $directory, ?string $detail): void
+    {
+        $this->degraded = true;
+        $signal = ['kind' => 'degraded', 'reason' => $reason];
+        if ($directory !== null) {
+            $signal['directory'] = $directory;
+        }
+        if ($detail !== null && $detail !== '') {
+            $signal['detail'] = $detail;
+        }
+        $this->signals[] = $signal;
+    }
+
+    public function drainSignals(): array
+    {
+        $signals = $this->signals;
+        $this->signals = [];
+
+        return $signals;
     }
 
     private function refreshDirectoryTrees(): void
@@ -143,7 +203,8 @@ final class InotifyWatcher implements Watcher
         fclose($this->inotify);
         $inotify = inotify_init();
         if ($inotify === false) {
-            throw new \RuntimeException('Failed to recreate inotify instance');
+            $this->degrade('inotify_init_failed', null, 'Failed to recreate inotify instance');
+            return;
         }
 
         $this->inotify = $inotify;

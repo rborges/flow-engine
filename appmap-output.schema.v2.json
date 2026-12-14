@@ -73,6 +73,11 @@
           "additionalProperties": false,
           "properties": { "endpointCount": { "type": "integer", "minimum": 0 } }
         },
+        "warnings": {
+          "type": "array",
+          "description": "Analysis warnings for this service (stale cache, zero nodes, skipped files). Present only when there are any.",
+          "items": { "type": "string" }
+        },
         "configResolution": {
           "type": "object",
           "description": "How the service scan was configured.",

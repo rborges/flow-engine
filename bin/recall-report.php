@@ -33,6 +33,9 @@ foreach (CallerRecallBenchmark::fixtureNames() as $name) {
         (string) $result['found'],
         number_format($result['recall'], 2),
         $base === null ? 'none' : number_format($base['recall'], 2),
+        $result['inferredExpected'] === 0
+            ? '-'
+            : sprintf('%d/%d', $result['inferredFound'], $result['inferredExpected']),
         (string) count($result['forbidden']) . ($base === null ? '' : '/' . $base['forbidden']),
         $belowBaseline
             ? ($result['unknownIds'] !== [] ? 'FAIL (unknown IDs: ' . implode(', ', $result['unknownIds']) . ')' : 'FAIL')
@@ -40,7 +43,7 @@ foreach (CallerRecallBenchmark::fixtureNames() as $name) {
     ];
 }
 
-$header = ['fixture', 'expected', 'found', 'recall', 'baseline', 'forbidden (found/allowed)', 'status'];
+$header = ['fixture', 'expected', 'found', 'recall', 'baseline', 'inferred (found/expected)', 'forbidden (found/allowed)', 'status'];
 $widths = array_map('strlen', $header);
 foreach ($rows as $row) {
     foreach ($row as $i => $cell) {

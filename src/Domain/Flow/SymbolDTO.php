@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace FlowEngine\Application\DTO;
+namespace FlowEngine\Domain\Flow;
 
 /**
  * Represents a top-level symbol (import, export, function, const) found in a source file.

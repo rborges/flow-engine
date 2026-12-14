@@ -260,6 +260,7 @@ final class McpServer
 
                     $payload = $builder->buildForProject($projectPath, $container->getFlow(), $capabilities, $mode, $depth, $extraWarnings)->toArray();
                     $payload = $this->attachProjectWarnings($payload, $container, $stalenessReport);
+                    $payload['parseDiagnostics'] = $container->parseDiagnostics();
 
                     return $this->encodeJson(
                         $this->attachProjectMetadata($payload, $container->configResolution()),

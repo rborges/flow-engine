@@ -150,7 +150,7 @@ final class ContextAssembler
     public function violations(ArchitectureReportDTO $report): ViolationContext
     {
         return new ViolationContext(
-            isClean: $report->isClean,
+            isClean: $report->isClean === true,
             totalViolations: $report->totalViolations,
             bySeverity: $report->bySeverity,
             byType: $report->byType,

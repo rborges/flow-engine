@@ -6,10 +6,13 @@ use FlowEngine\Domain\Flow\Edge;
 use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeFactory;
 use FlowEngine\Infrastructure\Analyzer\Visitors\ClassVisitor;
+use FlowEngine\Infrastructure\Analyzer\Visitors\EventFlowVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\CallableCallbackVisitor;
+use FlowEngine\Infrastructure\Analyzer\Visitors\CodeIgniterLoaderVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\FreeFunctionVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\FunctionCallVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\IncludeVisitor;
+use FlowEngine\Infrastructure\Analyzer\Visitors\ClosureScopeVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\LocalAssignVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\MethodCallVisitor;
 use FlowEngine\Infrastructure\Analyzer\Visitors\MethodVisitor;
@@ -54,10 +57,14 @@ final class AstParser implements FileParser
     /** @var NodeVisitor[] */
     private array $visitors = [];
 
+    private readonly EventFlowVisitor $eventVisitor;
+
     public function __construct(
         private readonly NodeFactory $nodeFactory,
         private readonly ?string $projectRoot = null
     ) {
+        $this->eventVisitor = new EventFlowVisitor();
+
         // Registrar visitors padrão
         // ORDEM IMPORTANTE: Structural primeiro, depois call detection
         $this->visitors = [
@@ -69,9 +76,11 @@ final class AstParser implements FileParser
             new ClassVisitor(),
             new MethodVisitor(),
             new FreeFunctionVisitor(),  // must run before call detection to open the function scope
+            new ClosureScopeVisitor(),  // closures and arrow functions open their own variable scope
 
             // 2. Call Detection (usam contexto)
             new LocalAssignVisitor(),   // must run before MethodCallVisitor to populate localVariableTypes
+            new CodeIgniterLoaderVisitor(), // $this->load->library('x') types $this->x before it is used
             new MethodCallVisitor(),
             new CallableCallbackVisitor(),
             new StaticCallVisitor(),
@@ -95,6 +104,9 @@ final class AstParser implements FileParser
 
             // 7. Top-level identifier collection (functions, consts — emits SymbolDTOs)
             new TopLevelIdentifierVisitor(),
+
+            // 8. Event registrations and dispatch sites (joined into edges after all files are parsed)
+            $this->eventVisitor,
         ];
     }
 
@@ -166,12 +178,19 @@ final class AstParser implements FileParser
         $traverser->traverse($ast);
 
         // Retornar resultados coletados
-        return [
+        $result = [
             'nodes'   => $context->getNodes(),
             'edges'   => $context->getEdges(),
             'symbols' => $context->getSymbols(),
             'unresolved' => $context->getUnresolvedCalls(),
         ];
+
+        $events = $this->eventVisitor->collect($context);
+        if ($events !== []) {
+            $result['events'] = $events;
+        }
+
+        return $result;
     }
 
     /**

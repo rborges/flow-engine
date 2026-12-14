@@ -58,6 +58,7 @@ final class FreeFunctionVisitor implements NodeVisitor
         ));
 
         $context->setFunction($name);
+        ParameterTypeBinder::bind($node->params, $context);
     }
 
     /**

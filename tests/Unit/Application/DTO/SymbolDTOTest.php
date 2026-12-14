@@ -2,7 +2,7 @@
 
 namespace Tests\Unit\Application\DTO;
 
-use FlowEngine\Application\DTO\SymbolDTO;
+use FlowEngine\Domain\Flow\SymbolDTO;
 use PHPUnit\Framework\TestCase;
 
 class SymbolDTOTest extends TestCase

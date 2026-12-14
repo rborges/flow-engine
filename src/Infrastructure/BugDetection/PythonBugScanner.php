@@ -13,7 +13,7 @@ use FlowEngine\Domain\Contracts\BugScannerPort;
  * - python_exception_swallowing : bare except or `except Exception[as e]:` whose body
  *                                 contains only pass, comments, or ellipsis
  * - python_mutable_default_arg  : def foo(bar=[]) or def foo(bar={})
- * - python_missing_return_type  : public function with no `->` annotation
+ * - python_missing_return_type  : public function with no `->` annotation (reported as INFO)
  *                                 (excludes _private and __dunder__ names)
  * - python_unchecked_subprocess : os.system()/subprocess.run/call/Popen() used as
  *                                 a bare statement (result not captured)

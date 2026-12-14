@@ -83,6 +83,8 @@ final class JsonProjectConfig implements ProjectConfig
         return match ($this->contextType()) {
             'python' => ['py'],
             'typescript' => ['ts', 'tsx', 'js', 'jsx'],
+            'go' => ['go'],
+            'dart' => ['dart'],
             default => ['php'],
         };
     }
@@ -110,6 +112,16 @@ final class JsonProjectConfig implements ProjectConfig
     public function architectureLayers(): array
     {
         return $this->config['architecture']['layers'] ?? [];
+    }
+
+    public function architectureUnknownThreshold(): float
+    {
+        return UnknownThresholdSetting::from($this->config['architecture'] ?? null)['value'];
+    }
+
+    public function architectureUnknownThresholdWarning(): ?string
+    {
+        return UnknownThresholdSetting::from($this->config['architecture'] ?? null)['warning'];
     }
 
     public function livewireNamespace(): string

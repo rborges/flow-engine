@@ -202,13 +202,14 @@ final class SnapshotComparator
             }
         }
 
-        $baselineAvg = $baseline['avgComplexity'] ?? 0.0;
-        $currentAvg = $current['avgComplexity'] ?? 0.0;
+        // Media null = nada calculado naquele lado; a diferenca nao existe (null), nao e 0 nem uma "melhora".
+        $baselineAvg = array_key_exists('avgComplexity', $baseline) ? $baseline['avgComplexity'] : 0.0;
+        $currentAvg = array_key_exists('avgComplexity', $current) ? $current['avgComplexity'] : 0.0;
 
         return [
             'improved' => $improved,
             'degraded' => $degraded,
-            'avgDelta' => round($currentAvg - $baselineAvg, 2),
+            'avgDelta' => $baselineAvg === null || $currentAvg === null ? null : round($currentAvg - $baselineAvg, 2),
         ];
     }
 

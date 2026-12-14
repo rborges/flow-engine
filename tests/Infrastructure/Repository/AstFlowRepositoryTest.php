@@ -5,6 +5,7 @@ namespace Tests\Infrastructure\Repository;
 use FlowEngine\Domain\Flow\DefaultNodeFactory;
 use PHPUnit\Framework\TestCase;
 use FlowEngine\Infrastructure\Repository\AstFlowRepository;
+use FlowEngine\Infrastructure\Repository\SourcesChangedDuringAnalysisException;
 use FlowEngine\Infrastructure\Analyzer\ProjectScanner;
 use FlowEngine\Infrastructure\Analyzer\FileParser;
 use FlowEngine\Infrastructure\Analyzer\AstParser;
@@ -106,7 +107,7 @@ final class AstFlowRepositoryTest extends TestCase
         try {
             $repository->analyze();
             self::fail('Analysis should reject a source mutation');
-        } catch (\RuntimeException $error) {
+        } catch (SourcesChangedDuringAnalysisException $error) {
             self::assertStringContainsString('changed during analysis', $error->getMessage());
             $cacheDirectory = StateDirectory::forProjectRoot($root) . '/cache';
             self::assertFileDoesNotExist($cacheDirectory . '/flow.json.gz');
@@ -170,6 +171,93 @@ final class AstFlowRepositoryTest extends TestCase
         }
     }
 
+    public function test_python_import_of_a_file_outside_the_scan_is_not_resolved_nor_cached_against(): void
+    {
+        $root = sys_get_temp_dir() . '/ast-flow-python-outside-' . uniqid();
+        mkdir($root . '/src', 0777, true);
+        mkdir($root . '/vendored', 0777, true);
+        $caller = $root . '/src/caller.py';
+        $outside = $root . '/vendored/library.py';
+        file_put_contents($caller, "from vendored.library import Library\n\ndef run():\n    Library().save()\n");
+        file_put_contents($outside, "class Library:\n    def save(self):\n        pass\n");
+        $originalState = getenv('FLOW_ENGINE_STATE_DIR') ?: '';
+        putenv('FLOW_ENGINE_STATE_DIR=' . $root . '/state');
+
+        $context = new TestProjectContext($root);
+        $analyze = function () use ($caller, $root, $context): array {
+            $scanner = $this->createStub(ProjectScanner::class);
+            $scanner->method('scan')->willReturn([$caller]);
+            $repository = new AstFlowRepository(
+                $scanner,
+                new \FlowEngine\Infrastructure\Analyzer\PythonParser(new DefaultNodeFactory(), $root),
+                new FlowBuilder(new AlwaysPublicVisibilityPolicy()),
+                $context,
+                perFileCache: new PerFileCache($context),
+            );
+
+            return array_values(array_map(
+                static fn($edge): string => $edge->to(),
+                array_filter(
+                    $repository->getFlow()->edges(),
+                    static fn($edge): bool => $edge->from() === 'python:src.caller::run'
+                )
+            ));
+        };
+
+        try {
+            $first = $analyze();
+            // The imported file is not part of the analysis: editing it cannot change the cached result.
+            file_put_contents($outside, "class Library:\n    def other(self):\n        pass\n");
+            $second = $analyze();
+
+            self::assertSame($first, $second);
+            self::assertNotContains('python:vendored.library.Library::save', $first);
+        } finally {
+            putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function test_it_hands_the_scanned_files_to_a_scope_aware_parser(): void
+    {
+        $root = sys_get_temp_dir() . '/ast-flow-scope-aware-' . uniqid();
+        mkdir($root, 0777, true);
+        $first = $root . '/b.py';
+        $second = $root . '/a.py';
+        file_put_contents($first, "def b():\n    pass\n");
+        file_put_contents($second, "def a():\n    pass\n");
+
+        $parser = new class implements FileParser, \FlowEngine\Infrastructure\Analyzer\ProjectScopeAware {
+            /** @var string[] */
+            public array $scope = [];
+
+            public function restrictToProjectFiles(array $files): void
+            {
+                $this->scope = $files;
+            }
+
+            public function parse(string $file): array
+            {
+                return ['nodes' => [], 'edges' => []];
+            }
+        };
+        $scanner = $this->createStub(ProjectScanner::class);
+        $scanner->method('scan')->willReturn([$first, $second]);
+
+        try {
+            (new AstFlowRepository(
+                $scanner,
+                $parser,
+                new FlowBuilder(new AlwaysPublicVisibilityPolicy()),
+                new TestProjectContext($root),
+            ))->getFlow();
+
+            self::assertSame([$second, $first], $parser->scope);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     public function test_it_rejects_cache_hit_when_scan_membership_changes_before_return(): void
     {
         $root = sys_get_temp_dir() . '/ast-flow-cache-hit-race-' . uniqid();
@@ -203,7 +291,7 @@ final class AstFlowRepositoryTest extends TestCase
         try {
             $repository->analyze();
             self::fail('Cache hit should reject changed scan membership');
-        } catch (\RuntimeException $error) {
+        } catch (SourcesChangedDuringAnalysisException $error) {
             self::assertStringContainsString('changed during analysis', $error->getMessage());
         } finally {
             putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);
@@ -249,7 +337,7 @@ final class AstFlowRepositoryTest extends TestCase
         try {
             $repository->analyze();
             self::fail('Analysis should reject a mutation during graph construction');
-        } catch (\RuntimeException $error) {
+        } catch (SourcesChangedDuringAnalysisException $error) {
             self::assertStringContainsString('changed during analysis', $error->getMessage());
         } finally {
             putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);

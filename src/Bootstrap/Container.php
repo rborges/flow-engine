@@ -39,6 +39,7 @@ use FlowEngine\Domain\Framework\Framework;
 use FlowEngine\Infrastructure\Config\SchemaValidator;
 use FlowEngine\Infrastructure\Analyzer\FilesystemProjectScanner;
 use FlowEngine\Infrastructure\Analyzer\MultiLanguageParser;
+use FlowEngine\Infrastructure\Analyzer\PythonBranchCounter;
 use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use FlowEngine\Infrastructure\Analyzer\CrossLanguageEdgeDetector;
 use FlowEngine\Infrastructure\Cache\FlowCache;
@@ -46,6 +47,7 @@ use FlowEngine\Infrastructure\Cache\FlowSnapshotSerializer;
 use FlowEngine\Infrastructure\Cache\PerFileCache;
 use FlowEngine\Infrastructure\Cache\ReportCache;
 use FlowEngine\Infrastructure\Cache\AnalysisSignature;
+use FlowEngine\Infrastructure\Docker\DockerScriptEntrypoints;
 use FlowEngine\Infrastructure\Context\DefaultProjectContextFactory;
 use FlowEngine\Infrastructure\Context\DefaultFrameworkDetector;
 use FlowEngine\Infrastructure\Repository\AstFlowRepository;
@@ -101,6 +103,7 @@ use FlowEngine\Infrastructure\BugDetection\PhpBugScanner;
 use FlowEngine\Infrastructure\BugDetection\PythonBugScanner;
 use FlowEngine\Domain\Analysis\RiskScorer;
 use FlowEngine\Infrastructure\Cache\SnapshotStore;
+use FlowEngine\Infrastructure\Watch\WatchLoop;
 use FlowEngine\Infrastructure\Watch\WatcherFactory;
 use FlowEngine\AI\Prompt\PromptBuilder;
 use FlowEngine\Infrastructure\LLM\AnthropicConfig;
@@ -129,6 +132,9 @@ final class Container
     private ?ExecutionMonitor $monitor = null;
     private ?AnalysisSessionStore $sessionStore = null;
 
+    /** @var string[] Commands of Dockerfile/compose that run a Python file the analysis could not place in the project */
+    private array $dockerScriptWarnings = [];
+
     public function __construct(string $projectPath, bool $allowReadOnlyInference = false, bool $useCache = true)
     {
         /* 1. Config */
@@ -149,7 +155,19 @@ final class Container
         /* 3. Framework detection */
         $frameworkDetector = new DefaultFrameworkDetector();
         $framework = $frameworkDetector->detect($this->context);
+        // The entry block of a Python script run by a Dockerfile/compose command is part of what the
+        // parser emits, but those files are not scanned sources: their effect joins the cache key.
+        // Only a scan that reads Python can use them: without it the Dockerfile/compose walk is skipped.
+        $pythonScriptEntries = [];
+        if (in_array('py', array_map('strtolower', $this->context->extensions()), true)) {
+            $dockerScripts = new DockerScriptEntrypoints();
+            $pythonScriptEntries = $dockerScripts->pythonFiles($this->config->rootPath(), $this->context->ignoredPaths());
+            $this->dockerScriptWarnings = $dockerScripts->warnings();
+        }
         $this->analysisContext = $framework->value();
+        if ($pythonScriptEntries !== []) {
+            $this->analysisContext .= '|python-scripts:' . DockerScriptEntrypoints::fingerprint($pythonScriptEntries);
+        }
 
         /* 4. Visibility policy (governança) */
         $this->visibilityPolicy = new ConfigurableNodeVisibilityPolicy(
@@ -171,7 +189,8 @@ final class Container
         $parserMaps = $languageSupportCatalog->parserMaps(
             $nodeFactory,
             $this->config->rootPath(),
-            $this->config->livewireNamespace()
+            $this->config->livewireNamespace(),
+            $pythonScriptEntries
         );
 
         $parser = new MultiLanguageParser(
@@ -188,6 +207,11 @@ final class Container
             new CrossLanguageEdgeDetector(),
             $useCache ? new PerFileCache($this->context) : null,
             $this->analysisContext,
+            function (): void {
+                if (AnalysisWarningRegistry::enabled()) {
+                    AnalysisWarningRegistry::record($this->analysisWarnings());
+                }
+            },
         );
     }
 
@@ -241,6 +265,22 @@ final class Container
     }
 
     /**
+     * Cobertura do parse: declarações vistas por prefixo (`def`, `class`, `function`...) que não
+     * viraram nó. `total` conta todas; `items` traz só as primeiras `$limit`.
+     *
+     * @return array{total: int, items: array<int, array{file: string, line: int, text: string}>}
+     */
+    public function parseDiagnostics(int $limit = 20): array
+    {
+        $all = $this->flowRepository->parseDiagnostics();
+
+        return [
+            'total' => count($all),
+            'items' => array_slice($all, 0, max(0, $limit)),
+        ];
+    }
+
+    /**
      * Warnings coletados durante análise (duplicatas de node IDs, etc.).
      * Vazio quando nada atípico foi detectado.
      *
@@ -252,6 +292,7 @@ final class Container
             $this->flowRepository->scanWarnings(),
             $this->flowRepository->cacheWarnings(),
             $this->flowRepository->analysisWarnings(),
+            $this->dockerScriptWarnings,
         );
         $duplicates = $this->flowRepository->duplicateIds();
 
@@ -295,7 +336,7 @@ final class Container
 
     public function analyzeComplexity(): AnalyzeComplexity
     {
-        return new AnalyzeComplexity($this->flowRepository);
+        return new AnalyzeComplexity($this->flowRepository, [new PythonBranchCounter()]);
     }
 
     public function analyzeCycles(): AnalyzeCycles
@@ -307,7 +348,9 @@ final class Container
     {
         return new AnalyzeArchitecture(
             $this->flowRepository,
-            $this->config->architectureLayers()
+            $this->config->architectureLayers(),
+            $this->config->architectureUnknownThreshold(),
+            array_values(array_filter([$this->config->architectureUnknownThresholdWarning()]))
         );
     }
 
@@ -700,6 +743,38 @@ final class Container
     public function watcherFactory(): WatcherFactory
     {
         return WatcherFactory::createDefault();
+    }
+
+    /**
+     * Laço do `watch`: watcher do modo pedido, com troca para polling quando o nativo degrada.
+     *
+     * @param callable():bool $hasChanged
+     * @param string[] $watchPaths
+     * @param string $projectRoot raiz como informada ao comando (os caminhos observados derivam dela)
+     * @param \Closure(): array<string, mixed> $analyze reanalisa e devolve o evento `change`
+     * @param \Closure(array<string, mixed>): void $emit
+     */
+    public function watchLoop(
+        string $watcherMode,
+        int $interval,
+        callable $hasChanged,
+        array $watchPaths,
+        string $projectRoot,
+        \Closure $analyze,
+        \Closure $emit,
+    ): WatchLoop {
+        $factory = $this->watcherFactory();
+        $ignoredPaths = $this->effectiveIgnoredPaths();
+
+        return new WatchLoop(
+            $factory->create($watcherMode, $hasChanged, $watchPaths, $ignoredPaths, $projectRoot),
+            static fn() => $factory->create('polling', $hasChanged, $watchPaths, $ignoredPaths, $projectRoot),
+            $analyze,
+            $emit,
+            $interval,
+            $watcherMode,
+            $factory->fallbackReason(),
+        );
     }
 
     public function assessNodeImpact(): AssessNodeImpact

@@ -1,4 +1,9 @@
 {
   "typescript:src.user%2Eservice.UserService::normalize": ["typescript:src.user%2Eservice.UserService::getUser"],
-  "typescript:src.helpers::formatName": ["typescript:src.user%2Eservice.UserService::normalize"]
+  "typescript:src.helpers::formatName": ["typescript:src.user%2Eservice.UserService::normalize"],
+  "typescript:src.report.Formatter::format": ["typescript:src.report.ReportService::build"],
+  "typescript:src.user%2Eservice.UserService::getUser": ["typescript:src.report.ReportService::build"],
+  "typescript:src.report.ReportService::build": ["typescript:src.report.ReportService::summarize"],
+  "typescript:src.widget.Widget::constructor": ["typescript:src.factory::build", "typescript:src.consumer::use"],
+  "typescript:src.barrel.tools::tool": ["typescript:src.consumer::use"]
 }
