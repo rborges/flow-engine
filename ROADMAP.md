@@ -310,10 +310,40 @@ it changes.
   module-level edges of libraries (`HANDLERS[x] = cleanup`); here only scripts get a `::__main__` node,
   so a function referenced only from library module code can still look orphaned.
 - **Risk does not say when complexity was not computed.** `flow_impact`/`flow_risk` score a node of a
-  language without a branch counter (TypeScript, Go, Dart) with complexity `0`, while `complexity`
-  reports `null`.
+  language without a branch counter (Go, Dart) with complexity `0`, while `complexity` reports `null`.
 - **Case-insensitive excluded paths on Windows.** The "outside scan.include" warning compares roots
   without case on Windows, but `isPathIgnored` still compares with case.
+
+## Left Open By The Issues Batch (2026-12-14)
+
+- **`new self()`/`new static()` resolve to a fake class.** They produce edges to
+  `<Namespace>\self::__construct` instead of the enclosing class's constructor.
+- **PHP complexity is looked up by method name in the file.** With two classes in one file,
+  `Second::run` gets the complexity of `First::run`, and a method can get that of a homonymous method of
+  an anonymous class declared earlier (pinned by the #47 golden; needs its own fix).
+- **TypeScript complexity edge cases.** A conditional type (`A extends B ? C : D`) counts as a ternary;
+  an optional method signature (`foo?(): T`) is not handled.
+- **`TypeScriptParser::parse` complexity 122** (`typeHierarchy` 28, `collectSymbols` 18) after #37;
+  under 15 needs the node and edge passes split into their own classes. Two moved MCP methods also stay
+  above 15: `McpToolOutput::attachCatalogMetadata` (19) and `MinimalContextMarkdown::build` (28).
+- **Go parser beyond the module index.** Package variables, dot imports, multi-line signatures, generic
+  receivers and calls on a call result with a known return type stay unresolved.
+- **PHP polymorphism gaps.** An interface extending another interface, implementations from traits and
+  inherited methods that the class does not declare are not followed; `via_interface` edges are not in
+  `flow_lookup` neighbors nor in diagrams.
+- **TypeScript inheritance gaps.** Inherited static methods, `new Sub()` reaching an inherited
+  constructor, interfaces inside `namespace`, and barrel shapes `export * as ns`, `export { default }`
+  and local re-exports of an import.
+- **`includeTests` costs a second, uncached parse** on every call with the option on; test folders are
+  fixed to `tests/` and `test/`; the plain `impact` CLI and the HTTP API do not list test callers.
+- **Literal search.** Python nodes have no end line, so a module-level literal after a `def` is
+  attributed to that function; a term present only in escaped form in the source is not found.
+- **Missing include warning is per analysis**, not per include site (#48).
+- **The `windows-tests` CI job is not part of `track-main`**; Windows-only tests still shell out to
+  `rm -rf` for cleanup and leave temp folders behind without `sh`.
+- **Large Infrastructure layer analysis (#47).** A real ~0.9k-file layer took 275 s to analyze; no
+  synthetic shape reproduced it (all linear). Needs a per-file profile on the real repository; the CLI
+  progress now shows where it stops.
 
 ## Longer-Term Public Work
 
