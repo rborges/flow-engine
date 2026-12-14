@@ -107,6 +107,46 @@ final class AnalyzeOrphansExternalCallersTest extends TestCase
         );
     }
 
+    public function test_portable_appmap_matches_this_project_by_name_not_by_the_working_directory(): void
+    {
+        $base = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'flow-engine-portable-' . uniqid('', true);
+        $web = $base . DIRECTORY_SEPARATOR . 'web';
+        mkdir($web, 0777, true);
+        $cwd = getcwd();
+        chdir($web);
+        try {
+            $callers = ExternalCallers::fromAppMap(['appmap' => [
+                'services' => [['name' => 'api', 'root' => '.'], ['name' => 'web', 'root' => '.']],
+                'integrationEdges' => [
+                    ['type' => 'http', 'fromService' => 'web', 'fromNode' => 'Web::load', 'toService' => 'api',
+                        'toNode' => 'Api::list', 'metadata' => ['kind' => 'http']],
+                    ['type' => 'http', 'fromService' => 'api', 'fromNode' => 'Api::notify', 'toService' => 'web',
+                        'toNode' => 'Web::hook', 'metadata' => ['kind' => 'http']],
+                ],
+            ]], $web);
+        } finally {
+            chdir((string) $cwd);
+            rmdir($web);
+            rmdir($base);
+        }
+
+        $this->assertSame(['Web::hook'], array_column($callers, 'target'));
+    }
+
+    public function test_suppression_keeps_high_confidence_at_zero_without_detected_entrypoints(): void
+    {
+        $flow = new Flow([
+            new Node('App\\Sync\\Ledger', 'pull', __FILE__, 1),
+            new Node('App\\Sync\\Ledger', 'dead', __FILE__, 2),
+            new Node('App\\Sync\\Ledger', 'stale', __FILE__, 3),
+        ], []);
+
+        $report = $this->useCase($flow, ['App\\Sync\\Ledger::pull'])->execute();
+
+        $this->assertCount(1, $report->suppressedOrphans);
+        $this->assertSame(0, $report->highConfidenceOrphans);
+    }
+
     public function test_appmap_without_integration_edges_is_rejected(): void
     {
         $this->expectException(\InvalidArgumentException::class);

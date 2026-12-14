@@ -307,6 +307,17 @@ final class OrphanCodeDetector
     }
 
     /**
+     * Orfao de alta confianca: projeto com entrypoint, confianca acima de 0.7 e nenhum chamador possivel ou inferred.
+     */
+    public function isHighConfidence(OrphanMethod $orphan): bool
+    {
+        return $this->hasDetectedEntrypoints()
+            && $orphan->confidence > 0.7
+            && $orphan->possibleCallersTotal === 0
+            && $this->callerEvidence->inferredCallers($orphan->nodeId) === [];
+    }
+
+    /**
      * Retorna estatísticas sobre código órfão.
      *
      * @api
@@ -320,12 +331,7 @@ final class OrphanCodeDetector
             'totalOrphans' => count($orphans),
             // Orfao com chamador possivel/inferred nao e "alta confianca": o teto
             // (SAFE_TO_REMOVE_THRESHOLD - 0.01) ainda passaria de 0.7.
-            'highConfidenceOrphans' => !$this->hasDetectedEntrypoints() ? 0 : count(array_filter(
-                $orphans,
-                fn($o) => $o->confidence > 0.7
-                    && $o->possibleCallersTotal === 0
-                    && $this->callerEvidence->inferredCallers($o->nodeId) === []
-            )),
+            'highConfidenceOrphans' => count(array_filter($orphans, fn($o) => $this->isHighConfidence($o))),
             'suspiciousLeafNodes' => count($suspicious),
             'percentageOrphans' => $this->flow->nodeCount() > 0
                 ? round((count($orphans) / $this->flow->nodeCount()) * 100, 2)

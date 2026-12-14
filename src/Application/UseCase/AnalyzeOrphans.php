@@ -39,7 +39,8 @@ final class AnalyzeOrphans
         $detector = new OrphanCodeDetector($flow, $metrics, $this->entrypointPatterns);
 
         $stats = $detector->stats();
-        $orphans = array_map(fn($o) => $o->toArray(), $detector->orphanMethods());
+        $orphanMethods = $detector->orphanMethods();
+        $orphans = array_map(fn($o) => $o->toArray(), $orphanMethods);
         $suspiciousLeaves = array_map(fn($o) => $o->toArray(), $detector->suspiciousLeafNodes());
 
         [$callersByNode, $unresolved] = $this->resolveCallers($flow, [...$this->externalCallers, ...$externalCallers]);
@@ -91,9 +92,10 @@ final class AnalyzeOrphans
 
         return new OrphanReportDTO(
             totalOrphans: count($kept),
-            highConfidenceOrphans: $suppressed === []
-                ? $stats['highConfidenceOrphans']
-                : count(array_filter($kept, fn($o) => $o['confidence'] > 0.7)),
+            highConfidenceOrphans: count(array_filter(
+                $orphanMethods,
+                fn($o) => !isset($callersByNode[$o->nodeId]) && $detector->isHighConfidence($o)
+            )),
             suspiciousLeafNodes: $stats['suspiciousLeafNodes'],
             percentageOrphans: $percentageOrphans,
             orphans: $kept,

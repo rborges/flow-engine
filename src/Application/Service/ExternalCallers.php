@@ -114,7 +114,9 @@ final class ExternalCallers
             if (!is_array($service) || !is_string($service['name'] ?? null)) {
                 continue;
             }
-            if (is_string($service['root'] ?? null) && self::samePath(self::normalizePath($service['root']), $root)) {
+            // Root relativa (o `.` do appmap --portable) nao diz onde o servico esta; resolve-la pelo cwd casaria o servico errado.
+            if (is_string($service['root'] ?? null) && self::isAbsolute($service['root'])
+                && self::samePath(self::normalizePath($service['root']), $root)) {
                 return $service['name'];
             }
             $names[] = $service['name'];
@@ -135,6 +137,11 @@ final class ExternalCallers
     private static function normalizePath(string $path): string
     {
         return rtrim(str_replace('\\', '/', realpath($path) ?: $path), '/');
+    }
+
+    private static function isAbsolute(string $path): bool
+    {
+        return str_starts_with($path, '/') || str_starts_with($path, '\\') || preg_match('#^[A-Za-z]:[\\/]#', $path) === 1;
     }
 
     private static function samePath(string $a, string $b): bool
