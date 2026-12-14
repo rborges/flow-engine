@@ -60,6 +60,8 @@ CADDY);
         $base = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'flow-engine-infra-map-' . uniqid('', true);
         $this->tmpDir = $base;
         mkdir($base, 0777, true);
+        // O builder devolve caminhos canônicos (realpath); no Windows o temp pode vir em nome curto 8.3.
+        $base = realpath($base);
 
         file_put_contents($base . DIRECTORY_SEPARATOR . 'docker-compose.yml', <<<YAML
 services:

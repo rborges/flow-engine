@@ -30,6 +30,9 @@ final class DockerTopologyAnalyzerTest extends TestCase
         mkdir($catalogDir, 0777, true);
         mkdir($svcA, 0777, true);
         mkdir($svcB, 0777, true);
+        // O analisador devolve caminhos canônicos (realpath); no Windows o temp pode vir em nome curto 8.3.
+        $catalogDir = realpath($catalogDir);
+        $svcA = realpath($svcA);
 
         file_put_contents($svcA . DIRECTORY_SEPARATOR . 'Dockerfile', "FROM php:8.2-cli\n");
         file_put_contents($catalogDir . DIRECTORY_SEPARATOR . '.env.production', "APP_ENV=production\n");
@@ -149,6 +152,7 @@ YAML);
         $base = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'flow-engine-docker-project-' . uniqid('', true);
         $this->tmpDir = $base;
         mkdir($base . DIRECTORY_SEPARATOR . 'deploy', 0777, true);
+        $base = realpath($base);
         mkdir($base . DIRECTORY_SEPARATOR . 'deploy' . DIRECTORY_SEPARATOR . 'prod', 0777, true);
         mkdir($base . DIRECTORY_SEPARATOR . '.worktrees' . DIRECTORY_SEPARATOR . 'feature', 0777, true);
         mkdir($base . DIRECTORY_SEPARATOR . 'node_modules' . DIRECTORY_SEPARATOR . 'pkg', 0777, true);
