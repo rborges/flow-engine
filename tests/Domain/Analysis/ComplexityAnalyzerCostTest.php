@@ -38,7 +38,8 @@ final class ComplexityAnalyzerCostTest extends TestCase
         $container = new Container($this->root, false, false);
         $container->analyzeProject()->execute();
 
-        $relative = fn(string $file): string => str_replace($this->root . '/', '', $file);
+        $root = str_replace('\\', '/', (string) realpath($this->root)) . '/';
+        $relative = fn(string $file): string => str_replace($root, '', str_replace('\\', '/', $file));
         $all = (new ComplexityAnalyzer($container->getFlow()))->analyzeAll();
         foreach ($all as $id => $row) {
             $all[$id]['file'] = $relative($row['file']);
