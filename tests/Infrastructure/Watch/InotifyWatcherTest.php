@@ -81,7 +81,7 @@ final class InotifyWatcherTest extends TestCase
             self::assertCount(1, $signals);
             self::assertSame('degraded', $signals[0]['kind']);
             self::assertSame('inotify_add_watch_failed', $signals[0]['reason']);
-            self::assertSame($directory, $signals[0]['directory']);
+            self::assertSame(str_replace('\\', '/', $directory), $signals[0]['directory'], 'the watcher keys directories with forward slashes');
             self::assertSame([], $watcher->drainSignals(), 'signals are drained once');
         } finally {
             rmdir($directory);
@@ -124,10 +124,10 @@ final class InotifyWatcherTest extends TestCase
             $signals = $watcher->drainSignals();
             self::assertCount(1, $signals);
             self::assertSame('directory_removed', $signals[0]['kind']);
-            self::assertSame($missing, $signals[0]['directory']);
+            self::assertSame(str_replace('\\', '/', $missing), $signals[0]['directory']);
 
             $watchedPaths = (new \ReflectionClass($watcher))->getProperty('watchedPaths')->getValue($watcher);
-            self::assertSame([$present => 11], $watchedPaths, 'the watcher keeps working after dropping the removed directory');
+            self::assertSame([str_replace('\\', '/', $present) => 11], $watchedPaths, 'the watcher keeps working after dropping the removed directory');
         } finally {
             rmdir($present);
         }

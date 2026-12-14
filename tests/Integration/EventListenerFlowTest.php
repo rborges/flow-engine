@@ -110,7 +110,7 @@ final class EventListenerFlowTest extends TestCase
         self::assertGreaterThan(5, $parsedAfterFirst);
 
         // Only the dispatching file changes: the others come from the per-file cache, the edges stay.
-        $service = $this->root . '/app/Services/OrderService.php';
+        $service = $this->appFile('Services/OrderService.php');
         file_put_contents($service, str_replace('public function pay(): void', "// touched\n    public function pay(): void", (string) file_get_contents($service)));
         $parsed = [];
         $second = $repository();
@@ -119,7 +119,7 @@ final class EventListenerFlowTest extends TestCase
         self::assertSame(5, $this->eventEdgeCount($second));
 
         // Only the registering file changes: the unchanged dispatch site must lose that listener.
-        $provider = $this->root . '/app/Providers/EventServiceProvider.php';
+        $provider = $this->appFile('Providers/EventServiceProvider.php');
         file_put_contents($provider, str_replace("            NotifyWarehouse::class,\n", '', (string) file_get_contents($provider)));
         $parsed = [];
         $third = $repository();
@@ -172,6 +172,12 @@ final class EventListenerFlowTest extends TestCase
         $repository->analyze();
 
         return $repository;
+    }
+
+    /** Built like the RecursiveDirectoryIterator in repository() names it: native separator below app/. */
+    private function appFile(string $relative): string
+    {
+        return $this->root . '/app' . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
     }
 
     private function eventEdgeCount(AstFlowRepository $repository): int

@@ -193,7 +193,7 @@ final class DockerScriptEntrypoints
             if ($host === null || $container === null || $host === '' || !preg_match('#^(?:\.{1,2}(?:/|$)|/)#', $host)) {
                 continue;
             }
-            $mounts[] = ['host' => $this->normalizePath($this->join($composeDir, $host)), 'container' => $this->normalizeContainerPath($container, null)];
+            $mounts[] = ['host' => $this->hostPath($this->join($composeDir, $host)), 'container' => $this->normalizeContainerPath($container, null)];
         }
 
         return $mounts;
@@ -666,6 +666,17 @@ final class DockerScriptEntrypoints
         }
 
         return '/' . implode('/', $parts);
+    }
+
+    /** Host directory resolved like the root; normalizePath() is POSIX-only and would yield `/C:\x` on Windows. */
+    private function hostPath(string $path): string
+    {
+        $real = realpath($path);
+        if ($real !== false) {
+            return $real;
+        }
+
+        return DIRECTORY_SEPARATOR === '/' ? $this->normalizePath($path) : $path;
     }
 
     private function relative(string $path, string $root): string

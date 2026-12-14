@@ -248,8 +248,8 @@ YML);
         $scripts->pythonFiles($this->root);
 
         self::assertSame([
-            $this->root . '/pkg/runner.py' => ['docker/Dockerfile'],
-            $this->root . '/worker.py' => ['Dockerfile', 'svc/docker-compose.yml (service poller)'],
+            $this->absolute(['pkg/runner.py'])[0] => ['docker/Dockerfile'],
+            $this->absolute(['worker.py'])[0] => ['Dockerfile', 'svc/docker-compose.yml (service poller)'],
         ], $scripts->startedBy());
         self::assertNotSame(
             DockerScriptEntrypoints::fingerprint(['/a.py'], ['/a.py' => ['Dockerfile']]),
@@ -269,12 +269,14 @@ YML);
     }
 
     /**
+     * The engine returns realpath() results, with native separators.
+     *
      * @param string[] $relative
      * @return string[]
      */
     private function absolute(array $relative): array
     {
-        return array_map(fn(string $path): string => $this->root . '/' . $path, $relative);
+        return array_map(fn(string $path): string => str_replace('/', DIRECTORY_SEPARATOR, $this->root . '/' . $path), $relative);
     }
 
     private function write(string $relative, string $content): void

@@ -141,7 +141,7 @@ TS);
             fn($call) => $call->method === 'inherited'
         ));
         self::assertSame(9, $inherited[0]->line);
-        self::assertStringEndsWith('src/factory.ts', $inherited[0]->file);
+        self::assertStringEndsWith('src' . DIRECTORY_SEPARATOR . 'factory.ts', $inherited[0]->file);
     }
 
     public function test_import_of_a_directory_resolves_declarations_made_in_its_index_file(): void
