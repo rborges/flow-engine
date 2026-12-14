@@ -142,7 +142,7 @@ final class BugDetectorTest extends TestCase
         $detector = new BugDetector($flow, new MetricsAnalyzer($flow));
 
         $bugs = $detector->detectBugs(
-            [$this->rawFinding('Ghost\\Service::handle', 'missing_return_type', 0.5)],
+            [$this->rawFinding('Ghost\\Service::handle', 'resource_leak', 0.5)],
             minScore: 50
         );
 
@@ -158,7 +158,7 @@ final class BugDetectorTest extends TestCase
         // 0.9*20=18 → LOW, 0.5*20=10 → LOW, 0.9*20=18 → LOW
         $findings = [
             $this->rawFinding('A::a', 'exception_swallowing', 0.9),
-            $this->rawFinding('B::b', 'missing_return_type', 0.5),
+            $this->rawFinding('B::b', 'resource_leak', 0.5),
             $this->rawFinding('C::c', 'exception_swallowing', 0.9),
         ];
 
@@ -167,7 +167,7 @@ final class BugDetectorTest extends TestCase
 
         $this->assertSame(3, $stats['totalBugs']);
         $this->assertSame(2, $stats['byType']['exception_swallowing']);
-        $this->assertSame(1, $stats['byType']['missing_return_type']);
+        $this->assertSame(1, $stats['byType']['resource_leak']);
         $this->assertArrayHasKey('bySeverity', $stats);
     }
 
@@ -227,7 +227,7 @@ final class BugDetectorTest extends TestCase
         $detector = new BugDetector($flow, new MetricsAnalyzer($flow));
 
         $findings = [
-            $this->rawFinding('App\\Low::go', 'missing_return_type', 0.5),
+            $this->rawFinding('App\\Low::go', 'resource_leak', 0.5),
             $this->rawFinding('App\\High::go', 'exception_swallowing', 0.9),
         ];
 
@@ -256,5 +256,27 @@ final class BugDetectorTest extends TestCase
         $this->assertSame(0, $byType[Bug::TYPE_PYTHON_MISSING_RETURN_TYPE]->bugScore);
         $this->assertSame(1, $detector->stats($bugs)['totalBugs']);
         $this->assertSame(1, $detector->stats($bugs)['bySeverity']['INFO']);
+    }
+
+    public function test_php_missing_return_type_is_info_with_zero_score_outside_the_total(): void
+    {
+        $flow     = $this->makeFlow();
+        $detector = new BugDetector($flow, new MetricsAnalyzer($flow));
+
+        $bugs = $detector->detectBugs([
+            $this->rawFinding('A::a', Bug::TYPE_MISSING_RETURN_TYPE, 0.5),
+            $this->rawFinding('B::b', 'resource_leak', 0.5),
+        ], 5);
+
+        $byType = [];
+        foreach ($bugs as $bug) {
+            $byType[$bug->type] = $bug;
+        }
+        $stats = $detector->stats($bugs);
+
+        $this->assertSame('INFO', $byType[Bug::TYPE_MISSING_RETURN_TYPE]->severity);
+        $this->assertSame(0, $byType[Bug::TYPE_MISSING_RETURN_TYPE]->bugScore);
+        $this->assertSame(1, $stats['totalBugs']);
+        $this->assertSame(1, $stats['bySeverity']['INFO']);
     }
 }

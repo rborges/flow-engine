@@ -105,6 +105,25 @@ final class MarkdownFormatterTest extends TestCase
         $this->assertStringContainsString('Domain', $md);
     }
 
+    public function test_format_architecture_not_evaluated_is_not_reported_as_clean(): void
+    {
+        $report = new ArchitectureReportDTO(
+            isClean: null,
+            totalViolations: 0,
+            bySeverity: [],
+            byType: [],
+            layerDistribution: ['Unknown' => 5],
+            violations: [],
+            status: 'not_evaluated',
+            reason: 'no layers configured'
+        );
+
+        $md = $this->formatter->formatArchitecture($report);
+
+        $this->assertStringContainsString('Status: NOT EVALUATED (no layers configured)', $md);
+        $this->assertStringNotContainsString('Clean', $md);
+    }
+
     public function test_format_orphans(): void
     {
         $report = new OrphanReportDTO(

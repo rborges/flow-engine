@@ -158,7 +158,7 @@ php bin/engine.php bugs <project>
 
 Bug detection reports static patterns that may deserve review. The output is JSON by default, like every other analysis command; `--format=text` prints the old text report.
 
-`python_missing_return_type` and `graceful_degradation` are `INFO` findings: they have no score, never count in `totalBugs`, and are left out of `bugs` unless you pass `--include-info` or filter with `--type=<type>`. Their count stays in `bySeverity.INFO` and `infoOmitted` says how many entries the list omitted.
+`missing_return_type`, `python_missing_return_type` and `graceful_degradation` are `INFO` findings: they have no score, never count in `totalBugs`, and are left out of `bugs` unless you pass `--include-info` or filter with `--type=<type>`. Their count stays in `bySeverity.INFO` and `infoOmitted` says how many entries the list omitted.
 
 Benefits:
 

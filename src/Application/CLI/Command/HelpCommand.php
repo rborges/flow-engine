@@ -387,8 +387,9 @@ Arguments:
 Options:
   --min-score=<N>   Minimum bug score to report (default: 0)
   --type=<TYPE>     Filter by bug type
-  --include-info    Include INFO findings (python_missing_return_type, graceful_degradation)
-                    in the list; they never count in totalBugs. --type=<TYPE> includes them too
+  --include-info    Include INFO findings (missing_return_type, python_missing_return_type,
+                    graceful_degradation) in the list; they never count in totalBugs.
+                    --type=<TYPE> includes them too
   --format=<fmt>    Output format: json (default) or text
 
 Example:
