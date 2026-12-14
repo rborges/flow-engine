@@ -177,7 +177,7 @@ final class CrossLanguageEdgeDetector
         $edges = [];
         foreach ($targets as $target) {
             if ($target !== $from) {
-                $edges[] = new Edge($from, $target, $placeholder->method(), 'via_interface', Edge::INFERRED);
+                $edges[] = new Edge($from, $target, $placeholder->method(), Edge::VIA_INTERFACE, Edge::INFERRED);
             }
         }
 
