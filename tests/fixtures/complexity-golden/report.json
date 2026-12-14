@@ -1,0 +1,2532 @@
+{
+    "analyzeAll": {
+        "App\\Application\\M0\\Handler0::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M0/Handler0.php",
+            "line": 11
+        },
+        "App\\Application\\M0\\Handler0::handle": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M0/Handler0.php",
+            "line": 18
+        },
+        "App\\Application\\M0\\Handler0::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M0/Handler0.php",
+            "line": 37
+        },
+        "App\\Application\\M0\\Handler0::retry": {
+            "complexity": 3,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M0/Handler0.php",
+            "line": 42
+        },
+        "App\\Application\\M1\\Handler1::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M1/Handler1.php",
+            "line": 11
+        },
+        "App\\Application\\M1\\Handler1::handle": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M1/Handler1.php",
+            "line": 18
+        },
+        "App\\Application\\M1\\Handler1::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M1/Handler1.php",
+            "line": 37
+        },
+        "App\\Application\\M1\\Handler1::retry": {
+            "complexity": 3,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M1/Handler1.php",
+            "line": 42
+        },
+        "App\\Application\\M2\\Handler2::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M2/Handler2.php",
+            "line": 11
+        },
+        "App\\Application\\M2\\Handler2::handle": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M2/Handler2.php",
+            "line": 18
+        },
+        "App\\Application\\M2\\Handler2::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M2/Handler2.php",
+            "line": 37
+        },
+        "App\\Application\\M2\\Handler2::retry": {
+            "complexity": 3,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M2/Handler2.php",
+            "line": 42
+        },
+        "App\\Application\\M3\\Handler3::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M3/Handler3.php",
+            "line": 11
+        },
+        "App\\Application\\M3\\Handler3::handle": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M3/Handler3.php",
+            "line": 18
+        },
+        "App\\Application\\M3\\Handler3::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M3/Handler3.php",
+            "line": 37
+        },
+        "App\\Application\\M3\\Handler3::retry": {
+            "complexity": 3,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M3/Handler3.php",
+            "line": 42
+        },
+        "App\\Application\\M4\\Handler4::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M4/Handler4.php",
+            "line": 11
+        },
+        "App\\Application\\M4\\Handler4::handle": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M4/Handler4.php",
+            "line": 18
+        },
+        "App\\Application\\M4\\Handler4::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M4/Handler4.php",
+            "line": 37
+        },
+        "App\\Application\\M4\\Handler4::retry": {
+            "complexity": 3,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M4/Handler4.php",
+            "line": 42
+        },
+        "App\\Application\\M5\\Handler5::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M5/Handler5.php",
+            "line": 11
+        },
+        "App\\Application\\M5\\Handler5::handle": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M5/Handler5.php",
+            "line": 18
+        },
+        "App\\Application\\M5\\Handler5::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M5/Handler5.php",
+            "line": 37
+        },
+        "App\\Application\\M5\\Handler5::retry": {
+            "complexity": 3,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M5/Handler5.php",
+            "line": 42
+        },
+        "App\\Application\\M6\\Handler6::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M6/Handler6.php",
+            "line": 11
+        },
+        "App\\Application\\M6\\Handler6::handle": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M6/Handler6.php",
+            "line": 18
+        },
+        "App\\Application\\M6\\Handler6::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M6/Handler6.php",
+            "line": 37
+        },
+        "App\\Application\\M6\\Handler6::retry": {
+            "complexity": 3,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M6/Handler6.php",
+            "line": 42
+        },
+        "App\\Application\\M7\\Handler7::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M7/Handler7.php",
+            "line": 11
+        },
+        "App\\Application\\M7\\Handler7::handle": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M7/Handler7.php",
+            "line": 18
+        },
+        "App\\Application\\M7\\Handler7::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M7/Handler7.php",
+            "line": 37
+        },
+        "App\\Application\\M7\\Handler7::retry": {
+            "complexity": 3,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M7/Handler7.php",
+            "line": 42
+        },
+        "App\\Application\\M8\\Handler8::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M8/Handler8.php",
+            "line": 11
+        },
+        "App\\Application\\M8\\Handler8::handle": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M8/Handler8.php",
+            "line": 18
+        },
+        "App\\Application\\M8\\Handler8::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M8/Handler8.php",
+            "line": 37
+        },
+        "App\\Application\\M8\\Handler8::retry": {
+            "complexity": 3,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M8/Handler8.php",
+            "line": 42
+        },
+        "App\\Application\\M9\\Handler9::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M9/Handler9.php",
+            "line": 11
+        },
+        "App\\Application\\M9\\Handler9::handle": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M9/Handler9.php",
+            "line": 18
+        },
+        "App\\Application\\M9\\Handler9::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M9/Handler9.php",
+            "line": 37
+        },
+        "App\\Application\\M9\\Handler9::retry": {
+            "complexity": 3,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Application/M9/Handler9.php",
+            "line": 42
+        },
+        "App\\Domain\\M0\\Entity0::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M0/Entity0.php",
+            "line": 9
+        },
+        "App\\Domain\\M0\\Entity0::apply": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M0/Entity0.php",
+            "line": 14
+        },
+        "App\\Domain\\M0\\Entity0::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M0/Entity0.php",
+            "line": 31
+        },
+        "App\\Domain\\M0\\Entity0::rule0": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M0/Entity0.php",
+            "line": 36
+        },
+        "App\\Domain\\M0\\Entity0::rule1": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M0/Entity0.php",
+            "line": 41
+        },
+        "App\\Domain\\M0\\Entity0::rule2": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M0/Entity0.php",
+            "line": 46
+        },
+        "App\\Domain\\M0\\Entity0::rule3": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M0/Entity0.php",
+            "line": 51
+        },
+        "App\\Domain\\M0\\Entity0Contract::apply": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M0/Entity0Contract.php",
+            "line": 7
+        },
+        "App\\Domain\\M1\\Entity1::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M1/Entity1.php",
+            "line": 9
+        },
+        "App\\Domain\\M1\\Entity1::apply": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M1/Entity1.php",
+            "line": 14
+        },
+        "App\\Domain\\M1\\Entity1::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M1/Entity1.php",
+            "line": 31
+        },
+        "App\\Domain\\M1\\Entity1::rule0": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M1/Entity1.php",
+            "line": 36
+        },
+        "App\\Domain\\M1\\Entity1::rule1": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M1/Entity1.php",
+            "line": 41
+        },
+        "App\\Domain\\M1\\Entity1::rule2": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M1/Entity1.php",
+            "line": 46
+        },
+        "App\\Domain\\M1\\Entity1::rule3": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M1/Entity1.php",
+            "line": 51
+        },
+        "App\\Domain\\M2\\Entity2::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M2/Entity2.php",
+            "line": 9
+        },
+        "App\\Domain\\M2\\Entity2::apply": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M2/Entity2.php",
+            "line": 14
+        },
+        "App\\Domain\\M2\\Entity2::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M2/Entity2.php",
+            "line": 31
+        },
+        "App\\Domain\\M2\\Entity2::rule0": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M2/Entity2.php",
+            "line": 36
+        },
+        "App\\Domain\\M2\\Entity2::rule1": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M2/Entity2.php",
+            "line": 41
+        },
+        "App\\Domain\\M2\\Entity2::rule2": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M2/Entity2.php",
+            "line": 46
+        },
+        "App\\Domain\\M2\\Entity2::rule3": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M2/Entity2.php",
+            "line": 51
+        },
+        "App\\Domain\\M3\\Entity3::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M3/Entity3.php",
+            "line": 9
+        },
+        "App\\Domain\\M3\\Entity3::apply": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M3/Entity3.php",
+            "line": 14
+        },
+        "App\\Domain\\M3\\Entity3::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M3/Entity3.php",
+            "line": 31
+        },
+        "App\\Domain\\M3\\Entity3::rule0": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M3/Entity3.php",
+            "line": 36
+        },
+        "App\\Domain\\M3\\Entity3::rule1": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M3/Entity3.php",
+            "line": 41
+        },
+        "App\\Domain\\M3\\Entity3::rule2": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M3/Entity3.php",
+            "line": 46
+        },
+        "App\\Domain\\M3\\Entity3::rule3": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M3/Entity3.php",
+            "line": 51
+        },
+        "App\\Domain\\M4\\Entity4::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M4/Entity4.php",
+            "line": 9
+        },
+        "App\\Domain\\M4\\Entity4::apply": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M4/Entity4.php",
+            "line": 14
+        },
+        "App\\Domain\\M4\\Entity4::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M4/Entity4.php",
+            "line": 31
+        },
+        "App\\Domain\\M4\\Entity4::rule0": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M4/Entity4.php",
+            "line": 36
+        },
+        "App\\Domain\\M4\\Entity4::rule1": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M4/Entity4.php",
+            "line": 41
+        },
+        "App\\Domain\\M4\\Entity4::rule2": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M4/Entity4.php",
+            "line": 46
+        },
+        "App\\Domain\\M4\\Entity4::rule3": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M4/Entity4.php",
+            "line": 51
+        },
+        "App\\Domain\\M5\\Entity5::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M5/Entity5.php",
+            "line": 9
+        },
+        "App\\Domain\\M5\\Entity5::apply": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M5/Entity5.php",
+            "line": 14
+        },
+        "App\\Domain\\M5\\Entity5::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M5/Entity5.php",
+            "line": 31
+        },
+        "App\\Domain\\M5\\Entity5::rule0": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M5/Entity5.php",
+            "line": 36
+        },
+        "App\\Domain\\M5\\Entity5::rule1": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M5/Entity5.php",
+            "line": 41
+        },
+        "App\\Domain\\M5\\Entity5::rule2": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M5/Entity5.php",
+            "line": 46
+        },
+        "App\\Domain\\M5\\Entity5::rule3": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M5/Entity5.php",
+            "line": 51
+        },
+        "App\\Domain\\M5\\Entity5Contract::apply": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M5/Entity5Contract.php",
+            "line": 7
+        },
+        "App\\Domain\\M6\\Entity6::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M6/Entity6.php",
+            "line": 9
+        },
+        "App\\Domain\\M6\\Entity6::apply": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M6/Entity6.php",
+            "line": 14
+        },
+        "App\\Domain\\M6\\Entity6::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M6/Entity6.php",
+            "line": 31
+        },
+        "App\\Domain\\M6\\Entity6::rule0": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M6/Entity6.php",
+            "line": 36
+        },
+        "App\\Domain\\M6\\Entity6::rule1": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M6/Entity6.php",
+            "line": 41
+        },
+        "App\\Domain\\M6\\Entity6::rule2": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M6/Entity6.php",
+            "line": 46
+        },
+        "App\\Domain\\M6\\Entity6::rule3": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M6/Entity6.php",
+            "line": 51
+        },
+        "App\\Domain\\M7\\Entity7::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M7/Entity7.php",
+            "line": 9
+        },
+        "App\\Domain\\M7\\Entity7::apply": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M7/Entity7.php",
+            "line": 14
+        },
+        "App\\Domain\\M7\\Entity7::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M7/Entity7.php",
+            "line": 31
+        },
+        "App\\Domain\\M7\\Entity7::rule0": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M7/Entity7.php",
+            "line": 36
+        },
+        "App\\Domain\\M7\\Entity7::rule1": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M7/Entity7.php",
+            "line": 41
+        },
+        "App\\Domain\\M7\\Entity7::rule2": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M7/Entity7.php",
+            "line": 46
+        },
+        "App\\Domain\\M7\\Entity7::rule3": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M7/Entity7.php",
+            "line": 51
+        },
+        "App\\Domain\\M8\\Entity8::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M8/Entity8.php",
+            "line": 9
+        },
+        "App\\Domain\\M8\\Entity8::apply": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M8/Entity8.php",
+            "line": 14
+        },
+        "App\\Domain\\M8\\Entity8::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M8/Entity8.php",
+            "line": 31
+        },
+        "App\\Domain\\M8\\Entity8::rule0": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M8/Entity8.php",
+            "line": 36
+        },
+        "App\\Domain\\M8\\Entity8::rule1": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M8/Entity8.php",
+            "line": 41
+        },
+        "App\\Domain\\M8\\Entity8::rule2": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M8/Entity8.php",
+            "line": 46
+        },
+        "App\\Domain\\M8\\Entity8::rule3": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M8/Entity8.php",
+            "line": 51
+        },
+        "App\\Domain\\M9\\Entity9::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M9/Entity9.php",
+            "line": 9
+        },
+        "App\\Domain\\M9\\Entity9::apply": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M9/Entity9.php",
+            "line": 14
+        },
+        "App\\Domain\\M9\\Entity9::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M9/Entity9.php",
+            "line": 31
+        },
+        "App\\Domain\\M9\\Entity9::rule0": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M9/Entity9.php",
+            "line": 36
+        },
+        "App\\Domain\\M9\\Entity9::rule1": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M9/Entity9.php",
+            "line": 41
+        },
+        "App\\Domain\\M9\\Entity9::rule2": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M9/Entity9.php",
+            "line": 46
+        },
+        "App\\Domain\\M9\\Entity9::rule3": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Domain/M9/Entity9.php",
+            "line": 51
+        },
+        "App\\Golden\\First::run": {
+            "complexity": 8,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Golden/Shapes.php",
+            "line": 9
+        },
+        "App\\Golden\\First::handle": {
+            "complexity": 2,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Golden/Shapes.php",
+            "line": 31
+        },
+        "App\\Golden\\First::attempt": {
+            "complexity": 3,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Golden/Shapes.php",
+            "line": 47
+        },
+        "App\\Golden\\First::loops": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Golden/Shapes.php",
+            "line": 60
+        },
+        "App\\Golden\\Second::run": {
+            "complexity": 8,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Golden/Shapes.php",
+            "line": 84
+        },
+        "App\\Golden\\Second::only": {
+            "complexity": 4,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Golden/Shapes.php",
+            "line": 89
+        },
+        "App\\Golden\\Shaped::area": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Golden/Shapes.php",
+            "line": 97
+        },
+        "App\\Http\\M0\\Controller0::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M0/Controller0.php",
+            "line": 11
+        },
+        "App\\Http\\M0\\Controller0::index": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M0/Controller0.php",
+            "line": 18
+        },
+        "App\\Http\\M0\\Controller0::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M0/Controller0.php",
+            "line": 37
+        },
+        "App\\Http\\M0\\Controller0::show": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M0/Controller0.php",
+            "line": 42
+        },
+        "App\\Http\\M1\\Controller1::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M1/Controller1.php",
+            "line": 11
+        },
+        "App\\Http\\M1\\Controller1::index": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M1/Controller1.php",
+            "line": 18
+        },
+        "App\\Http\\M1\\Controller1::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M1/Controller1.php",
+            "line": 37
+        },
+        "App\\Http\\M1\\Controller1::show": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M1/Controller1.php",
+            "line": 42
+        },
+        "App\\Http\\M2\\Controller2::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M2/Controller2.php",
+            "line": 11
+        },
+        "App\\Http\\M2\\Controller2::index": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M2/Controller2.php",
+            "line": 18
+        },
+        "App\\Http\\M2\\Controller2::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M2/Controller2.php",
+            "line": 37
+        },
+        "App\\Http\\M2\\Controller2::show": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M2/Controller2.php",
+            "line": 42
+        },
+        "App\\Http\\M3\\Controller3::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M3/Controller3.php",
+            "line": 11
+        },
+        "App\\Http\\M3\\Controller3::index": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M3/Controller3.php",
+            "line": 18
+        },
+        "App\\Http\\M3\\Controller3::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M3/Controller3.php",
+            "line": 37
+        },
+        "App\\Http\\M3\\Controller3::show": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M3/Controller3.php",
+            "line": 42
+        },
+        "App\\Http\\M4\\Controller4::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M4/Controller4.php",
+            "line": 11
+        },
+        "App\\Http\\M4\\Controller4::index": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M4/Controller4.php",
+            "line": 18
+        },
+        "App\\Http\\M4\\Controller4::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M4/Controller4.php",
+            "line": 37
+        },
+        "App\\Http\\M4\\Controller4::show": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M4/Controller4.php",
+            "line": 42
+        },
+        "App\\Http\\M5\\Controller5::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M5/Controller5.php",
+            "line": 11
+        },
+        "App\\Http\\M5\\Controller5::index": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M5/Controller5.php",
+            "line": 18
+        },
+        "App\\Http\\M5\\Controller5::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M5/Controller5.php",
+            "line": 37
+        },
+        "App\\Http\\M5\\Controller5::show": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M5/Controller5.php",
+            "line": 42
+        },
+        "App\\Http\\M6\\Controller6::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M6/Controller6.php",
+            "line": 11
+        },
+        "App\\Http\\M6\\Controller6::index": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M6/Controller6.php",
+            "line": 18
+        },
+        "App\\Http\\M6\\Controller6::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M6/Controller6.php",
+            "line": 37
+        },
+        "App\\Http\\M6\\Controller6::show": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M6/Controller6.php",
+            "line": 42
+        },
+        "App\\Http\\M7\\Controller7::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M7/Controller7.php",
+            "line": 11
+        },
+        "App\\Http\\M7\\Controller7::index": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M7/Controller7.php",
+            "line": 18
+        },
+        "App\\Http\\M7\\Controller7::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M7/Controller7.php",
+            "line": 37
+        },
+        "App\\Http\\M7\\Controller7::show": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M7/Controller7.php",
+            "line": 42
+        },
+        "App\\Http\\M8\\Controller8::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M8/Controller8.php",
+            "line": 11
+        },
+        "App\\Http\\M8\\Controller8::index": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M8/Controller8.php",
+            "line": 18
+        },
+        "App\\Http\\M8\\Controller8::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M8/Controller8.php",
+            "line": 37
+        },
+        "App\\Http\\M8\\Controller8::show": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M8/Controller8.php",
+            "line": 42
+        },
+        "App\\Http\\M9\\Controller9::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M9/Controller9.php",
+            "line": 11
+        },
+        "App\\Http\\M9\\Controller9::index": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M9/Controller9.php",
+            "line": 18
+        },
+        "App\\Http\\M9\\Controller9::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M9/Controller9.php",
+            "line": 37
+        },
+        "App\\Http\\M9\\Controller9::show": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Http/M9/Controller9.php",
+            "line": 42
+        },
+        "App\\Infrastructure\\M0\\Repository0::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 11
+        },
+        "App\\Infrastructure\\M0\\Repository0::persist": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 18
+        },
+        "App\\Infrastructure\\M0\\Repository0::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 37
+        },
+        "App\\Infrastructure\\M0\\Repository0::search": {
+            "complexity": 31,
+            "level": "HIGH",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 42
+        },
+        "App\\Infrastructure\\M0\\Repository0::rawSql": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 81
+        },
+        "App\\Infrastructure\\M0\\Repository0::hydrate": {
+            "complexity": 81,
+            "level": "CRITICAL",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 126
+        },
+        "App\\Infrastructure\\M0\\Repository0::find0": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 212
+        },
+        "App\\Infrastructure\\M0\\Repository0::find1": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 217
+        },
+        "App\\Infrastructure\\M0\\Repository0::find2": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 222
+        },
+        "App\\Infrastructure\\M0\\Repository0::find3": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 227
+        },
+        "App\\Infrastructure\\M0\\Repository0::find4": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 232
+        },
+        "App\\Infrastructure\\M0\\Repository0::find5": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 237
+        },
+        "App\\Infrastructure\\M0\\Repository0::find6": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 242
+        },
+        "App\\Infrastructure\\M0\\Repository0::find7": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 247
+        },
+        "App\\Infrastructure\\M0\\Repository0::find8": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 252
+        },
+        "App\\Infrastructure\\M0\\Repository0::find9": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 257
+        },
+        "App\\Infrastructure\\M0\\Repository0::find10": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 262
+        },
+        "App\\Infrastructure\\M0\\Repository0::find11": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M0/Repository0.php",
+            "line": 267
+        },
+        "App\\Infrastructure\\M1\\Repository1::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 11
+        },
+        "App\\Infrastructure\\M1\\Repository1::persist": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 18
+        },
+        "App\\Infrastructure\\M1\\Repository1::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 37
+        },
+        "App\\Infrastructure\\M1\\Repository1::search": {
+            "complexity": 31,
+            "level": "HIGH",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 42
+        },
+        "App\\Infrastructure\\M1\\Repository1::rawSql": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 81
+        },
+        "App\\Infrastructure\\M1\\Repository1::hydrate": {
+            "complexity": 81,
+            "level": "CRITICAL",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 126
+        },
+        "App\\Infrastructure\\M1\\Repository1::find0": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 212
+        },
+        "App\\Infrastructure\\M1\\Repository1::find1": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 217
+        },
+        "App\\Infrastructure\\M1\\Repository1::find2": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 222
+        },
+        "App\\Infrastructure\\M1\\Repository1::find3": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 227
+        },
+        "App\\Infrastructure\\M1\\Repository1::find4": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 232
+        },
+        "App\\Infrastructure\\M1\\Repository1::find5": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 237
+        },
+        "App\\Infrastructure\\M1\\Repository1::find6": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 242
+        },
+        "App\\Infrastructure\\M1\\Repository1::find7": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 247
+        },
+        "App\\Infrastructure\\M1\\Repository1::find8": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 252
+        },
+        "App\\Infrastructure\\M1\\Repository1::find9": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 257
+        },
+        "App\\Infrastructure\\M1\\Repository1::find10": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 262
+        },
+        "App\\Infrastructure\\M1\\Repository1::find11": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M1/Repository1.php",
+            "line": 267
+        },
+        "App\\Infrastructure\\M2\\Repository2::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 11
+        },
+        "App\\Infrastructure\\M2\\Repository2::persist": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 18
+        },
+        "App\\Infrastructure\\M2\\Repository2::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 37
+        },
+        "App\\Infrastructure\\M2\\Repository2::search": {
+            "complexity": 31,
+            "level": "HIGH",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 42
+        },
+        "App\\Infrastructure\\M2\\Repository2::rawSql": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 81
+        },
+        "App\\Infrastructure\\M2\\Repository2::hydrate": {
+            "complexity": 81,
+            "level": "CRITICAL",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 126
+        },
+        "App\\Infrastructure\\M2\\Repository2::find0": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 212
+        },
+        "App\\Infrastructure\\M2\\Repository2::find1": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 217
+        },
+        "App\\Infrastructure\\M2\\Repository2::find2": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 222
+        },
+        "App\\Infrastructure\\M2\\Repository2::find3": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 227
+        },
+        "App\\Infrastructure\\M2\\Repository2::find4": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 232
+        },
+        "App\\Infrastructure\\M2\\Repository2::find5": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 237
+        },
+        "App\\Infrastructure\\M2\\Repository2::find6": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 242
+        },
+        "App\\Infrastructure\\M2\\Repository2::find7": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 247
+        },
+        "App\\Infrastructure\\M2\\Repository2::find8": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 252
+        },
+        "App\\Infrastructure\\M2\\Repository2::find9": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 257
+        },
+        "App\\Infrastructure\\M2\\Repository2::find10": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 262
+        },
+        "App\\Infrastructure\\M2\\Repository2::find11": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M2/Repository2.php",
+            "line": 267
+        },
+        "App\\Infrastructure\\M3\\Repository3::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 11
+        },
+        "App\\Infrastructure\\M3\\Repository3::persist": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 18
+        },
+        "App\\Infrastructure\\M3\\Repository3::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 37
+        },
+        "App\\Infrastructure\\M3\\Repository3::search": {
+            "complexity": 31,
+            "level": "HIGH",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 42
+        },
+        "App\\Infrastructure\\M3\\Repository3::rawSql": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 81
+        },
+        "App\\Infrastructure\\M3\\Repository3::hydrate": {
+            "complexity": 81,
+            "level": "CRITICAL",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 126
+        },
+        "App\\Infrastructure\\M3\\Repository3::find0": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 212
+        },
+        "App\\Infrastructure\\M3\\Repository3::find1": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 217
+        },
+        "App\\Infrastructure\\M3\\Repository3::find2": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 222
+        },
+        "App\\Infrastructure\\M3\\Repository3::find3": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 227
+        },
+        "App\\Infrastructure\\M3\\Repository3::find4": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 232
+        },
+        "App\\Infrastructure\\M3\\Repository3::find5": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 237
+        },
+        "App\\Infrastructure\\M3\\Repository3::find6": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 242
+        },
+        "App\\Infrastructure\\M3\\Repository3::find7": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 247
+        },
+        "App\\Infrastructure\\M3\\Repository3::find8": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 252
+        },
+        "App\\Infrastructure\\M3\\Repository3::find9": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 257
+        },
+        "App\\Infrastructure\\M3\\Repository3::find10": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 262
+        },
+        "App\\Infrastructure\\M3\\Repository3::find11": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M3/Repository3.php",
+            "line": 267
+        },
+        "App\\Infrastructure\\M4\\Repository4::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 11
+        },
+        "App\\Infrastructure\\M4\\Repository4::persist": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 18
+        },
+        "App\\Infrastructure\\M4\\Repository4::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 37
+        },
+        "App\\Infrastructure\\M4\\Repository4::search": {
+            "complexity": 31,
+            "level": "HIGH",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 42
+        },
+        "App\\Infrastructure\\M4\\Repository4::rawSql": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 81
+        },
+        "App\\Infrastructure\\M4\\Repository4::hydrate": {
+            "complexity": 81,
+            "level": "CRITICAL",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 126
+        },
+        "App\\Infrastructure\\M4\\Repository4::find0": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 212
+        },
+        "App\\Infrastructure\\M4\\Repository4::find1": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 217
+        },
+        "App\\Infrastructure\\M4\\Repository4::find2": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 222
+        },
+        "App\\Infrastructure\\M4\\Repository4::find3": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 227
+        },
+        "App\\Infrastructure\\M4\\Repository4::find4": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 232
+        },
+        "App\\Infrastructure\\M4\\Repository4::find5": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 237
+        },
+        "App\\Infrastructure\\M4\\Repository4::find6": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 242
+        },
+        "App\\Infrastructure\\M4\\Repository4::find7": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 247
+        },
+        "App\\Infrastructure\\M4\\Repository4::find8": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 252
+        },
+        "App\\Infrastructure\\M4\\Repository4::find9": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 257
+        },
+        "App\\Infrastructure\\M4\\Repository4::find10": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 262
+        },
+        "App\\Infrastructure\\M4\\Repository4::find11": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M4/Repository4.php",
+            "line": 267
+        },
+        "App\\Infrastructure\\M5\\Repository5::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 11
+        },
+        "App\\Infrastructure\\M5\\Repository5::persist": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 18
+        },
+        "App\\Infrastructure\\M5\\Repository5::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 37
+        },
+        "App\\Infrastructure\\M5\\Repository5::search": {
+            "complexity": 31,
+            "level": "HIGH",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 42
+        },
+        "App\\Infrastructure\\M5\\Repository5::rawSql": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 81
+        },
+        "App\\Infrastructure\\M5\\Repository5::hydrate": {
+            "complexity": 81,
+            "level": "CRITICAL",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 126
+        },
+        "App\\Infrastructure\\M5\\Repository5::find0": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 212
+        },
+        "App\\Infrastructure\\M5\\Repository5::find1": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 217
+        },
+        "App\\Infrastructure\\M5\\Repository5::find2": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 222
+        },
+        "App\\Infrastructure\\M5\\Repository5::find3": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 227
+        },
+        "App\\Infrastructure\\M5\\Repository5::find4": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 232
+        },
+        "App\\Infrastructure\\M5\\Repository5::find5": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 237
+        },
+        "App\\Infrastructure\\M5\\Repository5::find6": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 242
+        },
+        "App\\Infrastructure\\M5\\Repository5::find7": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 247
+        },
+        "App\\Infrastructure\\M5\\Repository5::find8": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 252
+        },
+        "App\\Infrastructure\\M5\\Repository5::find9": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 257
+        },
+        "App\\Infrastructure\\M5\\Repository5::find10": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 262
+        },
+        "App\\Infrastructure\\M5\\Repository5::find11": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M5/Repository5.php",
+            "line": 267
+        },
+        "App\\Infrastructure\\M6\\Repository6::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 11
+        },
+        "App\\Infrastructure\\M6\\Repository6::persist": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 18
+        },
+        "App\\Infrastructure\\M6\\Repository6::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 37
+        },
+        "App\\Infrastructure\\M6\\Repository6::search": {
+            "complexity": 31,
+            "level": "HIGH",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 42
+        },
+        "App\\Infrastructure\\M6\\Repository6::rawSql": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 81
+        },
+        "App\\Infrastructure\\M6\\Repository6::hydrate": {
+            "complexity": 81,
+            "level": "CRITICAL",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 126
+        },
+        "App\\Infrastructure\\M6\\Repository6::find0": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 212
+        },
+        "App\\Infrastructure\\M6\\Repository6::find1": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 217
+        },
+        "App\\Infrastructure\\M6\\Repository6::find2": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 222
+        },
+        "App\\Infrastructure\\M6\\Repository6::find3": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 227
+        },
+        "App\\Infrastructure\\M6\\Repository6::find4": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 232
+        },
+        "App\\Infrastructure\\M6\\Repository6::find5": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 237
+        },
+        "App\\Infrastructure\\M6\\Repository6::find6": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 242
+        },
+        "App\\Infrastructure\\M6\\Repository6::find7": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 247
+        },
+        "App\\Infrastructure\\M6\\Repository6::find8": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 252
+        },
+        "App\\Infrastructure\\M6\\Repository6::find9": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 257
+        },
+        "App\\Infrastructure\\M6\\Repository6::find10": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 262
+        },
+        "App\\Infrastructure\\M6\\Repository6::find11": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M6/Repository6.php",
+            "line": 267
+        },
+        "App\\Infrastructure\\M7\\Repository7::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 11
+        },
+        "App\\Infrastructure\\M7\\Repository7::persist": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 18
+        },
+        "App\\Infrastructure\\M7\\Repository7::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 37
+        },
+        "App\\Infrastructure\\M7\\Repository7::search": {
+            "complexity": 31,
+            "level": "HIGH",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 42
+        },
+        "App\\Infrastructure\\M7\\Repository7::rawSql": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 81
+        },
+        "App\\Infrastructure\\M7\\Repository7::hydrate": {
+            "complexity": 81,
+            "level": "CRITICAL",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 126
+        },
+        "App\\Infrastructure\\M7\\Repository7::find0": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 212
+        },
+        "App\\Infrastructure\\M7\\Repository7::find1": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 217
+        },
+        "App\\Infrastructure\\M7\\Repository7::find2": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 222
+        },
+        "App\\Infrastructure\\M7\\Repository7::find3": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 227
+        },
+        "App\\Infrastructure\\M7\\Repository7::find4": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 232
+        },
+        "App\\Infrastructure\\M7\\Repository7::find5": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 237
+        },
+        "App\\Infrastructure\\M7\\Repository7::find6": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 242
+        },
+        "App\\Infrastructure\\M7\\Repository7::find7": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 247
+        },
+        "App\\Infrastructure\\M7\\Repository7::find8": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 252
+        },
+        "App\\Infrastructure\\M7\\Repository7::find9": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 257
+        },
+        "App\\Infrastructure\\M7\\Repository7::find10": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 262
+        },
+        "App\\Infrastructure\\M7\\Repository7::find11": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M7/Repository7.php",
+            "line": 267
+        },
+        "App\\Infrastructure\\M8\\Repository8::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 11
+        },
+        "App\\Infrastructure\\M8\\Repository8::persist": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 18
+        },
+        "App\\Infrastructure\\M8\\Repository8::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 37
+        },
+        "App\\Infrastructure\\M8\\Repository8::search": {
+            "complexity": 31,
+            "level": "HIGH",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 42
+        },
+        "App\\Infrastructure\\M8\\Repository8::rawSql": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 81
+        },
+        "App\\Infrastructure\\M8\\Repository8::hydrate": {
+            "complexity": 81,
+            "level": "CRITICAL",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 126
+        },
+        "App\\Infrastructure\\M8\\Repository8::find0": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 212
+        },
+        "App\\Infrastructure\\M8\\Repository8::find1": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 217
+        },
+        "App\\Infrastructure\\M8\\Repository8::find2": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 222
+        },
+        "App\\Infrastructure\\M8\\Repository8::find3": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 227
+        },
+        "App\\Infrastructure\\M8\\Repository8::find4": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 232
+        },
+        "App\\Infrastructure\\M8\\Repository8::find5": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 237
+        },
+        "App\\Infrastructure\\M8\\Repository8::find6": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 242
+        },
+        "App\\Infrastructure\\M8\\Repository8::find7": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 247
+        },
+        "App\\Infrastructure\\M8\\Repository8::find8": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 252
+        },
+        "App\\Infrastructure\\M8\\Repository8::find9": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 257
+        },
+        "App\\Infrastructure\\M8\\Repository8::find10": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 262
+        },
+        "App\\Infrastructure\\M8\\Repository8::find11": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M8/Repository8.php",
+            "line": 267
+        },
+        "App\\Infrastructure\\M9\\Repository9::__construct": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 11
+        },
+        "App\\Infrastructure\\M9\\Repository9::persist": {
+            "complexity": 6,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 18
+        },
+        "App\\Infrastructure\\M9\\Repository9::guard": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 37
+        },
+        "App\\Infrastructure\\M9\\Repository9::search": {
+            "complexity": 31,
+            "level": "HIGH",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 42
+        },
+        "App\\Infrastructure\\M9\\Repository9::rawSql": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 81
+        },
+        "App\\Infrastructure\\M9\\Repository9::hydrate": {
+            "complexity": 81,
+            "level": "CRITICAL",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 126
+        },
+        "App\\Infrastructure\\M9\\Repository9::find0": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 212
+        },
+        "App\\Infrastructure\\M9\\Repository9::find1": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 217
+        },
+        "App\\Infrastructure\\M9\\Repository9::find2": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 222
+        },
+        "App\\Infrastructure\\M9\\Repository9::find3": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 227
+        },
+        "App\\Infrastructure\\M9\\Repository9::find4": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 232
+        },
+        "App\\Infrastructure\\M9\\Repository9::find5": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 237
+        },
+        "App\\Infrastructure\\M9\\Repository9::find6": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 242
+        },
+        "App\\Infrastructure\\M9\\Repository9::find7": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 247
+        },
+        "App\\Infrastructure\\M9\\Repository9::find8": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 252
+        },
+        "App\\Infrastructure\\M9\\Repository9::find9": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 257
+        },
+        "App\\Infrastructure\\M9\\Repository9::find10": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 262
+        },
+        "App\\Infrastructure\\M9\\Repository9::find11": {
+            "complexity": 1,
+            "level": "LOW",
+            "language": "php",
+            "file": "src/Infrastructure/M9/Repository9.php",
+            "line": 267
+        }
+    },
+    "report": {
+        "totalMethods": 339,
+        "avgComplexity": 5.09,
+        "maxComplexity": 81,
+        "minComplexity": 1,
+        "byLevel": {
+            "LOW": 319,
+            "MEDIUM": 0,
+            "HIGH": 10,
+            "CRITICAL": 10
+        },
+        "complexMethods": [
+            {
+                "nodeId": "App\\Infrastructure\\M0\\Repository0::search",
+                "complexity": 31,
+                "level": "HIGH",
+                "file": "src/Infrastructure/M0/Repository0.php",
+                "line": 42
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M0\\Repository0::hydrate",
+                "complexity": 81,
+                "level": "CRITICAL",
+                "file": "src/Infrastructure/M0/Repository0.php",
+                "line": 126
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M1\\Repository1::search",
+                "complexity": 31,
+                "level": "HIGH",
+                "file": "src/Infrastructure/M1/Repository1.php",
+                "line": 42
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M1\\Repository1::hydrate",
+                "complexity": 81,
+                "level": "CRITICAL",
+                "file": "src/Infrastructure/M1/Repository1.php",
+                "line": 126
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M2\\Repository2::search",
+                "complexity": 31,
+                "level": "HIGH",
+                "file": "src/Infrastructure/M2/Repository2.php",
+                "line": 42
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M2\\Repository2::hydrate",
+                "complexity": 81,
+                "level": "CRITICAL",
+                "file": "src/Infrastructure/M2/Repository2.php",
+                "line": 126
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M3\\Repository3::search",
+                "complexity": 31,
+                "level": "HIGH",
+                "file": "src/Infrastructure/M3/Repository3.php",
+                "line": 42
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M3\\Repository3::hydrate",
+                "complexity": 81,
+                "level": "CRITICAL",
+                "file": "src/Infrastructure/M3/Repository3.php",
+                "line": 126
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M4\\Repository4::search",
+                "complexity": 31,
+                "level": "HIGH",
+                "file": "src/Infrastructure/M4/Repository4.php",
+                "line": 42
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M4\\Repository4::hydrate",
+                "complexity": 81,
+                "level": "CRITICAL",
+                "file": "src/Infrastructure/M4/Repository4.php",
+                "line": 126
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M5\\Repository5::search",
+                "complexity": 31,
+                "level": "HIGH",
+                "file": "src/Infrastructure/M5/Repository5.php",
+                "line": 42
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M5\\Repository5::hydrate",
+                "complexity": 81,
+                "level": "CRITICAL",
+                "file": "src/Infrastructure/M5/Repository5.php",
+                "line": 126
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M6\\Repository6::search",
+                "complexity": 31,
+                "level": "HIGH",
+                "file": "src/Infrastructure/M6/Repository6.php",
+                "line": 42
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M6\\Repository6::hydrate",
+                "complexity": 81,
+                "level": "CRITICAL",
+                "file": "src/Infrastructure/M6/Repository6.php",
+                "line": 126
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M7\\Repository7::search",
+                "complexity": 31,
+                "level": "HIGH",
+                "file": "src/Infrastructure/M7/Repository7.php",
+                "line": 42
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M7\\Repository7::hydrate",
+                "complexity": 81,
+                "level": "CRITICAL",
+                "file": "src/Infrastructure/M7/Repository7.php",
+                "line": 126
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M8\\Repository8::search",
+                "complexity": 31,
+                "level": "HIGH",
+                "file": "src/Infrastructure/M8/Repository8.php",
+                "line": 42
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M8\\Repository8::hydrate",
+                "complexity": 81,
+                "level": "CRITICAL",
+                "file": "src/Infrastructure/M8/Repository8.php",
+                "line": 126
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M9\\Repository9::search",
+                "complexity": 31,
+                "level": "HIGH",
+                "file": "src/Infrastructure/M9/Repository9.php",
+                "line": 42
+            },
+            {
+                "nodeId": "App\\Infrastructure\\M9\\Repository9::hydrate",
+                "complexity": 81,
+                "level": "CRITICAL",
+                "file": "src/Infrastructure/M9/Repository9.php",
+                "line": 126
+            }
+        ],
+        "notComputed": []
+    }
+}

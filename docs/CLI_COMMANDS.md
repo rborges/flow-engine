@@ -161,6 +161,17 @@ has nodes stays quiet about missing entries (Flutter's default `integration_test
 These are warnings: the command still exits 0, since a non-zero exit is reserved for commands that
 fail (invalid arguments, gates, a baseline that cannot be compared).
 
+## Progress and reuse of the analysis
+
+Every command that analyzes a project reuses the graph cached in the state directory by an earlier
+run (`analyze` or any other command) while the sources, `flow-engine.json` and the engine are
+unchanged; only the derived results (metrics, complexity, orphans, context) are computed again,
+in time roughly linear in the graph (`complexity` reads each PHP source once more). A cold analysis that takes longer than 2 s writes the same lines as
+the MCP server to stderr, at most one every 2 s: `flow-engine: analysis: parsing files N/TOTAL`,
+then `flow-engine: analysis: parsed N files, building graph`. Stdout is untouched, so JSON output
+stays parseable. A warm start or a short analysis prints nothing. `FLOW_ENGINE_PROGRESS=0` turns
+the lines off.
+
 ## Parse coverage
 
 `analyze` and `nodes` (and `flow_map` over MCP) add `parseDiagnostics`:

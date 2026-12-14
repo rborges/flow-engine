@@ -29,6 +29,7 @@ register_shutdown_function(static function (): void {
 
 use FlowEngine\Application\CLI\CommandRouter;
 use FlowEngine\Bootstrap\AnalysisWarningRegistry;
+use FlowEngine\Bootstrap\CliAnalysisProgress;
 use FlowEngine\Console\ConsoleIO;
 use FlowEngine\Infrastructure\Config\BundledLibraryDetector;
 use FlowEngine\AI\LLM\LLMException;
@@ -89,6 +90,8 @@ $io = new ConsoleIO();
 // (vida longa) fica de fora: ele já anexa os warnings por chamada.
 if (($argv[1] ?? '') !== 'mcp') {
     AnalysisWarningRegistry::enable();
+    // Progresso da análise fria no stderr (#47); o MCP tem o seu, com notifications/progress.
+    CliAnalysisProgress::enable();
     $io->useAnalysisWarnings(AnalysisWarningRegistry::all(...));
 
     // Ponto comum: comandos que terminam com exit() (gates, validacoes) pulam o flush do

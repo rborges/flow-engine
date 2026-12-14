@@ -255,6 +255,11 @@ final class Container
                 }
             },
         );
+
+        $progress = CliAnalysisProgress::listener();
+        if ($progress !== null) {
+            $this->flowRepository->onProgress($progress);
+        }
     }
 
     /* ======================
