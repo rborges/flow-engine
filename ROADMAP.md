@@ -331,6 +331,8 @@ it changes.
 - **PHP polymorphism gaps.** An interface extending another interface, implementations from traits and
   inherited methods that the class does not declare are not followed; `via_interface` edges are not in
   `flow_lookup` neighbors nor in diagrams.
+- **`flow_impact` `downstream` lists `via_interface` implementations** while `fanOut` excludes them;
+  align or label them.
 - **TypeScript inheritance gaps.** Inherited static methods, `new Sub()` reaching an inherited
   constructor, interfaces inside `namespace`, and barrel shapes `export * as ns`, `export { default }`
   and local re-exports of an import.
