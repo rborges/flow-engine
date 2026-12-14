@@ -53,6 +53,7 @@ use FlowEngine\Infrastructure\Cache\FlowSnapshotSerializer;
 use FlowEngine\Infrastructure\Cache\PerFileCache;
 use FlowEngine\Infrastructure\Cache\ReportCache;
 use FlowEngine\Infrastructure\Cache\AnalysisSignature;
+use FlowEngine\Infrastructure\Cache\ContentFingerprint;
 use FlowEngine\Infrastructure\Docker\DockerScriptEntrypoints;
 use FlowEngine\Infrastructure\Context\DefaultProjectContextFactory;
 use FlowEngine\Infrastructure\Context\TestInclusiveProjectContext;
@@ -181,6 +182,10 @@ final class Container
         $this->analysisContext = $framework->value();
         if ($pythonScriptEntries !== []) {
             $this->analysisContext .= '|python-scripts:' . DockerScriptEntrypoints::fingerprint($pythonScriptEntries, $pythonScriptStarters);
+        }
+        // Go imports resolve against the module path of go.mod, which is not a scanned source.
+        if (in_array('go', array_map('strtolower', $this->context->extensions()), true)) {
+            $this->analysisContext .= '|go-mod:' . ContentFingerprint::file($this->config->rootPath() . DIRECTORY_SEPARATOR . 'go.mod', false);
         }
 
         /* 4. Visibility policy (governança) */

@@ -120,19 +120,12 @@ final class AstFlowRepository implements FlowRepository
         }
 
         $cached = $this->perFileCache?->load() ?? [];
-        // Python edges are resolved against other project files (imports, base classes), so a
-        // cached Python entry is only valid while every Python source is unchanged. Paths count
-        // too: moving a file changes what an import resolves to.
-        $pythonSources = array_filter(
-            $sourceFingerprints,
-            static fn(string $path): bool => str_ends_with(strtolower($path), '.py'),
-            ARRAY_FILTER_USE_KEY
-        );
-        $pythonScope = hash('sha256', implode('|', array_map(
-            static fn(string $path, string $fingerprint): string => $path . '=' . $fingerprint,
-            array_keys($pythonSources),
-            $pythonSources
-        )));
+        // Python and Go edges are resolved against other project files (imports, base classes,
+        // packages), so a cached entry of those languages is only valid while every source of the
+        // same language is unchanged. Paths count too: moving a file changes what an import
+        // resolves to. (go.mod is in the analysis context, hence in the parser signature.)
+        $pythonScope = $this->languageScope($sourceFingerprints, '.py');
+        $goScope = $this->languageScope($sourceFingerprints, '.go');
         $newMap  = [];
         $nodesByFile = [];
         $edgesByFile = [];
@@ -163,6 +156,8 @@ final class AstFlowRepository implements FlowRepository
             $fp = $file . '|' . $sourceFingerprints[$file] . '|parser:' . $parserSignature;
             if (str_ends_with(strtolower($file), '.py')) {
                 $fp .= '|py:' . $pythonScope;
+            } elseif (str_ends_with(strtolower($file), '.go')) {
+                $fp .= '|go:' . $goScope;
             }
 
             if (isset($cached[$file]) && $cached[$file]['fp'] === $fp) {
@@ -488,6 +483,24 @@ final class AstFlowRepository implements FlowRepository
         }
 
         return array_merge($nodes, array_values($created));
+    }
+
+    /**
+     * @param array<string, string> $sourceFingerprints path => fingerprint
+     */
+    private function languageScope(array $sourceFingerprints, string $extension): string
+    {
+        $sources = array_filter(
+            $sourceFingerprints,
+            static fn(string $path): bool => str_ends_with(strtolower($path), $extension),
+            ARRAY_FILTER_USE_KEY
+        );
+
+        return hash('sha256', implode('|', array_map(
+            static fn(string $path, string $fingerprint): string => $path . '=' . $fingerprint,
+            array_keys($sources),
+            $sources
+        )));
     }
 
     private function parserSignature(): string

@@ -1,6 +1,6 @@
 {
     "go-plain": {
-        "recall": 0.6,
+        "recall": 1.0,
         "forbidden": 0
     },
     "php-codeigniter": {

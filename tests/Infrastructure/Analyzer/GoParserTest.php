@@ -331,6 +331,217 @@ GO);
         self::assertSame([], $result['nodes'], 'Unexported functions should not become nodes');
     }
 
+    /**
+     * @param array<string, string> $files relative path => source
+     * @return array{nodes: array<string, \FlowEngine\Domain\Flow\Node>, edges: string[], unresolved: \FlowEngine\Domain\Flow\UnresolvedCall[]}
+     */
+    private function parseProject(array $files, string $module = 'example.com/shop'): array
+    {
+        file_put_contents($this->tempDir . '/go.mod', "module {$module}\n\ngo 1.22\n");
+        $paths = [];
+        foreach ($files as $relative => $source) {
+            $path = $this->tempDir . '/' . $relative;
+            if (!is_dir(dirname($path))) {
+                mkdir(dirname($path), 0777, true);
+            }
+            file_put_contents($path, $source);
+            $paths[] = $path;
+        }
+
+        $parser = $this->makeParser();
+        $parser->restrictToProjectFiles($paths);
+        $result = ['nodes' => [], 'edges' => [], 'unresolved' => []];
+        foreach ($paths as $path) {
+            $parsed = $parser->parse($path);
+            foreach ($parsed['nodes'] as $node) {
+                $result['nodes'][$node->id()] = $node;
+            }
+            foreach ($parsed['edges'] as $edge) {
+                $result['edges'][] = $edge->from() . ' -> ' . $edge->to();
+            }
+            foreach ($parsed['unresolved'] ?? [] as $call) {
+                $result['unresolved'][] = $call;
+            }
+        }
+
+        return $result;
+    }
+
+    public function test_package_qualified_call_resolves_to_the_imported_package_of_the_module(): void
+    {
+        $result = $this->parseProject([
+            'main.go' => "package main\n\nimport \"example.com/shop/billing\"\n\nfunc main() {\n\tbilling.Charge()\n}\n",
+            'billing/billing.go' => "package billing\n\nfunc Charge() {\n}\n",
+        ]);
+
+        self::assertContains('go:main::main -> go:~path~.billing::Charge', $result['edges']);
+    }
+
+    public function test_import_alias_and_grouped_imports_resolve(): void
+    {
+        $result = $this->parseProject([
+            'cmd/app/main.go' => <<<'GO'
+package main
+
+import (
+	"fmt"
+	pay "example.com/shop/internal/billing"
+	"example.com/shop/internal/stock"
+)
+
+func main() {
+	fmt.Println("x")
+	pay.Charge()
+	stock.Reserve()
+}
+GO,
+            'internal/billing/billing.go' => "package billing\n\nfunc Charge() {}\n",
+            'internal/stock/stock.go' => "package stock\n\nfunc Reserve() {}\n",
+        ]);
+
+        self::assertContains('go:~path~.cmd.app@main::main -> go:~path~.internal.billing::Charge', $result['edges']);
+        self::assertContains('go:~path~.cmd.app@main::main -> go:~path~.internal.stock::Reserve', $result['edges']);
+        self::assertSame([], $result['unresolved'], 'fmt is outside the module: not an unresolved call');
+    }
+
+    public function test_call_to_a_function_of_the_same_package_in_another_file_resolves(): void
+    {
+        $result = $this->parseProject([
+            'billing/charge.go' => "package billing\n\nfunc Charge() {\n\tAudit()\n}\n",
+            'billing/audit.go' => "package billing\n\nfunc Audit() {}\n",
+        ]);
+
+        self::assertContains('go:~path~.billing::Charge -> go:~path~.billing::Audit', $result['edges']);
+    }
+
+    public function test_method_calls_on_typed_receivers_resolve(): void
+    {
+        $result = $this->parseProject([
+            'billing/ledger.go' => <<<'GO'
+package billing
+
+type Ledger struct{}
+
+type Service struct {
+	ledger *Ledger
+}
+
+func NewLedger() *Ledger {
+	return &Ledger{}
+}
+
+func (l *Ledger) Record() {
+	l.Flush()
+}
+
+func (l *Ledger) Flush() {}
+
+func (l *Ledger) Close() {}
+
+func (l *Ledger) Open() {}
+
+func ByPointer() {
+	ledger := &Ledger{}
+	ledger.Record()
+}
+
+func ByVar() {
+	var l Ledger
+	l.Flush()
+}
+
+func ByConstructor() {
+	l := NewLedger()
+	l.Close()
+}
+
+func (s *Service) Run() {
+	s.ledger.Open()
+}
+GO,
+        ]);
+
+        self::assertContains('go:~path~.billing::ByPointer -> go:~path~.billing.Ledger::Record', $result['edges']);
+        self::assertContains('go:~path~.billing.Ledger::Record -> go:~path~.billing.Ledger::Flush', $result['edges']);
+        self::assertContains('go:~path~.billing::ByVar -> go:~path~.billing.Ledger::Flush', $result['edges']);
+        self::assertContains('go:~path~.billing::ByConstructor -> go:~path~.billing.Ledger::Close', $result['edges']);
+        self::assertContains('go:~path~.billing.Service::Run -> go:~path~.billing.Ledger::Open', $result['edges']);
+        self::assertSame([], $result['unresolved']);
+    }
+
+    public function test_method_call_on_a_type_of_an_imported_package_resolves(): void
+    {
+        $result = $this->parseProject([
+            'main.go' => <<<'GO'
+package main
+
+import "example.com/shop/billing"
+
+func main() {
+	a := billing.Ledger{}
+	a.Record()
+	b := billing.NewLedger()
+	b.Close()
+}
+GO,
+            'billing/billing.go' => <<<'GO'
+package billing
+
+type Ledger struct{}
+
+func NewLedger() *Ledger { return &Ledger{} }
+
+func (l *Ledger) Record() {}
+
+func (l *Ledger) Close() {}
+GO,
+        ]);
+
+        self::assertContains('go:main::main -> go:~path~.billing.Ledger::Record', $result['edges']);
+        self::assertContains('go:main::main -> go:~path~.billing.Ledger::Close', $result['edges']);
+        self::assertContains('go:main::main -> go:~path~.billing::NewLedger', $result['edges']);
+    }
+
+    public function test_calls_without_a_known_receiver_become_unresolved_calls(): void
+    {
+        $result = $this->parseProject([
+            'main.go' => <<<'GO'
+package main
+
+import (
+	"net/http"
+	"example.com/shop/billing"
+)
+
+func Handle(w http.ResponseWriter, repo billing.Repository) {
+	w.WriteHeader(200)
+	repo.Save()
+	billing.Missing()
+}
+GO,
+            'billing/billing.go' => "package billing\n\ntype Repository interface {\n\tSave()\n}\n",
+        ]);
+
+        $calls = array_map(
+            static fn($call): array => [$call->fromNodeId, $call->method, $call->receiver, $call->language, $call->line],
+            $result['unresolved']
+        );
+        self::assertSame([
+            ['go:main::Handle', 'Save', 'repo', 'go', 10],
+            ['go:main::Handle', 'Missing', 'billing', 'go', 11],
+        ], $calls);
+        self::assertSame([], $result['edges']);
+    }
+
+    public function test_calls_inside_an_unexported_function_are_not_attributed_to_the_previous_function(): void
+    {
+        $result = $this->parseProject([
+            'main.go' => "package main\n\nfunc Run() {}\n\nfunc Other() {}\n\nfunc helper() {\n\tOther()\n}\n",
+        ]);
+
+        self::assertSame([], $result['edges']);
+    }
+
     public function test_handles_empty_file(): void
     {
         $file = $this->createTempFile('empty.go', '');

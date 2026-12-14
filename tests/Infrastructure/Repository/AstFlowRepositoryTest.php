@@ -171,6 +171,52 @@ final class AstFlowRepositoryTest extends TestCase
         }
     }
 
+    public function test_go_file_is_reparsed_when_another_go_file_changes(): void
+    {
+        $root = sys_get_temp_dir() . '/ast-flow-go-scope-' . uniqid();
+        mkdir($root . '/billing', 0777, true);
+        file_put_contents($root . '/go.mod', "module example.com/shop\n");
+        $caller = $root . '/main.go';
+        $library = $root . '/billing/billing.go';
+        file_put_contents($caller, "package main\n\nimport \"example.com/shop/billing\"\n\nfunc main() {\n\tbilling.Charge()\n}\n");
+        file_put_contents($library, "package billing\n\nfunc Other() {}\n");
+        $originalState = getenv('FLOW_ENGINE_STATE_DIR') ?: '';
+        putenv('FLOW_ENGINE_STATE_DIR=' . $root . '/state');
+
+        $context = new TestProjectContext($root);
+        $edgesOfCaller = function () use ($caller, $library, $root, $context): array {
+            $scanner = $this->createStub(ProjectScanner::class);
+            $scanner->method('scan')->willReturn([$caller, $library]);
+            $repository = new AstFlowRepository(
+                $scanner,
+                new \FlowEngine\Infrastructure\Analyzer\GoParser(new DefaultNodeFactory(), $root),
+                new FlowBuilder(new AlwaysPublicVisibilityPolicy()),
+                $context,
+                perFileCache: new PerFileCache($context),
+            );
+
+            return array_values(array_map(
+                static fn($edge): string => $edge->to(),
+                array_filter(
+                    $repository->getFlow()->edges(),
+                    static fn($edge): bool => $edge->from() === 'go:main::main'
+                )
+            ));
+        };
+
+        try {
+            self::assertNotContains('go:~path~.billing::Charge', $edgesOfCaller());
+
+            // Only the imported file changes; main.go keeps its own fingerprint.
+            file_put_contents($library, "package billing\n\nfunc Charge() {}\n");
+
+            self::assertContains('go:~path~.billing::Charge', $edgesOfCaller());
+        } finally {
+            putenv($originalState === '' ? 'FLOW_ENGINE_STATE_DIR' : 'FLOW_ENGINE_STATE_DIR=' . $originalState);
+            $this->removeDirectory($root);
+        }
+    }
+
     public function test_python_import_of_a_file_outside_the_scan_is_not_resolved_nor_cached_against(): void
     {
         $root = sys_get_temp_dir() . '/ast-flow-python-outside-' . uniqid();

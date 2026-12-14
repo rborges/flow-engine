@@ -327,11 +327,26 @@ class Svc {
         $resolution = (new \FlowEngine\Domain\Analysis\CallResolution())->summarize($flow);
 
         $this->assertSame(2, $resolution['resolved']);
-        $this->assertFalse($resolution['unresolvedTracked']);
-        $this->assertNull($resolution['unresolvedRatio']);
         $this->assertSame(1, $resolution['byLanguage']['go']['resolved']);
         $this->assertSame(1, $resolution['byLanguage']['dart']['resolved']);
-        $this->assertNull($resolution['byLanguage']['go']['unresolvedRatio']);
+        // GoParser records UnresolvedCall: 0 unresolved is a real "all resolved".
+        $this->assertTrue($resolution['byLanguage']['go']['unresolvedTracked']);
+        $this->assertSame(0.0, $resolution['byLanguage']['go']['unresolvedRatio']);
+        $this->assertFalse($resolution['byLanguage']['dart']['unresolvedTracked']);
+        $this->assertNull($resolution['byLanguage']['dart']['unresolvedRatio']);
+    }
+
+    public function test_call_resolution_flags_a_project_with_only_untracked_languages(): void
+    {
+        $flow = new Flow(
+            [new Node('mod.d', 'p', __FILE__, 1, 'dart')],
+            [new Edge('dart:mod.d::p', 'dart:mod.q::q', 'q', 'import_call')]
+        );
+
+        $resolution = (new \FlowEngine\Domain\Analysis\CallResolution())->summarize($flow);
+
+        $this->assertFalse($resolution['unresolvedTracked']);
+        $this->assertNull($resolution['unresolvedRatio']);
     }
 
     public function test_call_resolution_counts_python_unresolved_calls_as_tracked(): void
