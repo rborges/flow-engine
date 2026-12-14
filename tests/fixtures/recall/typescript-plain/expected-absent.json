@@ -1,3 +1,7 @@
 [
-  { "from": "typescript:src.user%2Eservice.UserService::getUser", "to": "typescript:src.helpers::formatName" }
+  { "from": "typescript:src.user%2Eservice.UserService::getUser", "to": "typescript:src.helpers::formatName" },
+  { "from": "typescript:src.report.ReportService::loose", "to": "typescript:src.user%2Eservice.UserService::getUser" },
+  { "from": "typescript:src.factory::build", "to": "typescript:src.widget.Widget::helper" },
+  { "from": "typescript:src.factory::build", "to": "typescript:src.widget.Plain::first" },
+  { "from": "typescript:src.consumer::use", "to": "typescript:src.widget.Widget::helper" }
 ]

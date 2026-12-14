@@ -54,14 +54,14 @@ A Python or TypeScript project:
 ### Required
 
 - `version`: configuration schema version. Must be `"1.0"`.
-- `context.type`: project context. Use `composer` for PHP projects, `flutter` for Flutter/Dart projects, `python` for Python projects or `typescript` for TypeScript/JavaScript projects. `python` and `typescript` are static-only: nothing from the project is loaded.
+- `context.type`: project context. Use `composer` for PHP projects, `flutter` for Flutter projects, `python` for Python projects, `typescript` for TypeScript/JavaScript projects, `go` for Go modules or `dart` for Dart packages that are not Flutter apps. `python`, `typescript`, `go` and `dart` are static-only: nothing from the project is loaded. `init` writes `go` when it finds `go.mod`, `dart` for a `pubspec.yaml` in a subfolder and `flutter` for one at the root.
 - `scan.include`: directories to scan inside the analyzed project.
 
 ### Optional
 
 - `context.autoload`: path to a Composer autoloader, for example `vendor/autoload.php`. Static analysis never loads it; only `inputs` and `run-guided`, which reflect on or execute project code, do. When `null` or omitted, those commands fall back to `vendor/autoload.php` if it exists.
 - `scan.exclude`: directories or files to ignore. Default: none for Composer projects; Flutter projects (`context.type: flutter`) fall back to Flutter-specific exclusions (`.dart_tool`, `.pub-cache`, `build`, ...).
-- `scan.extensions`: file extensions to parse (not language names). Default: `["php"]` for Composer projects; Flutter projects default to `["dart"]`, plus `"py"` when a `backend/app` directory exists; `python` defaults to `["py"]` and `typescript` to `["ts", "tsx", "js", "jsx"]`.
+- `scan.extensions`: file extensions to parse (not language names). Default: `["php"]` for Composer projects; Flutter projects default to `["dart"]`, plus `"py"` when a `backend/app` directory exists; `python` defaults to `["py"]`, `typescript` to `["ts", "tsx", "js", "jsx"]`, `go` to `["go"]` and `dart` to `["dart"]`.
 - `architecture.layers`: named layers mapped to namespace prefixes (see below).
 - `snapshots.keep`: maximum number of labeled snapshots to keep (integer, minimum 1). Omit for unlimited.
 - `nodes.visibility`: node visibility policy, with `default` (`public` or `hidden`) and `rules` (`[{ "match": "...", "visibility": "..." }]`).

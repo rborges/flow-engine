@@ -131,6 +131,7 @@ final class PerFileCache
                 if (
                     !$this->hasStringFields($edge, ['from', 'to', 'method', 'type'])
                     || (isset($edge['confidence']) && !in_array($edge['confidence'], [Edge::RESOLVED, Edge::INFERRED], true))
+                    || (isset($edge['line']) && !is_int($edge['line']))
                 ) {
                     return false;
                 }

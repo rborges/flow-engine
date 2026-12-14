@@ -1,4 +1,18 @@
 [
-  { "from": "python:service::register", "to": "python:models.Repo::helper" },
-  { "from": "python:service.Runner::run", "to": "python:service::register" }
+  {
+    "from": "python:service::register",
+    "to": "python:models.Repo::helper"
+  },
+  {
+    "from": "python:service.Runner::run",
+    "to": "python:service::register"
+  },
+  {
+    "from": "python:service::process",
+    "to": "python:models.Repo::save"
+  },
+  {
+    "from": "python:service::sweep",
+    "to": "python:models.Repo::save"
+  }
 ]

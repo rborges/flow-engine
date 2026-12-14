@@ -19,6 +19,7 @@ use FlowEngine\Infrastructure\Analyzer\FlowBuilder;
 use FlowEngine\Infrastructure\Analyzer\CrossLanguageEdgeDetector;
 use FlowEngine\Infrastructure\Analyzer\EventListenerEdgeResolver;
 use FlowEngine\Infrastructure\Analyzer\NodeIdDisambiguator;
+use FlowEngine\Infrastructure\Analyzer\ProjectScopeAware;
 use FlowEngine\Infrastructure\Analyzer\SourceFileGuard;
 use FlowEngine\Domain\Flow\ProjectRelativePath;
 use FlowEngine\Infrastructure\Cache\FlowCache;
@@ -98,6 +99,12 @@ final class AstFlowRepository implements FlowRepository
         // de iteração do sistema de arquivos, e o grafo varia entre máquinas.
         sort($files);
 
+        // Cross-file resolution (Python imports) stays inside the scan: the per-file cache below
+        // fingerprints exactly these files, so a result may not depend on any other.
+        if ($this->parser instanceof ProjectScopeAware) {
+            $this->parser->restrictToProjectFiles($files);
+        }
+
         $cached = $this->perFileCache?->load() ?? [];
         // Python edges are resolved against other project files (imports, base classes), so a
         // cached Python entry is only valid while every Python source is unchanged. Paths count
@@ -157,6 +164,7 @@ final class AstFlowRepository implements FlowRepository
                     'method' => $e->method(),
                     'type'   => $e->type(),
                     'confidence' => $e->confidence(),
+                    'line'   => $e->line(),
                 ], $ast['edges'] ?? []);
                 $rawUnresolved = array_map(
                     fn(UnresolvedCall $c) => $c->toArray(),
@@ -211,7 +219,8 @@ final class AstFlowRepository implements FlowRepository
                     $ed['to'],
                     $ed['method'],
                     $ed['type'],
-                    $ed['confidence'] ?? Edge::RESOLVED
+                    $ed['confidence'] ?? Edge::RESOLVED,
+                    isset($ed['line']) ? (int) $ed['line'] : null
                 );
             }
             foreach ($entry['unresolved'] ?? [] as $ud) {
@@ -253,12 +262,15 @@ final class AstFlowRepository implements FlowRepository
             $edges = array_merge($edges, (new EventListenerEdgeResolver())->resolve($eventsByFile, $nodes));
         }
 
+        $unresolvedCalls = $disambiguated['unresolved'];
         if ($this->crossLanguageDetector !== null) {
-            $edges = $this->crossLanguageDetector->detect($nodes, $edges);
+            $detected = $this->crossLanguageDetector->detectWithUnresolved($nodes, $edges);
+            $edges = $detected['edges'];
+            array_push($unresolvedCalls, ...$detected['unresolved']);
         }
 
         $symbolIndex = new SymbolIndex($symbols);
-        $flow = $this->builder->build($nodes, $edges, $symbolIndex, $disambiguated['unresolved']);
+        $flow = $this->builder->build($nodes, $edges, $symbolIndex, $unresolvedCalls);
         $duplicateIds = $this->builder->lastDuplicateIds();
 
         $analysisWarnings = array_merge($analysisWarnings, $this->emptyGraphWarning($flow->nodeCount(), count($files)));

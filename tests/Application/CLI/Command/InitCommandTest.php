@@ -213,6 +213,32 @@ final class InitCommandTest extends TestCase
         self::assertGreaterThan(0, $this->nodeCount());
     }
 
+    public function test_go_project_gets_go_config_that_analyzes(): void
+    {
+        $this->write('go.mod', "module example.com/shop\n\ngo 1.22\n");
+        $this->write('cmd/shop/main.go', "package main\n\nfunc main() {\n}\n");
+        $this->write('internal/billing/billing.go', "package billing\n\nfunc Charge() {\n}\n");
+
+        $config = $this->init();
+
+        self::assertSame('go', $config['context']['type']);
+        self::assertSame(['go'], $config['scan']['extensions']);
+        self::assertContains('vendor', $config['scan']['exclude']);
+        self::assertGreaterThan(0, $this->nodeCount());
+    }
+
+    public function test_dart_package_in_a_subfolder_gets_dart_context(): void
+    {
+        $this->write('tool/pubspec.yaml', "name: tool\n");
+        $this->write('tool/lib/tool.dart', "class Tool {\n  void run() {}\n}\n");
+
+        $config = $this->init();
+
+        self::assertSame('dart', $config['context']['type']);
+        self::assertSame(['dart'], $config['scan']['extensions']);
+        self::assertGreaterThan(0, $this->nodeCount());
+    }
+
     public function test_javascript_project_lists_only_present_extensions(): void
     {
         $this->write('package.json', '{}');

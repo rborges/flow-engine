@@ -38,10 +38,10 @@ good direction:
 - A forbidden edge removed: lower `forbidden`.
 - Never lower `recall` or raise `forbidden` to make a test pass; fix the regression.
 
-Low numbers today are expected (TypeScript `this.method()` is not resolved yet). The
-`typescript-plain` baseline allows one forbidden edge, a known defect: the TypeScript parser attributes
-every imported function call of a file to the first node of that file (`TypeScriptParser`, post-pass
-emitting `import_call` edges).
+Low numbers are expected where a parser does not resolve a pattern yet (Python is at 0.83). `typescript-plain`
+is at recall 1.00 with no forbidden edge: it covers `this.method()`, an imported call attributed to the method
+that makes it, `this.prop.method()` through a constructor parameter property and a typed property,
+`export default class`, and an untyped receiver that must not become an edge.
 
 ## Commands
 

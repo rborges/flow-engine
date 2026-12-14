@@ -299,7 +299,7 @@ class McpServerTest extends TestCase
         $this->writeFile($project . '/flow-engine.json', '{"version":"1.0","context":{"type":"typescript"},"scan":{"include":["src"]}}');
         $source = "export function modeled() {}\n";
         for ($i = 1; $i <= 22; $i++) {
-            $source .= "export default class Declared{$i} {}\n";
+            $source .= "export default function () {}\n";
         }
         $this->writeFile($project . '/src/many.ts', $source);
 
@@ -308,7 +308,7 @@ class McpServerTest extends TestCase
         $this->assertSame(22, $payload['parseDiagnostics']['total']);
         $this->assertCount(20, $payload['parseDiagnostics']['items']);
         $this->assertSame(
-            ['file' => 'src/many.ts', 'line' => 2, 'text' => 'export default class Declared1 {}'],
+            ['file' => 'src/many.ts', 'line' => 2, 'text' => 'export default function () {}'],
             $payload['parseDiagnostics']['items'][0],
         );
     }
