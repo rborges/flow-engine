@@ -3,6 +3,8 @@
 ## Unreleased - Reliability hardening
 
 - `init`: a project without any manifest takes its language from the source files (the most common one is the `context.type`, the extensions of the others are kept) instead of always getting the PHP template, which left Python and JavaScript folders with zero nodes. A project with its own `.php` files and an empty folder keep the PHP configuration.
+- MCP server: after the engine `src/` changes on disk, the running server no longer stores its analyses under the signature of the new code; a restarted server used to accept them and answer with the old graph.
+- Python: a decorator whose arguments span several lines (`@router.get(` ... `)`) declares its entrypoint like the one-line form, and the calls in its arguments are no longer edges of the function above. An empty path (`@router.get("")`) is a route at the `prefix` of the `APIRouter` of the same file (`/` without one). Limit: the prefix is not joined to routes with a path of their own. Cached flows are rebuilt.
 - MCP server: when the engine `src/` changes on disk after the server started, each tool answer gets a second text block asking to restart it; before, the process mixed loaded and new classes silently. The text of the tool is unchanged.
 - `bugs`: `resource_leak` no longer reports `curl_init` without `curl_close` in a file whose nearest `composer.json` requires PHP 8 or later, where the handle is freed by the engine; `fopen` and projects that allow PHP 7 or declare no version are reported as before.
 - Python: a class whose bases span several lines is read like the one-line form: its methods are nodes and it no longer shows up in `parseDiagnostics`. Cached flows are rebuilt.

@@ -4,19 +4,33 @@ namespace FlowEngine\Infrastructure\Cache;
 
 final class AnalysisSignature
 {
-    /** @var string[]|null Engine source fingerprints; the engine code does not change while the process runs. */
+    /** @var string[]|null Engine source fingerprints, taken once per process; see isolate() for a source that changes later. */
     private static ?array $sourceFingerprints = null;
     private static int $sourceHashCount = 0;
+    /** Set when this process runs code that is no longer the one on disk. */
+    private static ?string $isolation = null;
 
     public static function compute(string $runtimeContext = ''): string
     {
         $hash = hash_init('sha256');
         hash_update($hash, 'runtime-context:' . $runtimeContext);
+        if (self::$isolation !== null) {
+            hash_update($hash, 'isolated:' . self::$isolation);
+        }
         foreach (self::sourceFingerprints() as $fingerprint) {
             hash_update($hash, $fingerprint);
         }
 
         return hash_final($hash);
+    }
+
+    /**
+     * From now on the signature belongs to this process only: the source on disk is not the code it
+     * loaded, so no other process may accept its cache, nor may it accept theirs.
+     */
+    public static function isolate(): void
+    {
+        self::$isolation ??= bin2hex(random_bytes(16));
     }
 
     /** Engine source files fingerprinted so far in this process. */

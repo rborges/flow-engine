@@ -196,6 +196,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $paramTypes = [];
         $paramNames = [];
         $moduleVars = [];
+        $routerPrefixes = [];
         $currentParamTypes = [];
 
         $currentClass = null;
@@ -253,6 +254,12 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 && preg_match('/^([A-Za-z_]\w*)\s*(?::\s*[\w.\[\], |]+)?=(?!=)\s*(.*)$/', $trim, $mv)
             ) {
                 $moduleVars[$mv[1]] = $this->valueTypeOf($mv[2]);
+                unset($routerPrefixes[$mv[1]]);
+                if (preg_match('/^(?:\w+\.)*APIRouter\s*\(/', $mv[2])
+                    && preg_match('/\bprefix\s*=\s*["\']([^"\']+)["\']/', $this->readBracketedStatement($lines, $idx)['text'], $prefix)
+                ) {
+                    $routerPrefixes[$mv[1]] = $prefix[1];
+                }
             }
 
             if ($classHeader !== null) {
@@ -288,7 +295,10 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 } elseif (preg_match('/^@[A-Za-z_][A-Za-z0-9_]*\.(setter|deleter)\b/', $trim, $propertyMatch)) {
                     $pendingPropertyAccessor = $propertyMatch[1];
                 }
-                $detected = $this->detectFrameworkDecorator($trim);
+                $decorator = $this->readBracketedStatement($lines, $idx);
+                $skipUntil = $decorator['endIdx'];
+                $signatureEnd[$idx] = $decorator['endIdx'];
+                $detected = $this->detectFrameworkDecorator($decorator['text'], $routerPrefixes);
                 if ($detected !== null) {
                     $pendingDecorator = $detected;
                 }
@@ -785,6 +795,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 } elseif (preg_match('/^@[A-Za-z_][A-Za-z0-9_]*\.(setter|deleter)\b/', $trim, $propertyMatch)) {
                     $pendingPropertyAccessor = $propertyMatch[1];
                 }
+                // The arguments are not body of the function above.
+                $skipUntil = $index['signatureEnd'][$idx] ?? $idx;
                 continue;
             }
 
@@ -1694,6 +1706,32 @@ final class PythonParser implements FileParser, ProjectScopeAware
     }
 
     /**
+     * The decorator or assignment at `$idx` as one line of text, up to the line that closes its brackets.
+     * Without an end, only the first line.
+     *
+     * @param string[] $lines
+     * @return array{text: string, endIdx: int}
+     */
+    private function readBracketedStatement(array $lines, int $idx): array
+    {
+        $text = '';
+        $depth = 0;
+        $tripleQuote = null;
+        $count = count($lines);
+
+        for ($i = $idx; $i < $count; $i++) {
+            $line = (string) $lines[$i];
+            $text .= $tripleQuote === null ? ltrim($this->stripComment($line)) . ' ' : '';
+            $depth += $this->bracketDelta($this->codeOutsideStrings($line, $tripleQuote));
+            if ($depth <= 0 && $tripleQuote === null) {
+                return ['text' => $text, 'endIdx' => $i];
+            }
+        }
+
+        return ['text' => ltrim((string) $lines[$idx]), 'endIdx' => $idx];
+    }
+
+    /**
      * Read a parameter list that may nest brackets and span lines.
      *
      * @param string[] $lines
@@ -1949,16 +1987,18 @@ final class PythonParser implements FileParser, ProjectScopeAware
      *   - Typer / Click groups: @app.command(), @cli.command("name")
      *   - Celery: @app.task, @shared_task, @celery.task (with or without args)
      *
+     * @param array<string, string> $routerPrefixes router variable => `prefix` of its `APIRouter(...)`
      * @return array<string, mixed>|null
      */
-    private function detectFrameworkDecorator(string $trim): ?array
+    private function detectFrameworkDecorator(string $trim, array $routerPrefixes): ?array
     {
         // FastAPI / generic HTTP methods: @router.get("/path"), @app.post("/path/{id}")
-        if (preg_match('/@\w+\.(get|post|put|delete|patch|head|options)\s*\(\s*["\']([^"\']+)["\']/i', $trim, $m)) {
+        if (preg_match('/@(\w+)\.(get|post|put|delete|patch|head|options)\s*\(\s*["\']([^"\']*)["\']/i', $trim, $m)) {
             return [
                 'entrypoint_type' => 'http',
-                'http_method'     => strtoupper($m[1]),
-                'http_path'       => $m[2],
+                'http_method'     => strtoupper($m[2]),
+                // `@router.get("")` serves the router's own prefix.
+                'http_path'       => $m[3] !== '' ? $m[3] : ($routerPrefixes[$m[1]] ?? '/'),
             ];
         }
 
