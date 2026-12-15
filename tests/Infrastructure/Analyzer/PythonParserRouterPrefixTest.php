@@ -48,6 +48,12 @@ final class PythonParserRouterPrefixTest extends TestCase
             'mounted over several lines' => [['main.py' => $import . "app.include_router(\n    users,  # (users)\n    tags=['a', 'b'],\n    prefix=\"/api\",\n)\n"], '/api/users/{id}'],
             'router as keyword' => [['main.py' => $import . "app.include_router(prefix='/api', router=users)\n"], '/api/users/{id}'],
             'mounted in a factory' => [['main.py' => "from api.users import router as users\n\ndef create():\n    app = FastAPI()\n    app.include_router(users, prefix='/api')\n    return app\n"], '/api/users/{id}'],
+            'parent router of a factory' => [['main.py' => "from api.users import router as users\n\ndef create():\n    app = FastAPI()\n    api = APIRouter(\n        prefix='/api',\n    )\n    api.include_router(users, prefix='/v1')\n    app.include_router(api)\n    return app\n"], '/api/v1/users/{id}'],
+            'same local name in two factories' => [['main.py' => "from api.users import router as users\n\ndef one():\n    api = APIRouter(prefix='/one')\n    api.include_router(users)\n\ndef two():\n    api = APIRouter(prefix='/two')\n    return api\n"], '/users/{id}'],
+            'parent router built by a function' => [['main.py' => "from api.users import router as users\n\napi = build_router()\napi.include_router(users, prefix='/v1')\n"], '/users/{id}'],
+            'parent router from outside the project' => [['main.py' => "from shared.http import api_router\nfrom api.users import router as users\n\napi_router.include_router(users, prefix='/v1')\n"], '/users/{id}'],
+            'application built by a function' => [['main.py' => "from api.users import router as users\n\napp = create_app()\napp.include_router(users, prefix='/api')\n"], '/api/users/{id}'],
+            'application as parameter' => [['main.py' => "from api.users import router as users\n\ndef register(app):\n    app.include_router(users, prefix='/api')\n"], '/api/users/{id}'],
             'module attribute' => [['main.py' => "from api import users\n\napp.include_router(users.router, prefix='/api')\n"], '/api/users/{id}'],
             'dotted module' => [['main.py' => "import api.users\n\napp.include_router(api.users.router, prefix='/api')\n"], '/api/users/{id}'],
             'package re-export' => [[
@@ -91,6 +97,20 @@ final class PythonParserRouterPrefixTest extends TestCase
         self::assertSame('python:api.users::show', $nodes['show']->id());
     }
 
+    public function test_a_second_analysis_reads_the_mounts_again(): void
+    {
+        $files = ['api/users.py' => self::USERS, 'main.py' => "from api.users import router\n\napp.include_router(router, prefix='/v1')\n"];
+        $parser = new PythonParser(new DefaultNodeFactory(), $this->root);
+        $path = function (array $files) use ($parser): ?string {
+            $parser->restrictToProjectFiles($this->write($files));
+
+            return $parser->parse($this->root . '/api/users.py')['nodes'][0]->metadata()['http_path'] ?? null;
+        };
+
+        self::assertSame('/v1/users/{id}', $path($files));
+        self::assertSame('/v20/users/{id}', $path(['main.py' => str_replace('/v1', '/v20', $files['main.py'])] + $files));
+    }
+
     public function test_each_router_of_a_file_keeps_its_own_prefix(): void
     {
         $nodes = $this->parse('main.py', ['main.py' => "from fastapi import APIRouter, FastAPI\n\napp = FastAPI()\na = APIRouter(prefix='/a')\nb = APIRouter()\n\n"
@@ -129,6 +149,18 @@ final class PythonParserRouterPrefixTest extends TestCase
      */
     private function parseAll(string $file, array $files): array
     {
+        $parser = new PythonParser(new DefaultNodeFactory(), $this->root);
+        $parser->restrictToProjectFiles($this->write($files));
+
+        return $parser->parse($this->root . '/' . $file)['nodes'];
+    }
+
+    /**
+     * @param array<string, string> $files
+     * @return string[] paths written
+     */
+    private function write(array $files): array
+    {
         $paths = [];
         foreach ($files as $name => $source) {
             $path = $this->root . '/' . $name;
@@ -138,9 +170,7 @@ final class PythonParserRouterPrefixTest extends TestCase
             file_put_contents($path, $source);
             $paths[] = $path;
         }
-        $parser = new PythonParser(new DefaultNodeFactory(), $this->root);
-        $parser->restrictToProjectFiles($paths);
 
-        return $parser->parse($this->root . '/' . $file)['nodes'];
+        return $paths;
     }
 }

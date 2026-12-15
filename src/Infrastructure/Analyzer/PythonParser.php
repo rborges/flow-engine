@@ -39,7 +39,7 @@ use FlowEngine\Domain\Flow\UnresolvedCall;
  *   moduleVars: array<string, ?string>,
  *   routers: array<string, ?string>,
  *   routes: array<int, array{router: string, prefix: ?string, path: string}>,
- *   routerMounts: array<int, array{parent: string, child: string, prefix: ?string}>,
+ *   routerMounts: array<int, array{parent: string, parentIsRouter: bool, child: string, prefix: ?string}>,
  *   mainId: ?string,
  *   scriptEntry: bool,
  *   diagnostics: array<int, array{line: int, text: string}>
@@ -461,7 +461,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             'paramTypes' => $paramTypes,
             'paramNames' => $paramNames,
             'moduleVars' => $moduleVars,
-            'routers' => $routerPrefixes,
+            'routers' => $routerPrefixes + $this->localRouters($lines),
             'routes' => $routes,
             'routerMounts' => $this->mountStatements($lines),
             'mainId' => $mainId,
@@ -1722,7 +1722,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $this->routerMounts[$child['key']][] = [
                     'prefix' => $mount['prefix'],
                     'parent' => $parent['key'] ?? null,
-                    'parentPrefix' => $parent !== null ? $parent['prefix'] : '',
+                    // Not a known router: the application, unless the name says it is a router that cannot be read.
+                    'parentPrefix' => $parent !== null ? $parent['prefix'] : ($mount['parentIsRouter'] ? null : ''),
                 ];
             }
         }
@@ -1781,7 +1782,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
      * `parent.include_router(child, prefix="/x")` statements of a file, at any indentation.
      *
      * @param string[] $lines
-     * @return array<int, array{parent: string, child: string, prefix: ?string}>
+     * @return array<int, array{parent: string, parentIsRouter: bool, child: string, prefix: ?string}>
      */
     private function mountStatements(array $lines): array
     {
@@ -1798,11 +1799,38 @@ final class PythonParser implements FileParser, ProjectScopeAware
             $arguments = $this->callArguments($this->readBracketedStatement($lines, $idx)['text'], 'include_router');
             $child = $arguments['router'] ?? $arguments[0] ?? '';
             if (preg_match('/^[\w.]+$/', $child)) {
-                $mounts[] = ['parent' => $m[1], 'child' => $child, 'prefix' => $this->literalPrefix($arguments)];
+                $builtBy = preg_grep('/^\s*' . preg_quote($m[1], '/') . '\s*=(?!=)\s*[\w.]*router\w*\s*\(/i', $lines) ?: [];
+                $mounts[] = ['parent' => $m[1], 'parentIsRouter' => $builtBy !== [] || stripos($m[1], 'router') !== false, 'child' => $child, 'prefix' => $this->literalPrefix($arguments)];
             }
         }
 
         return $mounts;
+    }
+
+    /**
+     * Routers created inside a function (an application factory), by name. Two functions that give
+     * the name different prefixes leave it unknown.
+     *
+     * @param string[] $lines
+     * @return array<string, ?string>
+     */
+    private function localRouters(array $lines): array
+    {
+        $routers = [];
+        $insideString = null;
+        foreach ($lines as $idx => $line) {
+            if (!preg_match('/^\s+([A-Za-z_]\w*)\s*(?::\s*[\w.]+\s*)?=\s*(?:\w+\.)*APIRouter\s*\(/', (string) $line, $m)) {
+                continue;
+            }
+            $insideString ??= $this->linesStartingInsideTripleQuotes($lines);
+            if (isset($insideString[$idx])) {
+                continue;
+            }
+            $prefix = $this->literalPrefix($this->callArguments($this->readBracketedStatement($lines, $idx)['text'], 'APIRouter'));
+            $routers[$m[1]] = array_key_exists($m[1], $routers) && $routers[$m[1]] !== $prefix ? null : $prefix;
+        }
+
+        return $routers;
     }
 
     /**
