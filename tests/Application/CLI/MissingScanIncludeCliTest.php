@@ -5,8 +5,8 @@ namespace Tests\Application\CLI;
 use PHPUnit\Framework\TestCase;
 
 /**
- * #48: a folder without flow-engine.json falls back to `scan.include: ["src"]`; when that path does
- * not exist the report must say so instead of printing "Total nodes 0" as if it were a result.
+ * #48: when the path of `scan.include` does not exist the report must say so instead of printing
+ * "Total nodes 0" as if it were a result.
  */
 final class MissingScanIncludeCliTest extends TestCase
 {
@@ -17,6 +17,7 @@ final class MissingScanIncludeCliTest extends TestCase
         $this->tmp = sys_get_temp_dir() . '/cli-missing-include-' . uniqid();
         mkdir($this->tmp . '/project', 0777, true);
         file_put_contents($this->tmp . '/project/notes.md', "# not code\n");
+        file_put_contents($this->tmp . '/project/flow-engine.json', '{"version": "1.0", "context": {"type": "composer"}, "scan": {"include": ["src"], "extensions": ["php"]}}');
     }
 
     protected function tearDown(): void
@@ -24,7 +25,7 @@ final class MissingScanIncludeCliTest extends TestCase
         exec('rm -rf ' . escapeshellarg($this->tmp));
     }
 
-    public function test_context_minimal_warns_on_stderr_that_the_default_include_does_not_exist(): void
+    public function test_context_minimal_warns_on_stderr_that_the_include_does_not_exist(): void
     {
         [$code, $stdout, $stderr] = $this->runCli(['context', $this->tmp . '/project', '--minimal']);
 

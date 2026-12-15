@@ -22,11 +22,12 @@ final class ParseDiagnosticsCliTest extends TestCase
         exec('rm -rf ' . escapeshellarg($this->tmp));
     }
 
-    public function test_nodes_in_a_python_directory_without_markers_warns_instead_of_returning_a_bare_empty_list(): void
+    public function test_nodes_in_a_python_directory_with_a_php_configuration_warns_instead_of_returning_a_bare_empty_list(): void
     {
         $project = $this->tmp . '/python-no-markers';
         mkdir($project, 0777, true);
         file_put_contents($project . '/tool.py', "def run():\n    return 1\n");
+        file_put_contents($project . '/flow-engine.json', '{"version": "1.0", "context": {"type": "composer"}, "scan": {"include": ["src"], "extensions": ["php"]}}');
 
         [$code, $stdout] = $this->runCli(['nodes', $project]);
 
@@ -43,6 +44,7 @@ final class ParseDiagnosticsCliTest extends TestCase
         $project = $this->tmp . '/gate-python-no-markers';
         mkdir($project, 0777, true);
         file_put_contents($project . '/tool.py', "def run():\n    return 1\n");
+        file_put_contents($project . '/flow-engine.json', '{"version": "1.0", "context": {"type": "composer"}, "scan": {"include": ["src"], "extensions": ["php"]}}');
 
         foreach (['markdown', 'json'] as $format) {
             [$code, $stdout, $stderr] = $this->runCli(['architecture-gate', $project, '--format=' . $format]);

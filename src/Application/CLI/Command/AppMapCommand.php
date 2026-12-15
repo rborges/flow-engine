@@ -57,7 +57,7 @@ final class AppMapCommand implements Command
             $this->io->error('Usage: flow appmap <project_path_a> <project_path_b> [project_path_c ...]');
             $this->io->info('Or:    flow appmap --catalog=flow-services.json');
             $this->io->info('Or:    flow appmap <project_path> --portable');
-            $this->io->info('Each project path must contain a flow-engine.json file.');
+            $this->io->info('A project without flow-engine.json is scanned with the configuration `init` would create.');
             return;
         }
 

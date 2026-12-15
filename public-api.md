@@ -24,6 +24,9 @@ curl http://127.0.0.1:8080/api/v1/metrics
 
 Only `GET` is supported. Other methods return `405`.
 
+When the project has no `flow-engine.json`, the answers about it carry a `warnings` item with the folders and
+extensions that were used (see [configuration](docs/configuration.md)).
+
 ## Benefits
 
 - Query analysis results from local scripts and tools.

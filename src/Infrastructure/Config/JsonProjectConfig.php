@@ -9,14 +9,16 @@ final class JsonProjectConfig implements ProjectConfig
 {
     private array $config;
 
+    /** @param array<string, mixed> $default configuração de um projeto sem `flow-engine.json` */
     public function __construct(
         private string $projectRoot,
-        SchemaValidator $validator
+        SchemaValidator $validator,
+        array $default = []
     ) {
         $path = $projectRoot . DIRECTORY_SEPARATOR . 'flow-engine.json';
 
         if (!file_exists($path)) {
-            $this->config = [];
+            $this->config = $default;
             return;
         }
 

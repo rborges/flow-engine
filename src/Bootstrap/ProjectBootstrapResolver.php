@@ -71,19 +71,25 @@ final class ProjectBootstrapResolver
 
     private function resolveStrict(string $root, string $configPath): ProjectBootstrap
     {
-        $config = new JsonProjectConfig($root, $this->schemaValidator);
+        $hasConfigFile = is_file($configPath);
+        $generated = $hasConfigFile || !is_dir($root) ? [] : (new ProjectConfigGenerator())->generate($root)['config'];
+        $config = new JsonProjectConfig($root, $this->schemaValidator, $generated);
         $context = ($this->contextFactory ?? new DefaultProjectContextFactory())->create($config);
 
         return new ProjectBootstrap(
             config: $config,
             context: $context,
             configResolution: $this->buildConfigResolution(
-                mode: 'explicit_config',
+                mode: $hasConfigFile ? 'explicit_config' : 'inferred_read_only',
                 configPath: $configPath,
-                hasConfigFile: true,
+                hasConfigFile: $hasConfigFile,
                 detectedContext: $config->contextType(),
                 context: $context,
-                warnings: []
+                warnings: $generated === [] ? [] : [sprintf(
+                    'flow-engine.json not found: using the configuration `init` would create (scan.include: %s; scan.extensions: %s). Run `init` to save and adjust it.',
+                    implode(', ', $context->includePaths()),
+                    implode(', ', $context->extensions())
+                )]
             ),
         );
     }

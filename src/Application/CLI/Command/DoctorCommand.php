@@ -24,7 +24,7 @@ final class DoctorCommand implements Command
         $checks = [];
 
         if (!file_exists($configPath)) {
-            $checks[] = $this->check('config_exists', 'fail', 'flow-engine.json not found');
+            $checks[] = $this->check('config_exists', 'fail', 'flow-engine.json not found: commands use the configuration `init` would create');
             $this->emitResult($checks);
             return;
         }
