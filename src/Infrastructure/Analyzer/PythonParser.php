@@ -1905,15 +1905,18 @@ final class PythonParser implements FileParser, ProjectScopeAware
             return true;
         }
 
+        $attribute = preg_match('/^(?:self|cls)\.(\w+)$/', $name, $m) === 1 ? $m[1] : null;
         $dot = strrpos($name, '.');
-        if ($dot !== false) {
+        if ($dot !== false && $attribute === null) {
             $module = $this->resolveImport(substr($name, 0, $dot), $context);
 
             return $module !== null && $depth < self::MAX_RESOLUTION_DEPTH
                 && $this->mayBeRouter(substr($name, $dot + 1), $module['context'], $depth + 1);
         }
 
-        $isRouter = '/(?<![\w.])' . $name . '\s*(?::\s*["\']?(?:\w+\.)*APIRouter\b|(?::[^=]+)?=(?!=)\s*[\w.]*router\w*\s*\()/i';
+        $subject = $attribute !== null ? '(?:(?:self|cls)\.)?' . $attribute : $name;
+        $annotation = '["\']?(?:[\w.]+\s*\|\s*)*(?:(?:\w+\.)*(?:Optional|Union|Annotated)\[[^\]]*)?(?:\w+\.)*APIRouter\b';
+        $isRouter = '/(?<![\w.])' . $subject . '\s*(?::\s*' . $annotation . '|(?::[^=]+)?=(?!=)\s*[\w.]*router\w*\s*\()/i';
         foreach ($this->readLines($context['file']) ?? [] as $line) {
             if (preg_match($isRouter, $this->stripComment((string) $line)) === 1) {
                 return true;
@@ -1972,7 +1975,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
 
     /**
      * Routers created inside a function (an application factory), by name. Two functions that give
-     * the name different prefixes, or a module that binds it to something else, leave it unknown.
+     * the name different prefixes, or any other value bound to it, leave it unknown.
      *
      * @param string[] $lines
      * @param array<string, ?string> $moduleVars
@@ -1982,9 +1985,14 @@ final class PythonParser implements FileParser, ProjectScopeAware
     private function localRouters(array $lines, array $moduleVars, array $moduleRouters): array
     {
         $routers = [];
+        $boundToOther = [];
         $insideString = null;
         foreach ($lines as $idx => $line) {
-            if (!preg_match('/^\s+([A-Za-z_]\w*)\s*(?::\s*[\w.]+\s*)?=\s*(?:\w+\.)*APIRouter\s*\(/', (string) $line, $m)) {
+            if (!preg_match('/^\s+([A-Za-z_]\w*)\s*(?::\s*[\w.]+\s*)?=(?!=)\s*((?:\w+\.)*APIRouter\s*\()?/', (string) $line, $m)) {
+                continue;
+            }
+            if (!isset($m[2])) {
+                $boundToOther[$m[1]] = null;
                 continue;
             }
             $insideString ??= $this->linesStartingInsideTripleQuotes($lines);
@@ -1997,7 +2005,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             $routers[$m[1]] = $isAmbiguous ? null : $prefix;
         }
 
-        return $routers;
+        return array_replace($routers, array_intersect_key($boundToOther, $routers));
     }
 
     /**
