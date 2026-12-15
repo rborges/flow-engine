@@ -2,6 +2,7 @@
 
 namespace FlowEngine\Application\UseCase;
 
+use FlowEngine\Domain\Analysis\CallerEvidence;
 use FlowEngine\Domain\Contracts\FlowRepository;
 use LogicException;
 
@@ -41,6 +42,6 @@ final class AnalyzeImpact
                 'upstream' => array_values(array_unique($upstream)),
                 'downstream' => array_values(array_unique($downstream)),
             ],
-        ];
+        ] + (new CallerEvidence($flow))->payload($nodeId);
     }
 }
