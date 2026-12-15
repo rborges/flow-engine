@@ -134,6 +134,34 @@ final class ProjectProfileDetector
      */
     public function detectExtensions(string $root, array $includePaths, array $ignoredPaths): array
     {
+        return array_keys($this->countExtensions($root, $includePaths, $ignoredPaths));
+    }
+
+    /**
+     * Linguagens dos arquivos do projeto, da mais para a menos frequente; empate segue a prioridade de `languagesAt`.
+     *
+     * @param string[] $ignoredPaths
+     * @return string[]
+     */
+    public function languagesByFileCount(string $root, array $ignoredPaths): array
+    {
+        $files = $this->countExtensions($root, ['.'], $ignoredPaths);
+        $counts = [];
+        foreach (self::LANGUAGE_EXTENSIONS as $language => $extensions) {
+            $counts[$language] = array_sum(array_intersect_key($files, array_flip($extensions)));
+        }
+        arsort($counts);
+
+        return array_keys(array_filter($counts));
+    }
+
+    /**
+     * @param string[] $includePaths
+     * @param string[] $ignoredPaths
+     * @return array<string, int> extensão suportada => quantidade de arquivos
+     */
+    private function countExtensions(string $root, array $includePaths, array $ignoredPaths): array
+    {
         $detected = [];
         $supported = $this->supportedExtensions();
 
@@ -173,12 +201,12 @@ final class ProjectProfileDetector
 
                 $extension = strtolower((string) $entry->getExtension());
                 if (in_array($extension, $supported, true)) {
-                    $detected[$extension] = true;
+                    $detected[$extension] = ($detected[$extension] ?? 0) + 1;
                 }
             }
         }
 
-        return array_values(array_keys($detected));
+        return $detected;
     }
 
     /**

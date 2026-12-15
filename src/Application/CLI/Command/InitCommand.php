@@ -68,7 +68,7 @@ final class InitCommand implements Command
         // aqui é o que separa uma config útil de um template em branco.
         $detected = $this->libraryScanner->detect($projectPath);
 
-        $languages = $this->detectLanguages($projectPath);
+        $languages = $this->detectLanguages($projectPath, array_keys($detected));
         if (array_diff($languages, ['composer']) === []) {
             $config = $this->buildPhpConfig($projectPath, $detected);
         } else {
@@ -262,11 +262,13 @@ final class InitCommand implements Command
     }
 
     /**
-     * Linguagens com marcador na raiz; sem nenhum, as dos subdiretórios diretos (monorepo `backend/` + `frontend/`).
+     * Linguagens com marcador na raiz; sem nenhum, as dos subdiretórios diretos (monorepo `backend/` + `frontend/`);
+     * sem marcador algum, as dos arquivos, a mais frequente primeiro.
      *
+     * @param string[] $bundledLibraries
      * @return string[]
      */
-    private function detectLanguages(string $projectPath): array
+    private function detectLanguages(string $projectPath, array $bundledLibraries): array
     {
         $languages = $this->profileDetector->languagesAt($projectPath);
         if ($languages !== []) {
@@ -280,10 +282,21 @@ final class InitCommand implements Command
             }
         }
 
-        return array_values(array_filter(
-            ['composer', 'typescript', 'python', 'go', 'dart'],
-            static fn(string $language): bool => isset($found[$language])
-        ));
+        if ($found !== []) {
+            return array_values(array_filter(
+                ['composer', 'typescript', 'python', 'go', 'dart'],
+                static fn(string $language): bool => isset($found[$language])
+            ));
+        }
+
+        $ignored = array_merge(['tests'], $bundledLibraries, ...array_values(self::LANGUAGE_EXCLUDES));
+
+        // PHP legado sem composer.json costuma ter mais `.js` de terceiros do que código próprio, e o PHP pode estar só em `public/`.
+        if (in_array('composer', $this->profileDetector->languagesByFileCount($projectPath, $ignored), true)) {
+            return ['composer'];
+        }
+
+        return $this->profileDetector->languagesByFileCount($projectPath, array_merge($ignored, self::NON_SOURCE_DIRS));
     }
 
     /**
