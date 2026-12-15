@@ -1036,6 +1036,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $localTypes[$returned['name']] = $returned['type'];
             }
         }
+        if (preg_match_all('/([A-Za-z_]\w*)\s*:=/', $code, $walrus) > 0) {
+            $localTypes = array_replace($localTypes, array_fill_keys($walrus[1], null));
+        }
 
         // A comprehension variable shadows the name only inside this line.
         $types = $localTypes;
@@ -1198,6 +1201,13 @@ final class PythonParser implements FileParser, ProjectScopeAware
             foreach ($this->targetNames($tm[1]) as $name) {
                 $localTypes[$name] = null;
             }
+        }
+
+        // `first = user = other()`: every plain name of the chain is bound again.
+        if (preg_match('/^(?:[A-Za-z_][\w.]*\s*=(?!=)\s*){2,}/', $code, $chain) === 1
+            && preg_match_all('/(?<![\w.])([A-Za-z_]\w*)\s*=/', $chain[0], $cm) > 0
+        ) {
+            $localTypes = array_replace($localTypes, array_fill_keys($cm[1], null));
         }
     }
 
