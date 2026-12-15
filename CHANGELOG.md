@@ -2,6 +2,7 @@
 
 ## Unreleased - Reliability hardening
 
+- Documentation: the README, getting started and the MCP guide start with Docker, with an image built from GitHub at a fixed commit, without PHP or a clone. The MCP recipe with `--user` and `$HOME/.cache` failed with `Failed to create state directory`, since the image keeps its state in `/state`; it now uses a volume.
 - CLI, HTTP API and `appmap`: a project without `flow-engine.json` is analyzed with the configuration `init` would create, in memory, with a warning that names the folders and extensions used. Before, only PHP files under `src` were read and most projects got an empty graph. A project with the file does not change.
 - `impact`: the output adds `fanInIsLowerBound`, `inferredCallers`, `possibleCallers` and `possibleCallersTotal`, as `impact-report` and `change-risk` already did; a method reached only by unresolved calls used to show an empty `upstream` with no warning.
 - `appmap`: calls of an axios client (`const api = axios.create({ baseURL })`, then `api.post("orders/")`, in the same file or imported) are `http` integration edges, with the method, the path and the client; before, only a full URL in the code was. With the base URL in an environment variable, the host comes from the `.env` examples; without it, `toService` is inferred from the routes that the calls of the client have in common and marked `metadata.toServiceBy: routes`. See `docs/appmap.md`.

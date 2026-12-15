@@ -4,7 +4,47 @@ Flow Engine can run as a Model Context Protocol server over stdio.
 
 The server is local and read-only. It lets an AI client ask for graph facts, context, impact, risk, and lookup results without pasting large reports into chat.
 
-## Run Locally
+## Run With Docker
+
+Build the image once, at a fixed commit (no PHP and no clone needed):
+
+```bash
+docker build -t flow-engine "https://github.com/rborges/flow-engine.git#1cdb96d4632ecc8bab3484bcce770a6f53d4592b"
+```
+
+Then configure the MCP client, with the path of your project in place of `/home/me/my-app`
+(on Windows, `C:/dev/my-app`):
+
+```json
+{
+  "mcpServers": {
+    "flow-engine": {
+      "type": "stdio",
+      "command": "docker",
+      "args": ["run", "--rm", "-i", "-v", "/home/me/my-app:/workspace:ro", "-v", "flow-engine-my-app:/state", "flow-engine", "mcp"]
+    }
+  }
+}
+```
+
+- The tools take the path inside the container: `"project": "/workspace"`. To use several projects in one
+  server, mount each one in its own folder (`/workspace/api`, `/workspace/web`) and pass that folder.
+- `-i` is required: the server talks over stdin and stdout.
+- The `flow-engine-my-app` volume keeps the analysis cache. Without it, `--rm` discards the cache and every
+  session pays the cold analysis again (minutes on a ~9k-file monorepo; a warm start is seconds). Use one volume
+  per project: the state is kept by path, and two projects mounted as `/workspace` would share their snapshots.
+- The server works without network: add `"--network", "none"` after `"run"` to enforce it.
+
+To run the container as your user, point the state to a directory that this user can write. The image keeps
+its state in `/state`, which belongs to root, so `--user` alone fails with `Failed to create state directory`:
+
+```bash
+mkdir -p "$HOME/.cache/flow-engine/my-app"
+docker run --rm -i --user "$(id -u):$(id -g)" -e FLOW_ENGINE_STATE_DIR=/srv/fe-state \
+  -v "$HOME/.cache/flow-engine/my-app:/srv/fe-state" -v "$PWD:/workspace:ro" flow-engine mcp
+```
+
+## Run From Source
 
 Windows PowerShell:
 
@@ -39,28 +79,6 @@ The repository includes `.mcp.json`:
 }
 ```
 
-## Run In A Container Without Losing The Cache
-
-`docker run --rm -i ... php bin/engine.php mcp` runs as root with `HOME=/root`, so the state
-directory is `/root/.cache/flow-engine` inside a container that `--rm` discards. Every new session
-then pays the cold analysis again (minutes on a ~9k-file monorepo; a warm start is seconds). Persist
-the state with one of:
-
-```bash
-# Keep the default location, owned by your user
-docker run --rm -i --user "$(id -u):$(id -g)" -e HOME="$HOME" \
-  -v "$HOME/.cache/flow-engine:$HOME/.cache/flow-engine" \
-  -v "$PWD:/workspace:ro" flow-engine mcp
-
-# Or point the state anywhere writable by the container user
-mkdir -p /srv/fe-state
-docker run --rm -i --user "$(id -u):$(id -g)" -e FLOW_ENGINE_STATE_DIR=/srv/fe-state \
-  -v /srv/fe-state:/srv/fe-state -v "$PWD:/workspace:ro" flow-engine mcp
-```
-
-The state directory must be writable by the container user (`--user`), otherwise the cache is
-silently not reused. See [docker.md](docker.md).
-
 ## First Call, Progress And Shutdown
 
 - The first call on a project (or after files change) analyzes the whole project. While it runs the
@@ -68,7 +86,7 @@ silently not reused. See [docker.md](docker.md).
   If the client sends `_meta.progressToken` in `tools/call`, the server also sends the same data as
   `notifications/progress` (`progress`, `total`, `message`). STDOUT carries only JSON-RPC.
 - The server exits on STDIN EOF (read only between requests, not in the middle of a call), when its parent process goes away, and on SIGTERM/SIGINT, including in the
-  middle of an analysis (needs `ext-pcntl`, which the official `composer` image does not ship; there,
+  middle of an analysis (needs `ext-pcntl`, which the official `composer` image and the Flow Engine image do not ship; there,
   stop the container with `docker kill`).
 - If the engine's `src/` changed on disk after the server started (update, branch switch), each `tools/call`
   answer gets a second text block asking to restart the server. The first block is unchanged, and the
