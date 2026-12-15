@@ -28,6 +28,12 @@ final class Node
     /** Arquivo com código executável de topo (script procedural). */
     public const TYPE_FILE = 'file';
 
+    /** Classe sem construtor no projeto (Python): o alvo de quem a instancia. */
+    public const TYPE_CLASS = 'class';
+
+    /** Membro sintético do id de um nó TYPE_CLASS. */
+    public const CLASS_MEMBER = '__class';
+
     private ?NodeVisibility $visibility = null;
 
     /**
@@ -87,11 +93,32 @@ final class Node
     }
 
     /**
+     * Nova instância com os metadados trocados; o id não muda.
+     *
+     * @internal Uso do parser Python.
+     * @param array<string, mixed> $metadata
+     */
+    public function withMetadata(array $metadata): self
+    {
+        return new self(
+            $this->class,
+            $this->method,
+            $this->file,
+            $this->line,
+            $this->language,
+            $metadata,
+            $this->type,
+            $this->qualifier
+        );
+    }
+
+    /**
      * Identificador único do nó.
      *
      * - method:   Class::method            (PHP) / lang:Class::method (demais)
      * - function: func:Namespace\nome      (classe vazia = função global)
      * - file:     file:caminho/relativo.php
+     * - class:    lang:Class::__class
      *
      * IMPORTANTE: Este ID deve ser único dentro de um Flow.
      * Duplicatas indicam problema no scan ou na estrutura do projeto.
@@ -120,7 +147,7 @@ final class Node
     }
 
     /**
-     * Tipo do nó: method, function ou file.
+     * Tipo do nó: method, function, file ou class.
      *
      * @api
      */

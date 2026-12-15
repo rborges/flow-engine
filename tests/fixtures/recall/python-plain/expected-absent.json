@@ -14,5 +14,13 @@
   {
     "from": "python:service::sweep",
     "to": "python:models.Repo::save"
+  },
+  {
+    "from": "python:billing.Billing::finish_untyped",
+    "to": "python:accounts.Account::close"
+  },
+  {
+    "from": "python:billing.Billing::show",
+    "to": "python:accounts.Receipt::__class"
   }
 ]

@@ -47,7 +47,7 @@ final class FlowDiagramGenerator
 
         foreach ($nodes as $node) {
             $id = $this->nodeId($node->id());
-            $label = $this->escape($this->shortName($node->class()) . '::' . $node->method() . '()');
+            $label = $this->escape($this->shortName($node->class()) . ($node->type() === Node::TYPE_CLASS ? '' : '::' . $node->method() . '()'));
             $lines[] = "  {$id}[\"{$label}\"]";
         }
 
@@ -88,7 +88,10 @@ final class FlowDiagramGenerator
         /** @var array<string, string[]> $classes */
         $classes = [];
         foreach ($nodes as $node) {
-            $classes[$node->class()][] = $node->method();
+            $classes[$node->class()] ??= [];
+            if ($node->type() !== Node::TYPE_CLASS) {
+                $classes[$node->class()][] = $node->method();
+            }
         }
 
         $lines = ['classDiagram'];
@@ -164,7 +167,7 @@ final class FlowDiagramGenerator
             $lines[] = "  subgraph {$sgId}[\"{$label}\"]";
             foreach ($compNodes as $node) {
                 $nid       = $this->nodeId($node->id());
-                $nodeLabel = $this->escape($node->method() . '()');
+                $nodeLabel = $this->escape($node->type() === Node::TYPE_CLASS ? $this->shortName($node->class()) : $node->method() . '()');
                 $lines[] = "    {$nid}[\"{$nodeLabel}\"]";
             }
             $lines[] = '  end';

@@ -148,7 +148,8 @@ final class OrphanCodeDetector
             // Um script é alcançável pela URL: ninguém precisa incluí-lo para que ele
             // rode. Fan-in zero é o estado NORMAL de uma página, não indício de código
             // morto — reportá-la como órfã convidaria a apagar o sistema inteiro.
-            if ($node->type() === Node::TYPE_FILE) {
+            // Uma classe também é usada por anotação e herança, que não são chamadas.
+            if (in_array($node->type(), [Node::TYPE_FILE, Node::TYPE_CLASS], true)) {
                 continue;
             }
 
@@ -208,6 +209,9 @@ final class OrphanCodeDetector
     {
         if ($node->type() === Node::TYPE_FILE) {
             return true;
+        }
+        if ($node->type() === Node::TYPE_CLASS) {
+            return false;
         }
 
         $metadata = $node->metadata();
@@ -286,6 +290,9 @@ final class OrphanCodeDetector
         $suspicious = [];
 
         foreach ($this->flow->nodes() as $node) {
+            if ($node->type() === Node::TYPE_CLASS) {
+                continue;
+            }
             $metrics = $this->metricsAnalyzer->metricsFor($node->id());
 
             // Leaf node (fan-out = 0) E não é utility legítimo E não é entry point legítimo
@@ -333,10 +340,16 @@ final class OrphanCodeDetector
             // (SAFE_TO_REMOVE_THRESHOLD - 0.01) ainda passaria de 0.7.
             'highConfidenceOrphans' => count(array_filter($orphans, fn($o) => $this->isHighConfidence($o))),
             'suspiciousLeafNodes' => count($suspicious),
-            'percentageOrphans' => $this->flow->nodeCount() > 0
-                ? round((count($orphans) / $this->flow->nodeCount()) * 100, 2)
-                : 0,
+            'percentageOrphans' => $this->percentageOf(count($orphans)),
         ];
+    }
+
+    /** Percentual sobre os nós que podem ser órfãos: um nó de classe nunca é candidato. */
+    public function percentageOf(int $orphans): float
+    {
+        $candidates = count(array_filter($this->flow->nodes(), static fn(Node $n): bool => $n->type() !== Node::TYPE_CLASS));
+
+        return $candidates > 0 ? round(($orphans / $candidates) * 100, 2) : 0.0;
     }
 
     /**

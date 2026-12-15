@@ -58,9 +58,9 @@ final class AnalyzeOrphans
             $suppressed[] = $orphan;
         }
 
-        $percentageOrphans = $suppressed === [] || $flow->nodeCount() === 0
+        $percentageOrphans = $suppressed === []
             ? (float) $stats['percentageOrphans']
-            : round((count($kept) / $flow->nodeCount()) * 100, 2);
+            : $detector->percentageOf(count($kept));
         $entrypoints = count((new ProjectMapBuilder())->actionableEntrypoints($flow));
 
         $warnings = [];

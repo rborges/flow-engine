@@ -55,7 +55,7 @@ PY);
 
         self::assertSame([], $result['diagnostics'] ?? []);
         self::assertSame(
-            ['python:main.Base::ping', 'python:main.Repo::load', 'python:main.Repo::run', 'python:main::build'],
+            ['python:main.Base::ping', 'python:main.Repo::load', 'python:main.Repo::run', 'python:main::build', 'python:main.Base::__class', 'python:main.Repo::__class'],
             array_map(static fn($node): string => $node->id(), $result['nodes'])
         );
         $edges = array_map(static fn($edge): string => $edge->from() . ' > ' . $edge->to(), $result['edges']);
@@ -68,7 +68,7 @@ PY);
         $result = $this->parse("class Failure(\n    Exception\n): pass\n\ndef work():\n    return 1\n");
 
         self::assertSame(
-            ['python:main::work'],
+            ['python:main::work', 'python:main.Failure::__class'],
             array_map(static fn($node): string => $node->id(), $result['nodes'])
         );
     }
@@ -88,7 +88,7 @@ class Outer:
 PY);
 
         self::assertSame(
-            ['python:main.Outer::visible'],
+            ['python:main.Outer::visible', 'python:main.Outer::__class'],
             array_map(static fn($node): string => $node->id(), $result['nodes'])
         );
     }

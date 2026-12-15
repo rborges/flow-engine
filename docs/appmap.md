@@ -59,6 +59,8 @@ service with `artisan` at its root, from the Laravel route files, read even when
 `namespace` and `controller`; the handler is `Controller::method`. Closure routes have no handler node
 and are left out.
 
+A FastAPI path has the `prefix` of its `APIRouter` and of each `include_router` above it, in any scanned file.
+
 Django routes come from the `urlpatterns` of the scanned `urls.py` files, starting at the `ROOT_URLCONF`
 of the scanned settings files outside test folders, else at every `urls.py` no other one includes. `path()`,
 `re_path()` and `url()` are read; `include('app.urls')`, `include(module)` and `include([...])` prefix

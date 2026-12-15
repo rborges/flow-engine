@@ -30,13 +30,16 @@ use FlowEngine\Domain\Flow\UnresolvedCall;
  * @phpstan-type PyIndex array{
  *   nodes: Node[],
  *   functions: array<string, string>,
- *   classes: array<string, array{methods: array<string, string>, parents: string[], attrs: array<string, ?string>}>,
+ *   classes: array<string, array{methods: array<string, string>, parents: string[], attrs: array<string, ?string>, line: int}>,
  *   imports: array<string, array{module: string, name: ?string}>,
  *   signatureEnd: array<int, int>,
  *   shadowedRoutes: array<int, string>,
  *   paramTypes: array<int, array<string, string>>,
  *   paramNames: array<int, string[]>,
  *   moduleVars: array<string, ?string>,
+ *   routers: array<string, ?string>,
+ *   routes: array<int, array{router: string, prefix: ?string, path: string}>,
+ *   routerMounts: array<int, array{parent: string, child: string, prefix: ?string}>,
  *   mainId: ?string,
  *   scriptEntry: bool,
  *   diagnostics: array<int, array{line: int, text: string}>
@@ -51,6 +54,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
 
     /** Marks a variable or attribute holding a builtin value (`[]`, `""`, `dict()`): not a project type. */
     private const BUILTIN_VALUE = '#builtin';
+
+    /** `<file>|<class>`: a type known by where it is defined, for a file that does not import it. */
+    private const TYPE_IN_FILE = '|';
 
     /** Builtins whose result is not a project type (a call on them is never an unresolved receiver). */
     private const BUILTIN_NAMES = [
@@ -90,14 +96,20 @@ final class PythonParser implements FileParser, ProjectScopeAware
         'zipfile', 'zipimport', 'zlib', 'zoneinfo',
     ];
 
+    /** @var array<string, array{file: string, annotation: string, async: bool}> Node id => return annotation and the file it is read in */
+    private array $returnTypes = [];
+
     /** @var array<string, array{stamp: string, context: PyContext}> */
     private array $contextCache = [];
 
     /** @var array<string, ?string> */
     private array $moduleFileCache = [];
 
-    /** @var array<string, true>|null Normalized paths of the analyzed files; null = anything under the root */
+    /** @var array<string, string>|null Real path => path of the analyzed files; null = anything under the root */
     private ?array $scopeFiles = null;
+
+    /** @var array<string, array<int, array{prefix: ?string, parent: ?string, parentPrefix: ?string}>>|null Router key => where the project mounts it */
+    private ?array $routerMounts = null;
 
     /** @var array<string, true> Real paths of the modules a Dockerfile/compose command runs as a script */
     private array $scriptEntryFiles = [];
@@ -132,10 +144,12 @@ final class PythonParser implements FileParser, ProjectScopeAware
     {
         $this->scopeFiles = [];
         foreach ($files as $file) {
-            $this->scopeFiles[$this->pathKey($file)] = true;
+            $this->scopeFiles[$this->pathKey($file)] = $file;
         }
         $this->moduleFileCache = [];
         $this->contextCache = [];
+        $this->routerMounts = null;
+        $this->returnTypes = [];
     }
 
     /**
@@ -155,7 +169,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $unresolved = [];
 
         return [
-            'nodes' => $context['index']['nodes'],
+            'nodes' => [...$this->withServedPaths($context), ...$this->classNodes($context)],
             'edges' => $this->collectEdges($lines, $context, $unresolved),
             'unresolved' => $unresolved,
             'diagnostics' => $context['index']['diagnostics'],
@@ -197,6 +211,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $paramNames = [];
         $moduleVars = [];
         $routerPrefixes = [];
+        $routes = [];
+        $pendingRoute = null;
         $currentParamTypes = [];
 
         $currentClass = null;
@@ -255,10 +271,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
             ) {
                 $moduleVars[$mv[1]] = $this->valueTypeOf($mv[2]);
                 unset($routerPrefixes[$mv[1]]);
-                if (preg_match('/^(?:\w+\.)*APIRouter\s*\(/', $mv[2])
-                    && preg_match('/\bprefix\s*=\s*["\']([^"\']+)["\']/', $this->readBracketedStatement($lines, $idx)['text'], $prefix)
-                ) {
-                    $routerPrefixes[$mv[1]] = $prefix[1];
+                if (preg_match('/^(?:\w+\.)*APIRouter\s*\(/', $mv[2])) {
+                    $arguments = $this->callArguments($this->readBracketedStatement($lines, $idx)['text'], 'APIRouter');
+                    $routerPrefixes[$mv[1]] = $this->literalPrefix($arguments);
                 }
             }
 
@@ -284,6 +299,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
                     'methods' => [],
                     'parents' => $this->parentNames($currentClassParents),
                     'attrs' => [],
+                    'line' => $lineNo,
                 ];
                 continue;
             }
@@ -301,6 +317,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $detected = $this->detectFrameworkDecorator($decorator['text'], $routerPrefixes);
                 if ($detected !== null) {
                     $pendingDecorator = $detected;
+                    $pendingRoute = preg_match('/^@(\w+)\.\w+\s*\(\s*["\']([^"\']*)/', $decorator['text'], $rm) && array_key_exists($rm[1], $routerPrefixes)
+                        ? ['router' => $rm[1], 'prefix' => $routerPrefixes[$rm[1]], 'path' => $rm[2]]
+                        : null;
                 }
                 continue;
             }
@@ -346,6 +365,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 }
 
                 $metadata = $pendingDecorator ?? [];
+                if (isset($metadata['http_path']) && $pendingRoute !== null) {
+                    $routes[$lineNo] = $pendingRoute;
+                }
                 $pendingDecorator = null;
                 $pendingPropertyAccessor = null;
 
@@ -423,9 +445,22 @@ final class PythonParser implements FileParser, ProjectScopeAware
         // `if __name__` guard still has an entry block: give it the same `__main__` node.
         $isScriptEntry = isset($this->scriptEntryFiles[$this->pathKey($file)]);
         $mainId = null;
+        $annotations = [];
+        $coroutines = [];
         foreach ($nodes as $node) {
             if ($node->method() === '__main__') {
                 $mainId = $node->id();
+            }
+            $annotations[$node->id()][] = $node->metadata()['returnType'] ?? null;
+            if (preg_match('/^\s*async\s/', (string) ($lines[$node->line() - 1] ?? '')) === 1) {
+                $coroutines[$node->id()] = true;
+            }
+        }
+        foreach ($annotations as $id => $declared) {
+            unset($this->returnTypes[$id]);
+            // `@overload` or a second definition that disagrees: the return is not known.
+            if ($declared[0] !== null && count(array_unique($declared)) === 1) {
+                $this->returnTypes[$id] = ['file' => $file, 'annotation' => $declared[0], 'async' => isset($coroutines[$id])];
             }
         }
         if ($mainId === null && $isScriptEntry) {
@@ -447,6 +482,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
             'paramTypes' => $paramTypes,
             'paramNames' => $paramNames,
             'moduleVars' => $moduleVars,
+            'routers' => $this->localRouters($lines, $moduleVars, $routerPrefixes) + $routerPrefixes,
+            'routes' => $routes,
+            'routerMounts' => $this->mountStatements($lines),
             'mainId' => $mainId,
             'scriptEntry' => $isScriptEntry,
             'diagnostics' => $diagnostics,
@@ -761,6 +799,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $pendingPropertyAccessor = null;
         $moduleMode = false;
         $localTypes = [];
+        $assignedType = null;
         $bracketDepth = 0;
         $skipUntil = -1;
         $startsInsideString = $this->linesStartingInsideTripleQuotes($lines);
@@ -805,6 +844,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $isFunctionLocal = $functionScopeIndent !== null && $indent > $functionScopeIndent;
                 $isNestedClass = $currentClass !== null && $classIndent !== null && $indent > $classIndent;
                 if ($isFunctionLocal || $isNestedClass) {
+                    if ($isFunctionLocal) {
+                        $localTypes[$m[1]] = null;
+                    }
                     $ignoredScopeIndent = $indent;
                     $pendingPropertyAccessor = null;
                     continue;
@@ -931,9 +973,28 @@ final class PythonParser implements FileParser, ProjectScopeAware
             $isStatementStart = $bracketDepth === 0;
             $bracketDepth = max(0, $bracketDepth + $this->bracketDelta($code));
 
+            if ($isStatementStart && $assignedType !== null) {
+                if ($assignedType['node'] === $currentNodeId) {
+                    $localTypes[$assignedType['name']] = $assignedType['type'];
+                }
+                $assignedType = null;
+            }
+
+            $typesBefore = $localTypes;
             $lineUnresolved = [];
-            foreach ($this->callsInLine($code, $currentClass, $context, $localTypes, $isStatementStart, $lineUnresolved) as $call) {
+            // `user = repo.find(` goes on in the next lines: its type needs the whole statement.
+            $statement = $isStatementStart && $bracketDepth > 0 && preg_match('/^[A-Za-z_]\w*\s*=(?!=)/', $code) === 1
+                ? $this->blankStringLiterals($this->readBracketedStatement($lines, $idx)['text'])
+                : $code;
+            foreach ($this->callsInLine($code, $currentClass, $context, $localTypes, $isStatementStart, $lineUnresolved, $statement) as $call) {
                 $edges[] = new Edge($currentNodeId, $call['to'], $call['label'], $call['type']);
+            }
+            // The next lines of `user = convert(` still see the earlier type of `user`.
+            if ($isStatementStart && $bracketDepth > 0 && preg_match('/^([A-Za-z_]\w*)\s*(?::[^=]+)?=(?!=)/', $code, $am) === 1
+                && array_key_exists($am[1], $typesBefore) && array_key_exists($am[1], $localTypes)
+            ) {
+                $assignedType = ['node' => $currentNodeId, 'name' => $am[1], 'type' => $localTypes[$am[1]]];
+                $localTypes[$am[1]] = $typesBefore[$am[1]];
             }
             foreach ($lineUnresolved as $call) {
                 $unresolved[] = new UnresolvedCall(
@@ -962,7 +1023,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
         array $context,
         array &$localTypes,
         bool $isStatementStart = true,
-        array &$unresolved = []
+        array &$unresolved = [],
+        ?string $statement = null
     ): array {
         $calls = [];
         $index = $context['index'];
@@ -970,12 +1032,24 @@ final class PythonParser implements FileParser, ProjectScopeAware
             ? ['context' => $context, 'class' => $currentClass]
             : null;
 
+        $typesBefore = $localTypes;
         if ($isStatementStart) {
+            $returned = $this->returnedType($statement ?? $code, $currentClass, $context, $localTypes);
             $this->bindStatementTargets($code, $context, $localTypes);
+            if ($returned !== null && array_key_exists($returned['name'], $localTypes) && $localTypes[$returned['name']] === null) {
+                $localTypes[$returned['name']] = $returned['type'];
+            }
+        }
+        if (preg_match_all('/([A-Za-z_]\w*)\s*:=/', $code, $walrus) > 0) {
+            $localTypes = array_replace($localTypes, array_fill_keys($walrus[1], null));
         }
 
         // A comprehension variable shadows the name only inside this line.
         $types = $localTypes;
+        // `node = node.next()`: the right side still sees the earlier type.
+        if ($isStatementStart && preg_match('/^([A-Za-z_]\w*)\s*=(?!=)/', $code, $am) === 1 && array_key_exists($am[1], $typesBefore)) {
+            $types[$am[1]] = $typesBefore[$am[1]];
+        }
         foreach ($this->loopTargets($code) as $name) {
             $types[$name] = null;
         }
@@ -1017,11 +1091,16 @@ final class PythonParser implements FileParser, ProjectScopeAware
             $this->resolveReceiverCall($call['receiver'], $call['method'], $currentClass, $context, $types, $calls, $unresolved);
         }
 
+        $isShadowedClass = static fn(string $name, string $target): bool => array_key_exists($name, $types)
+            && str_ends_with($target, '::' . Node::CLASS_MEMBER);
         // helper() / Repo() / imported()
         if (preg_match_all('/(?<![\w.])([A-Za-z_]\w*)\s*\(/', $code, $ms)) {
             foreach ($ms[1] as $called) {
                 $local = $this->callableIn($context, $called);
                 if ($local !== null) {
+                    if ($isShadowedClass($called, $local)) {
+                        continue;
+                    }
                     $calls[] = ['to' => $local, 'label' => $called, 'type' => 'py_call'];
                     continue;
                 }
@@ -1039,7 +1118,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 }
 
                 $target = $imported['symbol'] !== null ? $this->callableIn($imported['context'], $imported['symbol']) : null;
-                if ($target !== null) {
+                if ($target !== null && !$isShadowedClass($called, $target)) {
                     $calls[] = ['to' => $target, 'label' => $called, 'type' => 'py_import_call'];
                 }
             }
@@ -1132,6 +1211,13 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $localTypes[$name] = null;
             }
         }
+
+        // `first = user = other()`: every plain name of the chain is bound again.
+        if (preg_match('/^(?:[A-Za-z_][\w.]*\s*=(?!=)\s*){2,}/', $code, $chain) === 1
+            && preg_match_all('/(?<![\w.])([A-Za-z_]\w*)\s*=/', $chain[0], $cm) > 0
+        ) {
+            $localTypes = array_replace($localTypes, array_fill_keys($cm[1], null));
+        }
     }
 
     /**
@@ -1156,6 +1242,77 @@ final class PythonParser implements FileParser, ProjectScopeAware
         }
 
         return $value !== null && $this->resolveClass($value, $context) !== null ? $value : null;
+    }
+
+    /**
+     * The variable and type of `name = call(...)` when the callee is a project function or method
+     * whose return annotation names one project class. A decorator is assumed to keep the return.
+     *
+     * @param PyContext $context
+     * @param array<string, ?string> $types
+     * @return array{name: string, type: string}|null
+     */
+    private function returnedType(string $statement, ?string $currentClass, array $context, array $types): ?array
+    {
+        if (preg_match('/^([A-Za-z_]\w*)\s*=(?!=)\s*(await\s+)?([A-Za-z_][\w.]*)\s*(\(.*\))\s*$/', $statement, $m) !== 1
+            || !$this->closesAtEnd($m[4], 0)
+        ) {
+            return null;
+        }
+
+        $target = $this->calleeOf($m[3], $currentClass, $context, $types);
+        $declared = $target !== null ? $this->returnTypes[$target] ?? null : null;
+        if ($declared !== null && $declared['async'] && $m[2] === '') {
+            return null;
+        }
+        $className = $declared !== null ? $this->classOfAnnotation($declared['annotation']) : null;
+        $declaredIn = $className !== null ? $this->contextFor($declared['file']) : null;
+        $class = $declaredIn !== null ? $this->resolveClass($className, $declaredIn) : null;
+
+        // The caller may not import the class: the type carries the file that defines it.
+        return $class !== null
+            ? ['name' => $m[1], 'type' => $class['context']['file'] . self::TYPE_IN_FILE . $class['class']]
+            : null;
+    }
+
+    /**
+     * Node id of the project function or method that `name(...)` or `receiver.name(...)` calls.
+     *
+     * @param PyContext $context
+     * @param array<string, ?string> $types
+     */
+    private function calleeOf(string $callee, ?string $currentClass, array $context, array $types): ?string
+    {
+        $dot = strrpos($callee, '.');
+        if ($dot === false) {
+            return array_key_exists($callee, $types)
+                ? null
+                : $context['index']['functions'][$callee] ?? $this->importedFunction($callee, $context);
+        }
+
+        $receiver = substr($callee, 0, $dot);
+        $method = substr($callee, $dot + 1);
+        if (($receiver === 'self' || $receiver === 'cls') && $currentClass !== null && isset($context['index']['classes'][$currentClass])) {
+            return $this->methodOf(['context' => $context, 'class' => $currentClass], $method);
+        }
+
+        $calls = [];
+        $unresolved = [];
+        $this->resolveReceiverCall($receiver, $method, $currentClass, $context, $types, $calls, $unresolved);
+
+        return $calls[0]['to'] ?? null;
+    }
+
+    /** `X`, `"X"`, `Optional[X]`, `X | None` and `Union[X, None]` give `X`; anything else gives null. */
+    private function classOfAnnotation(string $annotation): ?string
+    {
+        $annotation = trim(str_replace(['"', "'"], '', $annotation));
+        if (preg_match('/^(?:typing\.)?(?:Optional|Union)\[(.+)\]$/', $annotation, $m) === 1) {
+            $annotation = str_replace(',', '|', $m[1]);
+        }
+        $names = array_values(array_diff(array_map('trim', explode('|', $annotation)), ['None', '']));
+
+        return count($names) === 1 && preg_match('/^[A-Za-z_][\w.]*$/', $names[0]) === 1 ? $names[0] : null;
     }
 
     /**
@@ -1371,7 +1528,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             if (count($segments) > 1 && isset($index['imports'][$receiver])) {
                 $imported = $this->resolveImport($receiver, $context);
                 if ($imported !== null && $imported['symbol'] === null) {
-                    $target = $this->callableIn($imported['context'], $method);
+                    $target = $this->exportedCallable($imported['context'], $method);
                     if ($target !== null) {
                         $calls[] = $edge($target, 'py_import_call');
                     }
@@ -1384,7 +1541,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             if (count($segments) === 1) {
                 $imported = $this->resolveImport($first, $context);
                 if ($imported !== null && $imported['symbol'] === null) {
-                    $target = $this->callableIn($imported['context'], $method);
+                    $target = $this->exportedCallable($imported['context'], $method);
                     if ($target !== null) {
                         $calls[] = $edge($target, 'py_import_call');
                     }
@@ -1477,15 +1634,69 @@ final class PythonParser implements FileParser, ProjectScopeAware
     }
 
     /**
-     * Node id of a function, or of a class constructor, defined in the given file.
+     * Node id of a function, or of what constructs a class, defined in the given file.
      *
      * @param PyContext $context
      */
     private function callableIn(array $context, string $name): ?string
     {
         return $context['index']['functions'][$name]
-            ?? $context['index']['classes'][$name]['methods']['__init__']
-            ?? null;
+            ?? (isset($context['index']['classes'][$name]) ? $this->constructorOf($context, $name) : null);
+    }
+
+    /**
+     * Like callableIn, plus a class the module only imports (a package `__init__` re-exporting it).
+     *
+     * @param PyContext $module
+     */
+    private function exportedCallable(array $module, string $name): ?string
+    {
+        $target = $this->callableIn($module, $name);
+        $class = $target === null ? $this->classInModule($module, $name) : null;
+
+        return $class !== null ? $this->constructorOf($class['context'], $class['class']) : $target;
+    }
+
+    /**
+     * The `__init__` of the class or of a project parent, else the node of the class itself.
+     *
+     * @param PyContext $context
+     */
+    private function constructorOf(array $context, string $class): string
+    {
+        return $this->methodOf(['context' => $context, 'class' => $class], '__init__') ?? $this->classNode($context, $class)->id();
+    }
+
+    /**
+     * Classes no `__init__` of the project constructs (schema, dataclass, enum, exception).
+     *
+     * @param PyContext $context
+     * @return Node[]
+     */
+    private function classNodes(array $context): array
+    {
+        $nodes = [];
+        foreach (array_keys($context['index']['classes']) as $class) {
+            if ($this->methodOf(['context' => $context, 'class' => $class], '__init__') === null) {
+                $nodes[] = $this->classNode($context, $class);
+            }
+        }
+
+        return $nodes;
+    }
+
+    /** @param PyContext $context */
+    private function classNode(array $context, string $class): Node
+    {
+        return $this->nodeFactory->create(
+            $this->moduleNameFromPath($context['file']) . '.' . $class,
+            Node::CLASS_MEMBER,
+            $context['file'],
+            $context['index']['classes'][$class]['line'],
+            'python',
+            null,
+            Node::TYPE_CLASS
+        );
     }
 
     /**
@@ -1494,6 +1705,13 @@ final class PythonParser implements FileParser, ProjectScopeAware
      */
     private function resolveClass(string $name, array $context): ?array
     {
+        $separator = strrpos($name, self::TYPE_IN_FILE);
+        if ($separator !== false) {
+            $declaredIn = $this->contextFor(substr($name, 0, $separator));
+
+            return $declaredIn !== null ? ['context' => $declaredIn, 'class' => substr($name, $separator + 1)] : null;
+        }
+
         $parts = explode('.', $name);
 
         if (count($parts) === 1) {
@@ -1622,6 +1840,285 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $submodule = $submoduleFile !== null ? $this->contextFor($submoduleFile) : null;
 
         return $submodule !== null ? ['context' => $submodule, 'symbol' => null] : null;
+    }
+
+    /**
+     * The nodes of a file with each route at the path it is served: the prefix of its router and of
+     * every router or app above it. Ids are not touched: they follow the decorator.
+     *
+     * @param PyContext $context
+     * @return Node[]
+     */
+    private function withServedPaths(array $context): array
+    {
+        $routes = $context['index']['routes'];
+        if ($routes === []) {
+            return $context['index']['nodes'];
+        }
+
+        return array_map(function (Node $node) use ($routes, $context): Node {
+            $route = $routes[$node->line()] ?? null;
+            if ($route === null || $route['prefix'] === null) {
+                return $node;
+            }
+            $above = array_unique($this->prefixesAbove($this->routerKey($context, $route['router'])), SORT_REGULAR);
+            // Served at more than one path, or under a prefix that is not a literal: only the own prefix is certain.
+            $above = count($above) === 1 ? (string) reset($above) : '';
+            $path = $above . $route['prefix'] . $route['path'];
+
+            return $node->withMetadata(array_merge($node->metadata() ?? [], ['http_path' => $path !== '' ? $path : '/']));
+        }, $context['index']['nodes']);
+    }
+
+    /**
+     * The prefixes above a router, one per place that mounts it (null when it cannot be read).
+     *
+     * @param array<string, true> $seen
+     * @return array<int, ?string>
+     */
+    private function prefixesAbove(string $router, array $seen = []): array
+    {
+        if (isset($seen[$router])) {
+            return [null];
+        }
+        $seen[$router] = true;
+
+        $prefixes = [];
+        foreach ($this->routerMounts()[$router] ?? [] as $mount) {
+            foreach ($mount['parent'] === null ? [''] : $this->prefixesAbove($mount['parent'], $seen) as $above) {
+                $prefixes[] = $above === null || $mount['parentPrefix'] === null || $mount['prefix'] === null
+                    ? null
+                    : $above . $mount['parentPrefix'] . $mount['prefix'];
+            }
+        }
+
+        return $prefixes === [] ? [''] : $prefixes;
+    }
+
+    /**
+     * Every `include_router` of the project. An application built by a test does not serve the route.
+     *
+     * @return array<string, array<int, array{prefix: ?string, parent: ?string, parentPrefix: ?string}>>
+     */
+    private function routerMounts(): array
+    {
+        if ($this->routerMounts !== null) {
+            return $this->routerMounts;
+        }
+
+        $this->routerMounts = [];
+        foreach ($this->scopeFiles ?? [] as $file) {
+            if (!str_ends_with(strtolower($file), '.py') || $this->isTestFile($file)
+                || !str_contains((string) @file_get_contents($file), 'include_router')
+            ) {
+                continue;
+            }
+            $context = $this->contextFor($file);
+            foreach ($context['index']['routerMounts'] ?? [] as $mount) {
+                $child = $this->routerNamed($mount['child'], $context);
+                if ($child === null) {
+                    continue;
+                }
+                $parent = $this->routerNamed($mount['parent'], $context);
+                $this->routerMounts[$child['key']][] = [
+                    'prefix' => $mount['prefix'],
+                    'parent' => $parent['key'] ?? null,
+                    // Not a known router: the application, unless the code says it is a router that cannot be read.
+                    'parentPrefix' => $parent !== null ? $parent['prefix'] : ($this->mayBeRouter($mount['parent'], $context) ? null : ''),
+                ];
+            }
+        }
+
+        return $this->routerMounts;
+    }
+
+    /**
+     * The `APIRouter` a name refers to: a variable of the file, an imported one or `module.router`.
+     *
+     * @param PyContext $context
+     * @return array{key: string, prefix: ?string}|null
+     */
+    private function routerNamed(string $name, array $context, int $depth = 0): ?array
+    {
+        if (array_key_exists($name, $context['index']['routers'])) {
+            return ['key' => $this->routerKey($context, $name), 'prefix' => $context['index']['routers'][$name]];
+        }
+        if ($depth >= self::MAX_RESOLUTION_DEPTH) {
+            return null;
+        }
+
+        $dot = strrpos($name, '.');
+        if ($dot !== false) {
+            $module = $this->resolveImport(substr($name, 0, $dot), $context);
+
+            return $module !== null && $module['symbol'] === null
+                ? $this->routerNamed(substr($name, $dot + 1), $module['context'], $depth + 1)
+                : null;
+        }
+
+        $import = $context['index']['imports'][$name] ?? null;
+        if ($import === null || $import['name'] === null) {
+            return null;
+        }
+        $file = $this->resolveModuleFile($import['module'], $context['file'], $context['index']['mainId'] !== null);
+        $module = $file !== null ? $this->contextFor($file) : null;
+
+        return $module !== null ? $this->routerNamed($import['name'], $module, $depth + 1) : null;
+    }
+
+    /**
+     * Whether a name that is not a known `APIRouter` still is a router: by its name, its annotation
+     * or the function that builds it, here or in the file it is imported from.
+     *
+     * @param PyContext $context
+     */
+    private function mayBeRouter(string $name, array $context, int $depth = 0): bool
+    {
+        if (stripos($name, 'router') !== false) {
+            return true;
+        }
+
+        $attribute = preg_match('/^(?:self|cls)\.(\w+)$/', $name, $m) === 1 ? $m[1] : null;
+        $dot = strrpos($name, '.');
+        if ($dot !== false && $attribute === null) {
+            $module = $this->resolveImport(substr($name, 0, $dot), $context);
+
+            return $module !== null && $depth < self::MAX_RESOLUTION_DEPTH
+                && $this->mayBeRouter(substr($name, $dot + 1), $module['context'], $depth + 1);
+        }
+
+        $subject = $attribute !== null ? '(?:(?:self|cls)\.)?' . $attribute : $name;
+        $annotation = '["\']?(?:[\w.]+\s*\|\s*)*(?:(?:\w+\.)*(?:Optional|Union|Annotated)\[[^\]]*)?(?:\w+\.)*APIRouter\b';
+        $isRouter = '/(?<![\w.])' . $subject . '\s*(?::\s*' . $annotation . '|(?::[^=]+)?=(?!=)\s*[\w.]*router\w*\s*\()/i';
+        foreach ($this->readLines($context['file']) ?? [] as $line) {
+            if (preg_match($isRouter, $this->stripComment((string) $line)) === 1) {
+                return true;
+            }
+        }
+
+        $import = $context['index']['imports'][$name] ?? null;
+        $file = $import !== null && $import['name'] !== null && $depth < self::MAX_RESOLUTION_DEPTH
+            ? $this->resolveModuleFile($import['module'], $context['file'], $context['index']['mainId'] !== null)
+            : null;
+        $module = $file !== null ? $this->contextFor($file) : null;
+
+        return $module !== null && $this->mayBeRouter($import['name'], $module, $depth + 1);
+    }
+
+    /** @param PyContext $context */
+    private function routerKey(array $context, string $name): string
+    {
+        return $this->pathKey($context['file']) . '|' . $name;
+    }
+
+    private function isTestFile(string $file): bool
+    {
+        $relative = substr($this->normalizePath($file), strlen($this->normalizePath($this->projectRoot)));
+
+        return preg_match('~(?:^|/)(?:tests?/|test_[^/]*$|[^/]*_test\.py$|conftest\.py$)~', str_replace('\\', '/', $relative)) === 1;
+    }
+
+    /**
+     * `parent.include_router(child, prefix="/x")` statements of a file, at any indentation.
+     *
+     * @param string[] $lines
+     * @return array<int, array{parent: string, child: string, prefix: ?string}>
+     */
+    private function mountStatements(array $lines): array
+    {
+        $mounts = [];
+        $insideString = null;
+        foreach ($lines as $idx => $line) {
+            if (!preg_match('/^\s*([\w.]+)\.include_router\s*\(/', (string) $line, $m)) {
+                continue;
+            }
+            $insideString ??= $this->linesStartingInsideTripleQuotes($lines);
+            if (isset($insideString[$idx])) {
+                continue;
+            }
+            $arguments = $this->callArguments($this->readBracketedStatement($lines, $idx)['text'], 'include_router');
+            $child = $arguments['router'] ?? $arguments[0] ?? '';
+            if (preg_match('/^[\w.]+$/', $child)) {
+                $mounts[] = ['parent' => $m[1], 'child' => $child, 'prefix' => $this->literalPrefix($arguments)];
+            }
+        }
+
+        return $mounts;
+    }
+
+    /**
+     * Routers created inside a function (an application factory), by name. Two functions that give
+     * the name different prefixes, or any other value bound to it, leave it unknown.
+     *
+     * @param string[] $lines
+     * @param array<string, ?string> $moduleVars
+     * @param array<string, ?string> $moduleRouters
+     * @return array<string, ?string>
+     */
+    private function localRouters(array $lines, array $moduleVars, array $moduleRouters): array
+    {
+        $routers = [];
+        $boundToOther = [];
+        $insideString = null;
+        foreach ($lines as $idx => $line) {
+            if (!preg_match('/^\s+([A-Za-z_]\w*)\s*(?::\s*[\w.]+\s*)?=(?!=)\s*((?:\w+\.)*APIRouter\s*\()?/', (string) $line, $m)) {
+                continue;
+            }
+            if (!isset($m[2])) {
+                $boundToOther[$m[1]] = null;
+                continue;
+            }
+            $insideString ??= $this->linesStartingInsideTripleQuotes($lines);
+            if (isset($insideString[$idx])) {
+                continue;
+            }
+            $prefix = $this->literalPrefix($this->callArguments($this->readBracketedStatement($lines, $idx)['text'], 'APIRouter'));
+            $isAmbiguous = (array_key_exists($m[1], $routers) && $routers[$m[1]] !== $prefix)
+                || (array_key_exists($m[1], $moduleVars) && ($moduleRouters[$m[1]] ?? null) !== $prefix);
+            $routers[$m[1]] = $isAmbiguous ? null : $prefix;
+        }
+
+        return array_replace($routers, array_intersect_key($boundToOther, $routers));
+    }
+
+    /**
+     * Arguments of the first call of `$name` in a statement: positional by index, the others by keyword.
+     *
+     * @return array<int|string, string>
+     */
+    private function callArguments(string $statement, string $name): array
+    {
+        $open = strpos($statement, '(', (int) strpos($statement, $name));
+        $close = strrpos($statement, ')');
+        if ($open === false || $close === false || $close < $open) {
+            return [];
+        }
+
+        $arguments = [];
+        foreach ($this->splitTopLevel(substr($statement, $open + 1, $close - $open - 1)) as $position => $argument) {
+            $argument = trim($argument);
+            if (preg_match('/^(\w+)\s*=(?!=)\s*(.*)$/s', $argument, $m)) {
+                $arguments[$m[1]] = $m[2];
+            } else {
+                $arguments[$position] = $argument;
+            }
+        }
+
+        return $arguments;
+    }
+
+    /**
+     * The `prefix` argument: empty when absent, null when it is not a plain string.
+     *
+     * @param array<int|string, string> $arguments
+     */
+    private function literalPrefix(array $arguments): ?string
+    {
+        if (!isset($arguments['prefix'])) {
+            return '';
+        }
+
+        return preg_match('/^(["\'])([^"\']*)\1$/', trim($arguments['prefix']), $m) ? $m[2] : null;
     }
 
     /**
@@ -1967,8 +2464,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
     {
         $names = [];
         foreach ($this->splitTopLevel($rawParents) as $part) {
-            $part = trim($part);
-            // `metaclass=ABCMeta` and generics are not parents to look methods up in.
+            // `Base[User]` inherits from `Base`; `metaclass=ABCMeta` is not a parent to look methods up in.
+            $part = (string) preg_replace('/\s*\[.*\]$/s', '', trim($part));
             if ($part !== '' && preg_match('/^[A-Za-z_][\w.]*$/', $part)) {
                 $names[] = $part;
             }
@@ -1987,7 +2484,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
      *   - Typer / Click groups: @app.command(), @cli.command("name")
      *   - Celery: @app.task, @shared_task, @celery.task (with or without args)
      *
-     * @param array<string, string> $routerPrefixes router variable => `prefix` of its `APIRouter(...)`
+     * @param array<string, ?string> $routerPrefixes router variable => `prefix` of its `APIRouter(...)`
      * @return array<string, mixed>|null
      */
     private function detectFrameworkDecorator(string $trim, array $routerPrefixes): ?array
@@ -1998,7 +2495,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 'entrypoint_type' => 'http',
                 'http_method'     => strtoupper($m[2]),
                 // `@router.get("")` serves the router's own prefix.
-                'http_path'       => $m[3] !== '' ? $m[3] : ($routerPrefixes[$m[1]] ?? '/'),
+                'http_path'       => $m[3] !== '' ? $m[3] : (($routerPrefixes[$m[1]] ?? '') ?: '/'),
             ];
         }
 

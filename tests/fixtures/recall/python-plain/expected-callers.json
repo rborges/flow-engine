@@ -24,5 +24,17 @@
   "python:pkg.store.Catalog::pack": [
     "python:service::make_direct",
     "python:pkg.store.Catalog::build"
+  ],
+  "python:accounts.Account::close": [
+    "python:billing.Billing::finish"
+  ],
+  "python:accounts.Accounts::find": [
+    "python:billing.Billing::finish"
+  ],
+  "python:accounts.Accounts::search": [
+    "python:billing.Billing::finish_untyped"
+  ],
+  "python:accounts.Receipt::__class": [
+    "python:billing.Billing::receipt"
   ]
 }

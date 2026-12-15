@@ -178,6 +178,9 @@ final class ComplexityAnalyzer
         $results = [];
 
         foreach ($this->flow->nodes() as $node) {
+            if ($node->type() === \FlowEngine\Domain\Flow\Node::TYPE_CLASS) {
+                continue;
+            }
             $complexity = $this->complexityOf($node);
 
             $results[$node->id()] = [

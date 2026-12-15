@@ -1,6 +1,15 @@
 {
     "nodes": [
         {
+            "id": "python:service.UserView::__class",
+            "class": "service.UserView",
+            "method": "__class",
+            "file": "python/service.py",
+            "line": 9,
+            "language": "python",
+            "metadata": null
+        },
+        {
             "id": "python:service.UserView::get",
             "class": "service.UserView",
             "method": "get",

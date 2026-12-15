@@ -4,6 +4,7 @@ namespace FlowEngine\Application\UseCase;
 
 use FlowEngine\Application\UseCase\DTO\NodeLookupResultDTO;
 use FlowEngine\Domain\Contracts\FlowRepository;
+use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\SymbolQueryMatcher;
 
 final class LookupNodesBySymbol
@@ -54,7 +55,7 @@ final class LookupNodesBySymbol
                     continue;
                 }
 
-                $methods = array_map(fn($n) => $n->method(), $classNodes);
+                $methods = array_values(array_diff(array_map(fn($n) => $n->method(), $classNodes), [Node::CLASS_MEMBER]));
                 $firstNode = $classNodes[0];
 
                 // Aggregate fan_in / fan_out across all methods of the class
@@ -87,7 +88,7 @@ final class LookupNodesBySymbol
                     break;
                 }
 
-                if (!SymbolQueryMatcher::matches($query, $node->method(), $node->language())) {
+                if ($node->type() === Node::TYPE_CLASS || !SymbolQueryMatcher::matches($query, $node->method(), $node->language())) {
                     continue;
                 }
 

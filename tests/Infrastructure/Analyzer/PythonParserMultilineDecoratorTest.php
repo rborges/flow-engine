@@ -72,7 +72,7 @@ final class PythonParserMultilineDecoratorTest extends TestCase
     {
         $result = $this->parse($router . "\n\n@router.get(\n    \"\",\n)\ndef listing():\n    return 1\n\n@router.get(\"/own\")\ndef own():\n    return 2\n");
 
-        self::assertSame([$path, '/own'], array_map(static fn($node): ?string => $node->metadata()['http_path'] ?? null, $result['nodes']));
+        self::assertSame([$path, rtrim($path, '/') . '/own'], array_map(static fn($node): ?string => $node->metadata()['http_path'] ?? null, $result['nodes']));
     }
 
     public function test_a_command_decorator_that_spans_lines_is_a_cli_entrypoint(): void
@@ -121,7 +121,7 @@ class Api:
         return 1
 PY);
 
-        self::assertSame(['python:main.Api::read', 'python:main.Api::other'], $this->ids($result));
+        self::assertSame(['python:main.Api::read', 'python:main.Api::other', 'python:main.Api::__class'], $this->ids($result));
         self::assertSame('/x', $result['nodes'][0]->metadata()['http_path'] ?? null);
         self::assertSame(['python:main.Api::read > python:main.Api::other'], $this->edges($result));
     }
