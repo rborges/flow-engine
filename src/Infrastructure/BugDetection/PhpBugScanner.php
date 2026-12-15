@@ -16,7 +16,7 @@ use PhpParser\Node\Expr;
  *
  * Detected patterns:
  * - exception_swallowing : empty catch or catch with only `return null`
- * - resource_leak        : fopen/curl_init without matching fclose/curl_close
+ * - resource_leak        : fopen/curl_init without matching fclose/curl_close (curl_init only where PHP 7 is allowed)
  * - missing_return_type  : public method with no declared return type (reported as INFO)
  *
  * This traversal is standalone and does NOT touch the existing AstParser/visitor chain.
@@ -24,7 +24,10 @@ use PhpParser\Node\Expr;
 final class PhpBugScanner implements BugScannerPort
 {
     /** @param string[] $files Absolute PHP file paths */
-    public function __construct(private array $files) {}
+    public function __construct(
+        private array $files,
+        private ?string $projectRoot = null
+    ) {}
 
     /**
      * @return array<int, array{nodeId:string, type:string, description:string, confidence:float, file:string, line:int|null}>
@@ -33,6 +36,7 @@ final class PhpBugScanner implements BugScannerPort
     {
         $parser    = (new ParserFactory())->createForNewestSupportedVersion();
         $findings  = [];
+        $php       = $this->projectRoot !== null ? new ComposerPhpRequirement($this->projectRoot) : null;
 
         foreach ($this->files as $file) {
             $code = @file_get_contents($file);
@@ -50,7 +54,7 @@ final class PhpBugScanner implements BugScannerPort
                 continue;
             }
 
-            $collector = new BugPatternCollector($file);
+            $collector = new BugPatternCollector($file, $php?->requiresPhp8($file) ?? false);
             $traverser = new NodeTraverser();
             $traverser->addVisitor($collector);
             $traverser->traverse($ast);
@@ -77,7 +81,7 @@ final class BugPatternCollector extends NodeVisitorAbstract
     /** @var array<int, array{nodeId:string, type:string, description:string, confidence:float, file:string, line:int|null}> */
     private array $findings = [];
 
-    public function __construct(private string $file) {}
+    public function __construct(private string $file, private bool $requiresPhp8 = false) {}
 
     public function enterNode(Node $node): null
     {
@@ -318,8 +322,9 @@ final class BugPatternCollector extends NodeVisitorAbstract
             return;
         }
 
-        $openers = ['fopen', 'curl_init'];
-        $closers = ['fclose', 'curl_close'];
+        // PHP 8 frees the cURL handle itself and curl_close() does nothing.
+        $openers = $this->requiresPhp8 ? ['fopen'] : ['fopen', 'curl_init'];
+        $closers = $this->requiresPhp8 ? ['fclose'] : ['fclose', 'curl_close'];
 
         $openCount  = 0;
         $closeCount = 0;
