@@ -87,6 +87,26 @@ final class Node
     }
 
     /**
+     * Nova instância com os metadados trocados; o id não muda.
+     *
+     * @internal Uso do parser Python.
+     * @param array<string, mixed> $metadata
+     */
+    public function withMetadata(array $metadata): self
+    {
+        return new self(
+            $this->class,
+            $this->method,
+            $this->file,
+            $this->line,
+            $this->language,
+            $metadata,
+            $this->type,
+            $this->qualifier
+        );
+    }
+
+    /**
      * Identificador único do nó.
      *
      * - method:   Class::method            (PHP) / lang:Class::method (demais)

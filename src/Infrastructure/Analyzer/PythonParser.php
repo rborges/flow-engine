@@ -37,6 +37,9 @@ use FlowEngine\Domain\Flow\UnresolvedCall;
  *   paramTypes: array<int, array<string, string>>,
  *   paramNames: array<int, string[]>,
  *   moduleVars: array<string, ?string>,
+ *   routers: array<string, ?string>,
+ *   routes: array<int, array{router: string, prefix: ?string, path: string}>,
+ *   routerMounts: array<int, array{parent: string, child: string, prefix: ?string}>,
  *   mainId: ?string,
  *   scriptEntry: bool,
  *   diagnostics: array<int, array{line: int, text: string}>
@@ -96,8 +99,11 @@ final class PythonParser implements FileParser, ProjectScopeAware
     /** @var array<string, ?string> */
     private array $moduleFileCache = [];
 
-    /** @var array<string, true>|null Normalized paths of the analyzed files; null = anything under the root */
+    /** @var array<string, string>|null Real path => path of the analyzed files; null = anything under the root */
     private ?array $scopeFiles = null;
+
+    /** @var array<string, array<int, array{prefix: ?string, parent: ?string, parentPrefix: ?string}>>|null Router key => where the project mounts it */
+    private ?array $routerMounts = null;
 
     /** @var array<string, true> Real paths of the modules a Dockerfile/compose command runs as a script */
     private array $scriptEntryFiles = [];
@@ -132,10 +138,11 @@ final class PythonParser implements FileParser, ProjectScopeAware
     {
         $this->scopeFiles = [];
         foreach ($files as $file) {
-            $this->scopeFiles[$this->pathKey($file)] = true;
+            $this->scopeFiles[$this->pathKey($file)] = $file;
         }
         $this->moduleFileCache = [];
         $this->contextCache = [];
+        $this->routerMounts = null;
     }
 
     /**
@@ -155,7 +162,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $unresolved = [];
 
         return [
-            'nodes' => $context['index']['nodes'],
+            'nodes' => $this->withServedPaths($context),
             'edges' => $this->collectEdges($lines, $context, $unresolved),
             'unresolved' => $unresolved,
             'diagnostics' => $context['index']['diagnostics'],
@@ -197,6 +204,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $paramNames = [];
         $moduleVars = [];
         $routerPrefixes = [];
+        $routes = [];
+        $pendingRoute = null;
         $currentParamTypes = [];
 
         $currentClass = null;
@@ -255,10 +264,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
             ) {
                 $moduleVars[$mv[1]] = $this->valueTypeOf($mv[2]);
                 unset($routerPrefixes[$mv[1]]);
-                if (preg_match('/^(?:\w+\.)*APIRouter\s*\(/', $mv[2])
-                    && preg_match('/\bprefix\s*=\s*["\']([^"\']+)["\']/', $this->readBracketedStatement($lines, $idx)['text'], $prefix)
-                ) {
-                    $routerPrefixes[$mv[1]] = $prefix[1];
+                if (preg_match('/^(?:\w+\.)*APIRouter\s*\(/', $mv[2])) {
+                    $arguments = $this->callArguments($this->readBracketedStatement($lines, $idx)['text'], 'APIRouter');
+                    $routerPrefixes[$mv[1]] = $this->literalPrefix($arguments);
                 }
             }
 
@@ -301,6 +309,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $detected = $this->detectFrameworkDecorator($decorator['text'], $routerPrefixes);
                 if ($detected !== null) {
                     $pendingDecorator = $detected;
+                    $pendingRoute = preg_match('/^@(\w+)\.\w+\s*\(\s*["\']([^"\']*)/', $decorator['text'], $rm) && array_key_exists($rm[1], $routerPrefixes)
+                        ? ['router' => $rm[1], 'prefix' => $routerPrefixes[$rm[1]], 'path' => $rm[2]]
+                        : null;
                 }
                 continue;
             }
@@ -346,6 +357,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 }
 
                 $metadata = $pendingDecorator ?? [];
+                if (isset($metadata['http_path']) && $pendingRoute !== null) {
+                    $routes[$lineNo] = $pendingRoute;
+                }
                 $pendingDecorator = null;
                 $pendingPropertyAccessor = null;
 
@@ -447,6 +461,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
             'paramTypes' => $paramTypes,
             'paramNames' => $paramNames,
             'moduleVars' => $moduleVars,
+            'routers' => $routerPrefixes,
+            'routes' => $routes,
+            'routerMounts' => $this->mountStatements($lines),
             'mainId' => $mainId,
             'scriptEntry' => $isScriptEntry,
             'diagnostics' => $diagnostics,
@@ -1625,6 +1642,210 @@ final class PythonParser implements FileParser, ProjectScopeAware
     }
 
     /**
+     * The nodes of a file with each route at the path it is served: the prefix of its router and of
+     * every router or app above it. Ids are not touched: they follow the decorator.
+     *
+     * @param PyContext $context
+     * @return Node[]
+     */
+    private function withServedPaths(array $context): array
+    {
+        $routes = $context['index']['routes'];
+        if ($routes === []) {
+            return $context['index']['nodes'];
+        }
+
+        return array_map(function (Node $node) use ($routes, $context): Node {
+            $route = $routes[$node->line()] ?? null;
+            if ($route === null || $route['prefix'] === null) {
+                return $node;
+            }
+            $above = array_unique($this->prefixesAbove($this->routerKey($context, $route['router'])), SORT_REGULAR);
+            // Served at more than one path, or under a prefix that is not a literal: only the own prefix is certain.
+            $above = count($above) === 1 ? (string) reset($above) : '';
+            $path = $above . $route['prefix'] . $route['path'];
+
+            return $node->withMetadata(array_merge($node->metadata() ?? [], ['http_path' => $path !== '' ? $path : '/']));
+        }, $context['index']['nodes']);
+    }
+
+    /**
+     * The prefixes above a router, one per place that mounts it (null when it cannot be read).
+     *
+     * @param array<string, true> $seen
+     * @return array<int, ?string>
+     */
+    private function prefixesAbove(string $router, array $seen = []): array
+    {
+        if (isset($seen[$router])) {
+            return [null];
+        }
+        $seen[$router] = true;
+
+        $prefixes = [];
+        foreach ($this->routerMounts()[$router] ?? [] as $mount) {
+            foreach ($mount['parent'] === null ? [''] : $this->prefixesAbove($mount['parent'], $seen) as $above) {
+                $prefixes[] = $above === null || $mount['parentPrefix'] === null || $mount['prefix'] === null
+                    ? null
+                    : $above . $mount['parentPrefix'] . $mount['prefix'];
+            }
+        }
+
+        return $prefixes === [] ? [''] : $prefixes;
+    }
+
+    /**
+     * Every `include_router` of the project. An application built by a test does not serve the route.
+     *
+     * @return array<string, array<int, array{prefix: ?string, parent: ?string, parentPrefix: ?string}>>
+     */
+    private function routerMounts(): array
+    {
+        if ($this->routerMounts !== null) {
+            return $this->routerMounts;
+        }
+
+        $this->routerMounts = [];
+        foreach ($this->scopeFiles ?? [] as $file) {
+            if (!str_ends_with(strtolower($file), '.py') || $this->isTestFile($file)
+                || !str_contains((string) @file_get_contents($file), 'include_router')
+            ) {
+                continue;
+            }
+            $context = $this->contextFor($file);
+            foreach ($context['index']['routerMounts'] ?? [] as $mount) {
+                $child = $this->routerNamed($mount['child'], $context);
+                if ($child === null) {
+                    continue;
+                }
+                $parent = $this->routerNamed($mount['parent'], $context);
+                $this->routerMounts[$child['key']][] = [
+                    'prefix' => $mount['prefix'],
+                    'parent' => $parent['key'] ?? null,
+                    'parentPrefix' => $parent !== null ? $parent['prefix'] : '',
+                ];
+            }
+        }
+
+        return $this->routerMounts;
+    }
+
+    /**
+     * The `APIRouter` a name refers to: a variable of the file, an imported one or `module.router`.
+     *
+     * @param PyContext $context
+     * @return array{key: string, prefix: ?string}|null
+     */
+    private function routerNamed(string $name, array $context, int $depth = 0): ?array
+    {
+        if (array_key_exists($name, $context['index']['routers'])) {
+            return ['key' => $this->routerKey($context, $name), 'prefix' => $context['index']['routers'][$name]];
+        }
+        if ($depth >= self::MAX_RESOLUTION_DEPTH) {
+            return null;
+        }
+
+        $dot = strrpos($name, '.');
+        if ($dot !== false) {
+            $module = $this->resolveImport(substr($name, 0, $dot), $context);
+
+            return $module !== null && $module['symbol'] === null
+                ? $this->routerNamed(substr($name, $dot + 1), $module['context'], $depth + 1)
+                : null;
+        }
+
+        $import = $context['index']['imports'][$name] ?? null;
+        if ($import === null || $import['name'] === null) {
+            return null;
+        }
+        $file = $this->resolveModuleFile($import['module'], $context['file'], $context['index']['mainId'] !== null);
+        $module = $file !== null ? $this->contextFor($file) : null;
+
+        return $module !== null ? $this->routerNamed($import['name'], $module, $depth + 1) : null;
+    }
+
+    /** @param PyContext $context */
+    private function routerKey(array $context, string $name): string
+    {
+        return $this->pathKey($context['file']) . '|' . $name;
+    }
+
+    private function isTestFile(string $file): bool
+    {
+        $relative = substr($this->normalizePath($file), strlen($this->normalizePath($this->projectRoot)));
+
+        return preg_match('~(?:^|/)(?:tests?/|test_[^/]*$|[^/]*_test\.py$|conftest\.py$)~', str_replace('\\', '/', $relative)) === 1;
+    }
+
+    /**
+     * `parent.include_router(child, prefix="/x")` statements of a file, at any indentation.
+     *
+     * @param string[] $lines
+     * @return array<int, array{parent: string, child: string, prefix: ?string}>
+     */
+    private function mountStatements(array $lines): array
+    {
+        $mounts = [];
+        $insideString = null;
+        foreach ($lines as $idx => $line) {
+            if (!preg_match('/^\s*([\w.]+)\.include_router\s*\(/', (string) $line, $m)) {
+                continue;
+            }
+            $insideString ??= $this->linesStartingInsideTripleQuotes($lines);
+            if (isset($insideString[$idx])) {
+                continue;
+            }
+            $arguments = $this->callArguments($this->readBracketedStatement($lines, $idx)['text'], 'include_router');
+            $child = $arguments['router'] ?? $arguments[0] ?? '';
+            if (preg_match('/^[\w.]+$/', $child)) {
+                $mounts[] = ['parent' => $m[1], 'child' => $child, 'prefix' => $this->literalPrefix($arguments)];
+            }
+        }
+
+        return $mounts;
+    }
+
+    /**
+     * Arguments of the first call of `$name` in a statement: positional by index, the others by keyword.
+     *
+     * @return array<int|string, string>
+     */
+    private function callArguments(string $statement, string $name): array
+    {
+        $open = strpos($statement, '(', (int) strpos($statement, $name));
+        $close = strrpos($statement, ')');
+        if ($open === false || $close === false || $close < $open) {
+            return [];
+        }
+
+        $arguments = [];
+        foreach ($this->splitTopLevel(substr($statement, $open + 1, $close - $open - 1)) as $position => $argument) {
+            $argument = trim($argument);
+            if (preg_match('/^(\w+)\s*=(?!=)\s*(.*)$/s', $argument, $m)) {
+                $arguments[$m[1]] = $m[2];
+            } else {
+                $arguments[$position] = $argument;
+            }
+        }
+
+        return $arguments;
+    }
+
+    /**
+     * The `prefix` argument: empty when absent, null when it is not a plain string.
+     *
+     * @param array<int|string, string> $arguments
+     */
+    private function literalPrefix(array $arguments): ?string
+    {
+        if (!isset($arguments['prefix'])) {
+            return '';
+        }
+
+        return preg_match('/^(["\'])([^"\']*)\1$/', trim($arguments['prefix']), $m) ? $m[2] : null;
+    }
+
+    /**
      * Find the project file of a dotted module, searching from the importing file's directory up to
      * the project root (Python resolves against sys.path, which is usually one of those).
      *
@@ -1987,7 +2208,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
      *   - Typer / Click groups: @app.command(), @cli.command("name")
      *   - Celery: @app.task, @shared_task, @celery.task (with or without args)
      *
-     * @param array<string, string> $routerPrefixes router variable => `prefix` of its `APIRouter(...)`
+     * @param array<string, ?string> $routerPrefixes router variable => `prefix` of its `APIRouter(...)`
      * @return array<string, mixed>|null
      */
     private function detectFrameworkDecorator(string $trim, array $routerPrefixes): ?array
@@ -1998,7 +2219,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 'entrypoint_type' => 'http',
                 'http_method'     => strtoupper($m[2]),
                 // `@router.get("")` serves the router's own prefix.
-                'http_path'       => $m[3] !== '' ? $m[3] : ($routerPrefixes[$m[1]] ?? '/'),
+                'http_path'       => $m[3] !== '' ? $m[3] : (($routerPrefixes[$m[1]] ?? '') ?: '/'),
             ];
         }
 
