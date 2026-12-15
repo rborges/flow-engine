@@ -55,6 +55,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
     /** Marks a variable or attribute holding a builtin value (`[]`, `""`, `dict()`): not a project type. */
     private const BUILTIN_VALUE = '#builtin';
 
+    /** `<file>|<class>`: a type known by where it is defined, for a file that does not import it. */
+    private const TYPE_IN_FILE = '|';
+
     /** Builtins whose result is not a project type (a call on them is never an unresolved receiver). */
     private const BUILTIN_NAMES = [
         'str', 'int', 'float', 'bool', 'bytes', 'bytearray', 'list', 'dict', 'set', 'frozenset', 'tuple',
@@ -92,6 +95,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
         'weakref', 'webbrowser', 'winreg', 'winsound', 'wsgiref', 'xdrlib', 'xml', 'xmlrpc', 'zipapp',
         'zipfile', 'zipimport', 'zlib', 'zoneinfo',
     ];
+
+    /** @var array<string, array{file: string, annotation: string, async: bool}> Node id => return annotation and the file it is read in */
+    private array $returnTypes = [];
 
     /** @var array<string, array{stamp: string, context: PyContext}> */
     private array $contextCache = [];
@@ -143,6 +149,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $this->moduleFileCache = [];
         $this->contextCache = [];
         $this->routerMounts = null;
+        $this->returnTypes = [];
     }
 
     /**
@@ -437,9 +444,22 @@ final class PythonParser implements FileParser, ProjectScopeAware
         // `if __name__` guard still has an entry block: give it the same `__main__` node.
         $isScriptEntry = isset($this->scriptEntryFiles[$this->pathKey($file)]);
         $mainId = null;
+        $annotations = [];
+        $coroutines = [];
         foreach ($nodes as $node) {
             if ($node->method() === '__main__') {
                 $mainId = $node->id();
+            }
+            $annotations[$node->id()][] = $node->metadata()['returnType'] ?? null;
+            if (preg_match('/^\s*async\s/', (string) ($lines[$node->line() - 1] ?? '')) === 1) {
+                $coroutines[$node->id()] = true;
+            }
+        }
+        foreach ($annotations as $id => $declared) {
+            unset($this->returnTypes[$id]);
+            // `@overload` or a second definition that disagrees: the return is not known.
+            if ($declared[0] !== null && count(array_unique($declared)) === 1) {
+                $this->returnTypes[$id] = ['file' => $file, 'annotation' => $declared[0], 'async' => isset($coroutines[$id])];
             }
         }
         if ($mainId === null && $isScriptEntry) {
@@ -778,6 +798,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $pendingPropertyAccessor = null;
         $moduleMode = false;
         $localTypes = [];
+        $assignedType = null;
         $bracketDepth = 0;
         $skipUntil = -1;
         $startsInsideString = $this->linesStartingInsideTripleQuotes($lines);
@@ -948,9 +969,28 @@ final class PythonParser implements FileParser, ProjectScopeAware
             $isStatementStart = $bracketDepth === 0;
             $bracketDepth = max(0, $bracketDepth + $this->bracketDelta($code));
 
+            if ($isStatementStart && $assignedType !== null) {
+                if ($assignedType['node'] === $currentNodeId) {
+                    $localTypes[$assignedType['name']] = $assignedType['type'];
+                }
+                $assignedType = null;
+            }
+
+            $typesBefore = $localTypes;
             $lineUnresolved = [];
-            foreach ($this->callsInLine($code, $currentClass, $context, $localTypes, $isStatementStart, $lineUnresolved) as $call) {
+            // `user = repo.find(` goes on in the next lines: its type needs the whole statement.
+            $statement = $isStatementStart && $bracketDepth > 0 && preg_match('/^[A-Za-z_]\w*\s*=(?!=)/', $code) === 1
+                ? $this->blankStringLiterals($this->readBracketedStatement($lines, $idx)['text'])
+                : $code;
+            foreach ($this->callsInLine($code, $currentClass, $context, $localTypes, $isStatementStart, $lineUnresolved, $statement) as $call) {
                 $edges[] = new Edge($currentNodeId, $call['to'], $call['label'], $call['type']);
+            }
+            // The next lines of `user = convert(` still see the earlier type of `user`.
+            if ($isStatementStart && $bracketDepth > 0 && preg_match('/^([A-Za-z_]\w*)\s*(?::[^=]+)?=(?!=)/', $code, $am) === 1
+                && array_key_exists($am[1], $typesBefore) && array_key_exists($am[1], $localTypes)
+            ) {
+                $assignedType = ['node' => $currentNodeId, 'name' => $am[1], 'type' => $localTypes[$am[1]]];
+                $localTypes[$am[1]] = $typesBefore[$am[1]];
             }
             foreach ($lineUnresolved as $call) {
                 $unresolved[] = new UnresolvedCall(
@@ -979,7 +1019,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
         array $context,
         array &$localTypes,
         bool $isStatementStart = true,
-        array &$unresolved = []
+        array &$unresolved = [],
+        ?string $statement = null
     ): array {
         $calls = [];
         $index = $context['index'];
@@ -987,12 +1028,21 @@ final class PythonParser implements FileParser, ProjectScopeAware
             ? ['context' => $context, 'class' => $currentClass]
             : null;
 
+        $typesBefore = $localTypes;
         if ($isStatementStart) {
+            $returned = $this->returnedType($statement ?? $code, $currentClass, $context, $localTypes);
             $this->bindStatementTargets($code, $context, $localTypes);
+            if ($returned !== null && array_key_exists($returned['name'], $localTypes) && $localTypes[$returned['name']] === null) {
+                $localTypes[$returned['name']] = $returned['type'];
+            }
         }
 
         // A comprehension variable shadows the name only inside this line.
         $types = $localTypes;
+        // `node = node.next()`: the right side still sees the earlier type.
+        if ($isStatementStart && preg_match('/^([A-Za-z_]\w*)\s*=(?!=)/', $code, $am) === 1 && array_key_exists($am[1], $typesBefore)) {
+            $types[$am[1]] = $typesBefore[$am[1]];
+        }
         foreach ($this->loopTargets($code) as $name) {
             $types[$name] = null;
         }
@@ -1173,6 +1223,77 @@ final class PythonParser implements FileParser, ProjectScopeAware
         }
 
         return $value !== null && $this->resolveClass($value, $context) !== null ? $value : null;
+    }
+
+    /**
+     * The variable and type of `name = call(...)` when the callee is a project function or method
+     * whose return annotation names one project class. A decorator is assumed to keep the return.
+     *
+     * @param PyContext $context
+     * @param array<string, ?string> $types
+     * @return array{name: string, type: string}|null
+     */
+    private function returnedType(string $statement, ?string $currentClass, array $context, array $types): ?array
+    {
+        if (preg_match('/^([A-Za-z_]\w*)\s*=(?!=)\s*(await\s+)?([A-Za-z_][\w.]*)\s*(\(.*\))\s*$/', $statement, $m) !== 1
+            || !$this->closesAtEnd($m[4], 0)
+        ) {
+            return null;
+        }
+
+        $target = $this->calleeOf($m[3], $currentClass, $context, $types);
+        $declared = $target !== null ? $this->returnTypes[$target] ?? null : null;
+        if ($declared !== null && $declared['async'] && $m[2] === '') {
+            return null;
+        }
+        $className = $declared !== null ? $this->classOfAnnotation($declared['annotation']) : null;
+        $declaredIn = $className !== null ? $this->contextFor($declared['file']) : null;
+        $class = $declaredIn !== null ? $this->resolveClass($className, $declaredIn) : null;
+
+        // The caller may not import the class: the type carries the file that defines it.
+        return $class !== null
+            ? ['name' => $m[1], 'type' => $class['context']['file'] . self::TYPE_IN_FILE . $class['class']]
+            : null;
+    }
+
+    /**
+     * Node id of the project function or method that `name(...)` or `receiver.name(...)` calls.
+     *
+     * @param PyContext $context
+     * @param array<string, ?string> $types
+     */
+    private function calleeOf(string $callee, ?string $currentClass, array $context, array $types): ?string
+    {
+        $dot = strrpos($callee, '.');
+        if ($dot === false) {
+            return array_key_exists($callee, $types)
+                ? null
+                : $context['index']['functions'][$callee] ?? $this->importedFunction($callee, $context);
+        }
+
+        $receiver = substr($callee, 0, $dot);
+        $method = substr($callee, $dot + 1);
+        if (($receiver === 'self' || $receiver === 'cls') && $currentClass !== null && isset($context['index']['classes'][$currentClass])) {
+            return $this->methodOf(['context' => $context, 'class' => $currentClass], $method);
+        }
+
+        $calls = [];
+        $unresolved = [];
+        $this->resolveReceiverCall($receiver, $method, $currentClass, $context, $types, $calls, $unresolved);
+
+        return $calls[0]['to'] ?? null;
+    }
+
+    /** `X`, `"X"`, `Optional[X]`, `X | None` and `Union[X, None]` give `X`; anything else gives null. */
+    private function classOfAnnotation(string $annotation): ?string
+    {
+        $annotation = trim(str_replace(['"', "'"], '', $annotation));
+        if (preg_match('/^(?:typing\.)?(?:Optional|Union)\[(.+)\]$/', $annotation, $m) === 1) {
+            $annotation = str_replace(',', '|', $m[1]);
+        }
+        $names = array_values(array_diff(array_map('trim', explode('|', $annotation)), ['None', '']));
+
+        return count($names) === 1 && preg_match('/^[A-Za-z_][\w.]*$/', $names[0]) === 1 ? $names[0] : null;
     }
 
     /**
@@ -1511,6 +1632,13 @@ final class PythonParser implements FileParser, ProjectScopeAware
      */
     private function resolveClass(string $name, array $context): ?array
     {
+        $separator = strrpos($name, self::TYPE_IN_FILE);
+        if ($separator !== false) {
+            $declaredIn = $this->contextFor(substr($name, 0, $separator));
+
+            return $declaredIn !== null ? ['context' => $declaredIn, 'class' => substr($name, $separator + 1)] : null;
+        }
+
         $parts = explode('.', $name);
 
         if (count($parts) === 1) {
