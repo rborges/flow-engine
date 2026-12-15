@@ -2,6 +2,7 @@
 
 ## Unreleased - Reliability hardening
 
+- Python: HTTP routes declared by module functions of the same name are all kept. The last definition keeps its id and each earlier route is qualified by method and path (`python:main@POST:/first::handler`), with its own edges; before, only the last one reached the graph, `entrypoints` and the appmap. Cached flows are rebuilt.
 - PHP polymorphic callers: a call on an interface or abstract method reaches each implementation in the class hierarchy as an `inferred` `via_interface` edge, listed in `inferredCallers` and blocking `safeToRemove`; it counts in neither `fanIn`/`fanOut` nor cycles, architecture rules or `callResolution` (the blast radius follows it), and a call on a concrete method never fans out to overrides. See docs/concepts.md#polymorphic-call-edges (#26).
 - TypeScript/JavaScript: inherited methods (`this.m()`, `super.m()`, class-typed receivers) resolve up the `extends` chain to the base class method (`resolved`); a receiver typed by an interface gives one `via_interface` edge (`inferred`) per implementing class, as in PHP. Cached flows are rebuilt (cache schema `v4.54.0`) (#43).
 - Go: calls resolve across files and packages of the module (through `go.mod` imports) and on receivers of a known project type; unresolved Go calls are recorded and `callResolution.unresolvedTracked` is now `true` for Go; `go-plain` recall 0.60 -> 1.00 (#31).

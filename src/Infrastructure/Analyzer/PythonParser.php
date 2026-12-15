@@ -33,6 +33,7 @@ use FlowEngine\Domain\Flow\UnresolvedCall;
  *   classes: array<string, array{methods: array<string, string>, parents: string[], attrs: array<string, ?string>}>,
  *   imports: array<string, array{module: string, name: ?string}>,
  *   signatureEnd: array<int, int>,
+ *   shadowedRoutes: array<int, string>,
  *   paramTypes: array<int, array<string, string>>,
  *   paramNames: array<int, string[]>,
  *   moduleVars: array<string, ?string>,
@@ -190,6 +191,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $functions = [];
         $classes = [];
         $signatureEnd = [];
+        $topLevelDefs = [];
+        $shadowedRoutes = [];
         $paramTypes = [];
         $paramNames = [];
         $moduleVars = [];
@@ -370,6 +373,19 @@ final class PythonParser implements FileParser, ProjectScopeAware
                         $metadata = array_merge(['entrypoint_type' => 'script'], $metadata ?? []);
                     }
                     $node = $this->nodeFactory->create($module, $fn, $file, $lineNo, 'python', $metadata);
+                    // Redefining the name does not unregister the earlier route: only its node id changes.
+                    $previous = $topLevelDefs[$fn] ?? null;
+                    $route = $previous !== null ? $this->routeQualifier($nodes[$previous['node']]) : null;
+                    if ($previous !== null && $route !== null) {
+                        $qualified = $nodes[$previous['node']]->withQualifier($route);
+                        // Routers of the same file may share method and path (`@users.get("/")`, `@orders.get("/")`).
+                        for ($n = 2; in_array($qualified->id(), $shadowedRoutes, true); $n++) {
+                            $qualified = $qualified->withQualifier($route . '#' . $n);
+                        }
+                        $nodes[$previous['node']] = $qualified;
+                        $shadowedRoutes[$previous['idx']] = $qualified->id();
+                    }
+                    $topLevelDefs[$fn] = ['node' => count($nodes), 'idx' => $idx];
                     $nodes[] = $node;
                     $functions[$fn] = $node->id();
                     continue;
@@ -413,6 +429,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             'classes' => $classes,
             'imports' => $this->collectImportAliases($lines),
             'signatureEnd' => $signatureEnd,
+            'shadowedRoutes' => $shadowedRoutes,
             'paramTypes' => $paramTypes,
             'paramNames' => $paramNames,
             'moduleVars' => $moduleVars,
@@ -420,6 +437,16 @@ final class PythonParser implements FileParser, ProjectScopeAware
             'scriptEntry' => $isScriptEntry,
             'diagnostics' => $diagnostics,
         ];
+    }
+
+    /** `POST:/path` of an HTTP route node, null for any other node. */
+    private function routeQualifier(Node $node): ?string
+    {
+        $metadata = $node->metadata() ?? [];
+
+        return isset($metadata['http_method'], $metadata['http_path'])
+            ? $metadata['http_method'] . ':' . $metadata['http_path']
+            : null;
     }
 
     /**
@@ -797,7 +824,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $bracketDepth = 0;
 
                 if ($indent === 0) {
-                    $currentNodeId = $index['functions'][$fn] ?? null;
+                    $currentNodeId = $index['shadowedRoutes'][$idx] ?? $index['functions'][$fn] ?? null;
                 } elseif ($currentClass !== null) {
                     $className = $module . '.' . $currentClass;
                     $tmp = $this->nodeFactory->create($className, $fn, $context['file'], ($idx + 1), 'python');

@@ -14,6 +14,9 @@ the analyzed project behind an explicit path boundary, for example
 file keeps its declared package name, such as `go:main::Run`. When a directory contains a
 different declared package, as with an external `_test` package, the ID adds an escaped
 `@package` suffix, for example `go:~path~.pkg.auth@auth_5Ftest::New`.
+In Python, when module functions of the same name are HTTP routes, the last one keeps the plain ID and
+each earlier one is qualified by method and path, for example `python:main@POST:/first::handler`
+(`#2`, `#3`... when routers of the file share both).
 TypeScript namespaces use an explicit identity boundary, for example
 `typescript:src.client.~namespace~.Api.Internal.Client::fetch`. This keeps namespace segments
 distinct from file and directory segments. Literal `.`, `~`, and `%` characters inside a path

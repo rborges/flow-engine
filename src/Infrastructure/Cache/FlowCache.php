@@ -16,7 +16,8 @@ final class FlowCache
     // v4.52.0: TypeScript: chamadas atribuidas ao no que as contem (T64).
     // v4.53.0: TypeScript: new X() -> X::constructor, re-exports de barrel (ts_reexport), Edge::line.
     // v4.54.0: TypeScript: heranca e receptor tipado por interface (ts_type, via_interface).
-    private const SCHEMA_VERSION = 'v4.54.0';
+    // v4.55.0: Python: rota de mesmo nome no arquivo ganha id qualificado pela rota.
+    private const SCHEMA_VERSION = 'v4.55.0';
 
     private string $cacheDir;
     private string $flowFile;
