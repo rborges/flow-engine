@@ -25,8 +25,11 @@ final class McpServer
 
     private ?int $originalParent = null;
 
-    public function __construct()
+    private readonly EngineSourceWatch $source;
+
+    public function __construct(?EngineSourceWatch $source = null)
     {
+        $this->source = $source ?? EngineSourceWatch::ofEngine();
         $this->tools = $this->buildTools();
     }
 
@@ -171,7 +174,7 @@ final class McpServer
             'notifications/cancelled'  => null,
             'ping'                     => $this->respond($id, (object) []),
             'tools/list'               => $this->handleToolsList($id),
-            'tools/call'               => $this->handleToolCall($id, $params),
+            'tools/call'               => $this->withStaleSourceNotice($this->handleToolCall($id, $params)),
             default                    => $id === null
                 ? null
                 : $this->errorResponse($id, -32601, "Method not found: {$method}"),
@@ -267,6 +270,25 @@ final class McpServer
         } finally {
             $this->progressToken = null;
         }
+    }
+
+    /**
+     * PHP loads classes on demand, so after an update on disk this process mixes old and new code.
+     * The notice goes in its own block: the tool's text stays as it is.
+     *
+     * @param array<string, mixed> $response
+     * @return array<string, mixed>
+     */
+    private function withStaleSourceNotice(array $response): array
+    {
+        if ($this->source->changed()) {
+            $response['result']['content'][] = [
+                'type' => 'text',
+                'text' => 'Warning: the Flow Engine source changed on disk after this server started, so this answer may be wrong or outdated. Restart the MCP server and call again.',
+            ];
+        }
+
+        return $response;
     }
 
     // -------------------------------------------------------------------------

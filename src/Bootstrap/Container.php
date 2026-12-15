@@ -476,7 +476,7 @@ final class Container
         $pyFiles   = array_values(array_filter($allFiles, fn(string $f) => str_ends_with($f, '.py')));
 
         return [
-            new PhpBugScanner($phpFiles),
+            new PhpBugScanner($phpFiles, $this->projectRoot()),
             new PythonBugScanner($pyFiles),
         ];
     }

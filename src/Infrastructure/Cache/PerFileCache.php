@@ -194,7 +194,8 @@ final class PerFileCache
     {
         return $this->hasStringFields($node, ['class', 'method', 'file', 'lang'])
             && is_int($node['line'] ?? null)
-            && (!isset($node['meta']) || is_array($node['meta']));
+            && (!isset($node['meta']) || is_array($node['meta']))
+            && (!isset($node['qualifier']) || is_string($node['qualifier']));
     }
 
     /** @param string[] $fields */

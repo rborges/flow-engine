@@ -179,7 +179,7 @@ the lines off.
 line that starts a declaration (`def`/`async def`/`class` in Python; `function`/`class`, also
 `export`, `export default`, `abstract`, `async`, in TypeScript and JavaScript) that the parser
 saw but did not turn into a node, so the graph has a hole there. Known cases: Python PEP 695
-generics (`def f[T](x)`) and class headers split across lines; TypeScript `export default class`,
+generics (`def f[T](x)`, `class A[T]:`); TypeScript `export default class`,
 anonymous `export default function` and generators (`function* name`). `total: 0` means every
 declaration the parser looked at became a node. Nested declarations inside functions and methods
 are not nodes by design and are not reported. Go, Dart and PHP do not report diagnostics yet.

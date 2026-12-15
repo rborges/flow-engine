@@ -58,6 +58,7 @@ final class Node
      * Null no caso normal. Preenchido apenas quando dois arquivos declaram o mesmo
      * símbolo global — situação comum em PHP sem namespace, onde dois arquivos
      * definem `atualizar()` e nunca são carregados juntos.
+     * Também distingue rotas Python de mesmo nome no mesmo módulo (`POST:/caminho`).
      *
      * @api
      */
@@ -67,9 +68,9 @@ final class Node
     }
 
     /**
-     * Nova instância com o qualificador de arquivo aplicado.
+     * Nova instância com o qualificador aplicado.
      *
-     * @internal Uso exclusivo do desambiguador de IDs.
+     * @internal Uso do desambiguador de IDs e do parser Python.
      */
     public function withQualifier(string $qualifier): self
     {

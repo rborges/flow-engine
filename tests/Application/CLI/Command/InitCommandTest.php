@@ -125,6 +125,85 @@ final class InitCommandTest extends TestCase
         self::assertGreaterThan(0, $this->nodeCount());
     }
 
+    public function test_python_without_manifest_gets_python_config_that_analyzes(): void
+    {
+        $this->write('main.py', "def run():\n    return 1\n");
+        $this->write('tools/job.py', "def job():\n    return 1\n");
+
+        $config = $this->init();
+
+        self::assertSame('python', $config['context']['type']);
+        self::assertSame(['py'], $config['scan']['extensions']);
+        self::assertSame(['.'], $config['scan']['include']);
+        self::assertGreaterThan(0, $this->nodeCount());
+    }
+
+    public function test_javascript_without_manifest_gets_typescript_config(): void
+    {
+        $this->write('index.js', "function run() { return 1; }\n");
+
+        $config = $this->init();
+
+        self::assertSame('typescript', $config['context']['type']);
+        self::assertSame(['js'], $config['scan']['extensions']);
+    }
+
+    public function test_without_manifest_the_most_common_language_is_the_type_and_the_other_is_kept(): void
+    {
+        $this->write('a.py', "def a():\n    return 1\n");
+        $this->write('b.py', "def b():\n    return 1\n");
+        $this->write('page.js', "function page() { return 1; }\n");
+        foreach (['one', 'two', 'three'] as $name) {
+            $this->write("node_modules/lib/{$name}.js", "function {$name}() {}\n");
+            $this->write("public/{$name}.js", "function {$name}() {}\n");
+        }
+
+        $config = $this->init();
+
+        self::assertSame('python', $config['context']['type']);
+        self::assertEqualsCanonicalizing(['py', 'js'], $config['scan']['extensions']);
+    }
+
+    public function test_legacy_php_without_composer_json_stays_php_even_with_more_javascript(): void
+    {
+        $this->write('index.php', "<?php\nfunction home() {}\n");
+        $this->write('js/a.js', "function a() {}\n");
+        $this->write('js/b.js', "function b() {}\n");
+
+        $config = $this->init();
+
+        self::assertSame('composer', $config['context']['type']);
+        self::assertSame(['php'], $config['scan']['extensions']);
+    }
+
+    public function test_legacy_php_only_in_the_public_folder_stays_php(): void
+    {
+        $this->write('public/index.php', "<?php\nfunction home() {}\n");
+        $this->write('assets/app.js', "function app() {}\n");
+
+        self::assertSame('composer', $this->init()['context']['type']);
+    }
+
+    public function test_bundled_php_library_does_not_make_a_python_project_php(): void
+    {
+        $this->write('main.py', "def run():\n    return 1\n");
+        $this->write('lib/fpdf/fpdf.php', "<?php\nclass FPDF {}\n");
+
+        $config = $this->init();
+
+        self::assertContains('lib/fpdf', $config['scan']['exclude']);
+        self::assertSame('python', $config['context']['type']);
+        self::assertGreaterThan(0, $this->nodeCount());
+    }
+
+    public function test_empty_folder_keeps_the_php_template(): void
+    {
+        $config = $this->init();
+
+        self::assertSame('composer', $config['context']['type']);
+        self::assertSame(['php'], $config['scan']['extensions']);
+    }
+
     public function test_python_package_outside_conventional_roots_scans_the_root(): void
     {
         $this->write('pyproject.toml', "[project]\nname = 'shop'\n");

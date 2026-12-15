@@ -176,6 +176,7 @@ final class AstFlowRepository implements FlowRepository
                     'lang'   => $n->language(),
                     'meta'   => $n->metadata(),
                     'type'   => $n->type(),
+                    'qualifier' => $n->qualifier(),
                 ], $ast['nodes'] ?? []);
                 $rawEdges = array_map(fn(Edge $e) => [
                     'from'   => $e->from(),
@@ -229,7 +230,8 @@ final class AstFlowRepository implements FlowRepository
                     $nd['line'],
                     $nd['lang'],
                     $nd['meta'] ?? null,
-                    $nd['type'] ?? Node::TYPE_METHOD
+                    $nd['type'] ?? Node::TYPE_METHOD,
+                    $nd['qualifier'] ?? null
                 );
             }
             foreach ($entry['edges'] as $ed) {

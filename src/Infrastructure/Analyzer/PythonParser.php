@@ -33,6 +33,7 @@ use FlowEngine\Domain\Flow\UnresolvedCall;
  *   classes: array<string, array{methods: array<string, string>, parents: string[], attrs: array<string, ?string>}>,
  *   imports: array<string, array{module: string, name: ?string}>,
  *   signatureEnd: array<int, int>,
+ *   shadowedRoutes: array<int, string>,
  *   paramTypes: array<int, array<string, string>>,
  *   paramNames: array<int, string[]>,
  *   moduleVars: array<string, ?string>,
@@ -190,6 +191,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $functions = [];
         $classes = [];
         $signatureEnd = [];
+        $topLevelDefs = [];
+        $shadowedRoutes = [];
         $paramTypes = [];
         $paramNames = [];
         $moduleVars = [];
@@ -235,7 +238,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $classMethodIndent = null;
             }
 
-            if ($this->isUnmodeledDeclaration($trim)) {
+            $classHeader = $this->classHeader($lines, $idx);
+            if ($classHeader === null && $this->isUnmodeledDeclaration($trim)) {
                 $diagnostics[] = ['line' => $lineNo, 'text' => $this->diagnosticText($trim)];
             }
 
@@ -251,7 +255,10 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $moduleVars[$mv[1]] = $this->valueTypeOf($mv[2]);
             }
 
-            if (preg_match('/^class\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(([^)]*)\))?\s*:/', $trim, $m)) {
+            if ($classHeader !== null) {
+                // Bases on the next lines are not body: `):` sits at the class indent.
+                $skipUntil = $classHeader['endIdx'];
+                $signatureEnd[$idx] = $classHeader['endIdx'];
                 $isFunctionLocal = $functionScopeIndent !== null && $indent > $functionScopeIndent;
                 $isNestedClass = $currentClass !== null && $classIndent !== null && $indent > $classIndent;
                 if ($isFunctionLocal || $isNestedClass) {
@@ -260,8 +267,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
                     $pendingPropertyAccessor = null;
                     continue;
                 }
-                $currentClass = $m[1];
-                $currentClassParents = $m[2] ?? '';
+                $currentClass = $classHeader['name'];
+                $currentClassParents = $classHeader['parents'];
                 $classIndent = $indent;
                 $classMethodIndent = null;
                 $pendingDecorator = null;
@@ -370,6 +377,19 @@ final class PythonParser implements FileParser, ProjectScopeAware
                         $metadata = array_merge(['entrypoint_type' => 'script'], $metadata ?? []);
                     }
                     $node = $this->nodeFactory->create($module, $fn, $file, $lineNo, 'python', $metadata);
+                    // Redefining the name does not unregister the earlier route: only its node id changes.
+                    $previous = $topLevelDefs[$fn] ?? null;
+                    $route = $previous !== null ? $this->routeQualifier($nodes[$previous['node']]) : null;
+                    if ($previous !== null && $route !== null) {
+                        $qualified = $nodes[$previous['node']]->withQualifier($route);
+                        // Routers of the same file may share method and path (`@users.get("/")`, `@orders.get("/")`).
+                        for ($n = 2; in_array($qualified->id(), $shadowedRoutes, true); $n++) {
+                            $qualified = $qualified->withQualifier($route . '#' . $n);
+                        }
+                        $nodes[$previous['node']] = $qualified;
+                        $shadowedRoutes[$previous['idx']] = $qualified->id();
+                    }
+                    $topLevelDefs[$fn] = ['node' => count($nodes), 'idx' => $idx];
                     $nodes[] = $node;
                     $functions[$fn] = $node->id();
                     continue;
@@ -413,6 +433,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             'classes' => $classes,
             'imports' => $this->collectImportAliases($lines),
             'signatureEnd' => $signatureEnd,
+            'shadowedRoutes' => $shadowedRoutes,
             'paramTypes' => $paramTypes,
             'paramNames' => $paramNames,
             'moduleVars' => $moduleVars,
@@ -420,6 +441,16 @@ final class PythonParser implements FileParser, ProjectScopeAware
             'scriptEntry' => $isScriptEntry,
             'diagnostics' => $diagnostics,
         ];
+    }
+
+    /** `POST:/path` of an HTTP route node, null for any other node. */
+    private function routeQualifier(Node $node): ?string
+    {
+        $metadata = $node->metadata() ?? [];
+
+        return isset($metadata['http_method'], $metadata['http_path'])
+            ? $metadata['http_method'] . ':' . $metadata['http_path']
+            : null;
     }
 
     /**
@@ -652,8 +683,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
 
     /**
      * A line that opens a declaration by prefix (`def name`, `async def name`, `class Name`)
-     * but is not in a shape buildIndex() understands, e.g. PEP 695 generics
-     * (`def f[T](x)`) or a class header split across lines (`class A(` ... `):`).
+     * but is not in a shape buildIndex() understands, e.g. PEP 695 generics (`def f[T](x)`).
+     * A class whose header classHeader() reads never gets here.
      */
     private function isUnmodeledDeclaration(string $trim): bool
     {
@@ -661,8 +692,31 @@ final class PythonParser implements FileParser, ProjectScopeAware
             return false;
         }
 
-        return !preg_match('/^(?:async\s+)?def\s+[A-Za-z_][A-Za-z0-9_]*\s*\(/', $trim)
-            && !preg_match('/^class\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:\([^)]*\))?\s*:/', $trim);
+        return !preg_match('/^(?:async\s+)?def\s+[A-Za-z_][A-Za-z0-9_]*\s*\(/', $trim);
+    }
+
+    /**
+     * Header of the class declared at `$idx`, whose bases may span lines; null when the line is
+     * not a class or its header has no end (`:` after the bases).
+     *
+     * @param string[] $lines
+     * @return array{name: string, parents: string, endIdx: int}|null
+     */
+    private function classHeader(array $lines, int $idx): ?array
+    {
+        $line = (string) $lines[$idx];
+        if (!preg_match('/^\s*class\s+([A-Za-z_][A-Za-z0-9_]*)\s*([(:])/', $line, $m)) {
+            return null;
+        }
+        if ($m[2] === ':') {
+            return ['name' => $m[1], 'parents' => '', 'endIdx' => $idx];
+        }
+
+        $bases = $this->readSignature($lines, $idx, strlen($m[0]) - 1);
+
+        return preg_match('/^\s*:/', $bases['rest']) === 1
+            ? ['name' => $m[1], 'parents' => $bases['params'], 'endIdx' => $bases['endIdx']]
+            : null;
     }
 
     private function diagnosticText(string $trim): string
@@ -735,6 +789,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             }
 
             if (preg_match('/^class\s+([A-Za-z_][A-Za-z0-9_]*)\b/', $trim, $m)) {
+                $skipUntil = $index['signatureEnd'][$idx] ?? $idx;
                 $isFunctionLocal = $functionScopeIndent !== null && $indent > $functionScopeIndent;
                 $isNestedClass = $currentClass !== null && $classIndent !== null && $indent > $classIndent;
                 if ($isFunctionLocal || $isNestedClass) {
@@ -797,7 +852,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $bracketDepth = 0;
 
                 if ($indent === 0) {
-                    $currentNodeId = $index['functions'][$fn] ?? null;
+                    $currentNodeId = $index['shadowedRoutes'][$idx] ?? $index['functions'][$fn] ?? null;
                 } elseif ($currentClass !== null) {
                     $className = $module . '.' . $currentClass;
                     $tmp = $this->nodeFactory->create($className, $fn, $context['file'], ($idx + 1), 'python');
@@ -1643,7 +1698,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
      *
      * @param string[] $lines
      * @param int $column offset of the opening parenthesis in $lines[$idx]
-     * @return array{params: string, returnType: ?string, endIdx: int}
+     * @return array{params: string, returnType: ?string, endIdx: int, rest: string} `rest`: text after the closing parenthesis
      */
     private function readSignature(array $lines, int $idx, int $column): array
     {
@@ -1684,7 +1739,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
                     if ($depth === 0) {
                         $returnType = preg_match('/^\s*->\s*([^:]+?)\s*:/', substr($text, $p + 1), $rm) ? $rm[1] : null;
 
-                        return ['params' => $params, 'returnType' => $returnType, 'endIdx' => $i];
+                        return ['params' => $params, 'returnType' => $returnType, 'endIdx' => $i, 'rest' => substr($text, $p + 1)];
                     }
                 }
 
@@ -1694,7 +1749,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             $params .= ' ';
         }
 
-        return ['params' => '', 'returnType' => null, 'endIdx' => $idx];
+        return ['params' => '', 'returnType' => null, 'endIdx' => $idx, 'rest' => ''];
     }
 
     /**

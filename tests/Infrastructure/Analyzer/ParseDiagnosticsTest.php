@@ -34,9 +34,7 @@ def modeled():
 def generic[T](x: T) -> T:
     return x
 
-class Split(
-    Base,
-):
+class Boxed[T](Base):
     def method(self):
         return 1
 
@@ -49,7 +47,7 @@ PY);
         self::assertSame(
             [
                 ['line' => 4, 'text' => 'def generic[T](x: T) -> T:'],
-                ['line' => 7, 'text' => 'class Split('],
+                ['line' => 7, 'text' => 'class Boxed[T](Base):'],
             ],
             $result['diagnostics'],
         );
