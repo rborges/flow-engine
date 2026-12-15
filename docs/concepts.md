@@ -27,6 +27,13 @@ lives in one place, `NodeIdCodec`, with the inverse for both languages (`decode(
 format itself does not change. `flow_find` matches the decoded form too, so `user.service` finds
 `typescript:src.user%2Eservice.UserService::getUser`, which is still the ID returned.
 
+A Python class that no `__init__` of the project constructs (a pydantic schema, dataclass, enum or exception) is
+a node of type `class`, `python:app.schemas.Order::__class`: the target of `Order(...)`. It never appears as an
+orphan, an entrypoint, a hotspot or a complexity entry. Only `Order(...)` inside a function or script is a link to
+it: an annotation, inheritance, the class passed by name, `Order.model_validate(x)`, `cls(...)` and a construction in
+a class body or at the top of a module that is not a script are not, so an empty `flow_impact` does not prove that
+the class is unused.
+
 ## Edge
 
 An edge is a relationship between nodes: calls, framework entrypoints, route links, HTTP calls, imports, and other detected dependencies.
@@ -87,6 +94,8 @@ The Python parser reads files line by line (no AST) and resolves a call to an ed
 
 - `self.m()`, `cls.m()`, `super().m()` and methods inherited from a parent class of the project.
 - A constructed instance (`Repo().save()`, `pkg.Repo().save()`), a class (`Repo.build()`), a typed parameter (`repo: Repo`, `Optional[Repo]`), a local assigned from a constructor (`repo = Repo()`) or annotated (`repo: Repo = load()`), a module-level instance (`repo = Repo()` at the top of the file) and an attribute typed by `self.repo = Repo()`, by an annotation or by a typed parameter (`self.repo = repo`).
+- A local assigned from a project function or method with an annotated return (`user = repo.find(1)` with `def find(...) -> User`; also `"User"`, `Optional[User]`, `User | None`).
+- `Order(...)`: the `__init__` of the class or of a project parent, else the `class` node of `Order`.
 - Functions and classes of imported project modules (absolute, relative, `import pkg.sub`, parenthesized lists), including a class a package `__init__.py` re-exports (`from .store import Catalog`).
 - A name bound again by a `for` target, `with ... as`, `except ... as`, tuple unpacking, a comprehension (only on its line) or a plain assignment loses its type.
 
@@ -94,7 +103,7 @@ Anything else is an [unresolved call](#unresolved-calls) (`language: "python"`, 
 
 A method of a native collection or string (`items.append(x)`, `d.get(k)`, `text.split()`) on a receiver with no declared type (an unannotated parameter, a loop variable) counts as an unresolved call: the analyzer does not guess the type from the method name, so a script full of those has a high `unresolvedRatio` that says nothing about project calls. Annotating the parameter (`items: list[str]`) or building the value in the function (`items = []`) removes it.
 
-Imports resolve only to files of the analysis (`scan.include` and `scan.exclude`): a module outside the scan has no node, so a call into it is unresolved, not an edge. Limits: no return-type inference (`def get() -> Repo` does not type `get().save()`), no `typing` aliases, no decorators that change a signature, no dynamic dispatch.
+Imports resolve only to files of the analysis (`scan.include` and `scan.exclude`): a module outside the scan has no node, so a call into it is unresolved, not an edge. Limits: a return annotation types only the variable it is assigned to (`get().save()` stays unresolved), no `typing` aliases, no decorators that change a signature, no dynamic dispatch.
 
 #### Script entrypoints
 

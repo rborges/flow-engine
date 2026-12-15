@@ -30,7 +30,7 @@ use FlowEngine\Domain\Flow\UnresolvedCall;
  * @phpstan-type PyIndex array{
  *   nodes: Node[],
  *   functions: array<string, string>,
- *   classes: array<string, array{methods: array<string, string>, parents: string[], attrs: array<string, ?string>}>,
+ *   classes: array<string, array{methods: array<string, string>, parents: string[], attrs: array<string, ?string>, line: int}>,
  *   imports: array<string, array{module: string, name: ?string}>,
  *   signatureEnd: array<int, int>,
  *   shadowedRoutes: array<int, string>,
@@ -169,7 +169,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
         $unresolved = [];
 
         return [
-            'nodes' => $this->withServedPaths($context),
+            'nodes' => [...$this->withServedPaths($context), ...$this->classNodes($context)],
             'edges' => $this->collectEdges($lines, $context, $unresolved),
             'unresolved' => $unresolved,
             'diagnostics' => $context['index']['diagnostics'],
@@ -299,6 +299,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
                     'methods' => [],
                     'parents' => $this->parentNames($currentClassParents),
                     'attrs' => [],
+                    'line' => $lineNo,
                 ];
                 continue;
             }
@@ -843,6 +844,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $isFunctionLocal = $functionScopeIndent !== null && $indent > $functionScopeIndent;
                 $isNestedClass = $currentClass !== null && $classIndent !== null && $indent > $classIndent;
                 if ($isFunctionLocal || $isNestedClass) {
+                    if ($isFunctionLocal) {
+                        $localTypes[$m[1]] = null;
+                    }
                     $ignoredScopeIndent = $indent;
                     $pendingPropertyAccessor = null;
                     continue;
@@ -1087,11 +1091,16 @@ final class PythonParser implements FileParser, ProjectScopeAware
             $this->resolveReceiverCall($call['receiver'], $call['method'], $currentClass, $context, $types, $calls, $unresolved);
         }
 
+        $isShadowedClass = static fn(string $name, string $target): bool => array_key_exists($name, $types)
+            && str_ends_with($target, '::' . Node::CLASS_MEMBER);
         // helper() / Repo() / imported()
         if (preg_match_all('/(?<![\w.])([A-Za-z_]\w*)\s*\(/', $code, $ms)) {
             foreach ($ms[1] as $called) {
                 $local = $this->callableIn($context, $called);
                 if ($local !== null) {
+                    if ($isShadowedClass($called, $local)) {
+                        continue;
+                    }
                     $calls[] = ['to' => $local, 'label' => $called, 'type' => 'py_call'];
                     continue;
                 }
@@ -1109,7 +1118,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 }
 
                 $target = $imported['symbol'] !== null ? $this->callableIn($imported['context'], $imported['symbol']) : null;
-                if ($target !== null) {
+                if ($target !== null && !$isShadowedClass($called, $target)) {
                     $calls[] = ['to' => $target, 'label' => $called, 'type' => 'py_import_call'];
                 }
             }
@@ -1519,7 +1528,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             if (count($segments) > 1 && isset($index['imports'][$receiver])) {
                 $imported = $this->resolveImport($receiver, $context);
                 if ($imported !== null && $imported['symbol'] === null) {
-                    $target = $this->callableIn($imported['context'], $method);
+                    $target = $this->exportedCallable($imported['context'], $method);
                     if ($target !== null) {
                         $calls[] = $edge($target, 'py_import_call');
                     }
@@ -1532,7 +1541,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             if (count($segments) === 1) {
                 $imported = $this->resolveImport($first, $context);
                 if ($imported !== null && $imported['symbol'] === null) {
-                    $target = $this->callableIn($imported['context'], $method);
+                    $target = $this->exportedCallable($imported['context'], $method);
                     if ($target !== null) {
                         $calls[] = $edge($target, 'py_import_call');
                     }
@@ -1625,15 +1634,69 @@ final class PythonParser implements FileParser, ProjectScopeAware
     }
 
     /**
-     * Node id of a function, or of a class constructor, defined in the given file.
+     * Node id of a function, or of what constructs a class, defined in the given file.
      *
      * @param PyContext $context
      */
     private function callableIn(array $context, string $name): ?string
     {
         return $context['index']['functions'][$name]
-            ?? $context['index']['classes'][$name]['methods']['__init__']
-            ?? null;
+            ?? (isset($context['index']['classes'][$name]) ? $this->constructorOf($context, $name) : null);
+    }
+
+    /**
+     * Like callableIn, plus a class the module only imports (a package `__init__` re-exporting it).
+     *
+     * @param PyContext $module
+     */
+    private function exportedCallable(array $module, string $name): ?string
+    {
+        $target = $this->callableIn($module, $name);
+        $class = $target === null ? $this->classInModule($module, $name) : null;
+
+        return $class !== null ? $this->constructorOf($class['context'], $class['class']) : $target;
+    }
+
+    /**
+     * The `__init__` of the class or of a project parent, else the node of the class itself.
+     *
+     * @param PyContext $context
+     */
+    private function constructorOf(array $context, string $class): string
+    {
+        return $this->methodOf(['context' => $context, 'class' => $class], '__init__') ?? $this->classNode($context, $class)->id();
+    }
+
+    /**
+     * Classes no `__init__` of the project constructs (schema, dataclass, enum, exception).
+     *
+     * @param PyContext $context
+     * @return Node[]
+     */
+    private function classNodes(array $context): array
+    {
+        $nodes = [];
+        foreach (array_keys($context['index']['classes']) as $class) {
+            if ($this->methodOf(['context' => $context, 'class' => $class], '__init__') === null) {
+                $nodes[] = $this->classNode($context, $class);
+            }
+        }
+
+        return $nodes;
+    }
+
+    /** @param PyContext $context */
+    private function classNode(array $context, string $class): Node
+    {
+        return $this->nodeFactory->create(
+            $this->moduleNameFromPath($context['file']) . '.' . $class,
+            Node::CLASS_MEMBER,
+            $context['file'],
+            $context['index']['classes'][$class]['line'],
+            'python',
+            null,
+            Node::TYPE_CLASS
+        );
     }
 
     /**
@@ -2401,8 +2464,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
     {
         $names = [];
         foreach ($this->splitTopLevel($rawParents) as $part) {
-            $part = trim($part);
-            // `metaclass=ABCMeta` and generics are not parents to look methods up in.
+            // `Base[User]` inherits from `Base`; `metaclass=ABCMeta` is not a parent to look methods up in.
+            $part = (string) preg_replace('/\s*\[.*\]$/s', '', trim($part));
             if ($part !== '' && preg_match('/^[A-Za-z_][\w.]*$/', $part)) {
                 $names[] = $part;
             }

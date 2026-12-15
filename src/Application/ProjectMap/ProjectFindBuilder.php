@@ -163,7 +163,7 @@ final class ProjectFindBuilder
         ?string $type,
         int $limit
     ): array {
-        /** @var array<string, array{rank: int, position: int, nodeIds: string[], group: array{type: string, id: string, file: string, line: ?int, methods: string[], fan_in: int}}> $groups */
+        /** @var array<string, array{rank: int, position: int, nodeIds: string[], group: array{type: string, id: string, file: string, line: ?int, methods: string[], fan_in: int, class_node?: string}}> $groups */
         $groups = [];
 
         foreach ($flow->nodes() as $node) {
@@ -192,7 +192,9 @@ final class ProjectFindBuilder
             $groups[$classKey]['rank'] = min($groups[$classKey]['rank'], $rank);
 
             $method = $node->method();
-            if (!in_array($method, $groups[$classKey]['group']['methods'], true)) {
+            if ($node->type() === Node::TYPE_CLASS) {
+                $groups[$classKey]['group']['class_node'] = $node->id();
+            } elseif (!in_array($method, $groups[$classKey]['group']['methods'], true)) {
                 $groups[$classKey]['group']['methods'][] = $method;
             }
 
@@ -296,7 +298,7 @@ final class ProjectFindBuilder
             $ranks[] = SymbolQueryMatcher::rank($query, $node->class(), $language);
         }
 
-        if ($type === null || $type === 'method') {
+        if (($type === null || $type === 'method') && $node->type() !== Node::TYPE_CLASS) {
             $ranks[] = SymbolQueryMatcher::rank($query, $node->method(), $language);
         }
 

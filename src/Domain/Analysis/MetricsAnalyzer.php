@@ -3,6 +3,7 @@
 namespace FlowEngine\Domain\Analysis;
 
 use FlowEngine\Domain\Contracts\Flow;
+use FlowEngine\Domain\Flow\Node;
 
 /**
  * Analisa métricas de complexidade do grafo de dependências.
@@ -78,7 +79,7 @@ final class MetricsAnalyzer
     {
         $hotspots = [];
 
-        foreach ($this->flow->nodes() as $node) {
+        foreach ($this->measuredNodes() as $node) {
             $metrics = $this->metricsFor($node->id());
 
             if ($metrics->isHotspot()) {
@@ -123,7 +124,7 @@ final class MetricsAnalyzer
     {
         $allMetrics = array_map(
             fn($node) => $this->metricsFor($node->id()),
-            $this->flow->nodes()
+            $this->measuredNodes()
         );
 
         $fanIns = array_map(fn($m) => $m->fanIn, $allMetrics);
@@ -138,6 +139,16 @@ final class MetricsAnalyzer
             'maxFanOut' => count($fanOuts) > 0 ? max($fanOuts) : 0,
             'hotspotCount' => count($this->hotspots()),
         ];
+    }
+
+    /**
+     * Uma classe muito instanciada (uma exceção, um schema) não é código acoplado a refatorar.
+     *
+     * @return Node[]
+     */
+    private function measuredNodes(): array
+    {
+        return array_values(array_filter($this->flow->nodes(), static fn(Node $n): bool => $n->type() !== Node::TYPE_CLASS));
     }
 
     /**

@@ -121,7 +121,7 @@ class Api:
         return 1
 PY);
 
-        self::assertSame(['python:main.Api::read', 'python:main.Api::other'], $this->ids($result));
+        self::assertSame(['python:main.Api::read', 'python:main.Api::other', 'python:main.Api::__class'], $this->ids($result));
         self::assertSame('/x', $result['nodes'][0]->metadata()['http_path'] ?? null);
         self::assertSame(['python:main.Api::read > python:main.Api::other'], $this->edges($result));
     }

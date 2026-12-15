@@ -1,4 +1,4 @@
-from accounts import Accounts
+from accounts import Accounts, Receipt
 
 
 class Billing:
@@ -12,3 +12,9 @@ class Billing:
     def finish_untyped(self, key):
         account = self.accounts.search(key)
         return account.close()
+
+    def receipt(self):
+        return Receipt(total=1)
+
+    def show(self, receipt: Receipt):
+        return receipt

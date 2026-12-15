@@ -33,5 +33,8 @@
   ],
   "python:accounts.Accounts::search": [
     "python:billing.Billing::finish_untyped"
+  ],
+  "python:accounts.Receipt::__class": [
+    "python:billing.Billing::receipt"
   ]
 }

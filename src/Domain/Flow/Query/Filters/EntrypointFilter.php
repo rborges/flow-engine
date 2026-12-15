@@ -3,6 +3,7 @@
 namespace FlowEngine\Domain\Flow\Query\Filters;
 
 use FlowEngine\Domain\Flow\Flow;
+use FlowEngine\Domain\Flow\Node;
 use FlowEngine\Domain\Flow\NodeCollection;
 
 /**
@@ -36,7 +37,8 @@ final class EntrypointFilter
         // Filtrar nodes que NÃO aparecem como targets
         $filtered = [];
         foreach ($nodes->all() as $node) {
-            if (!isset($calledNodes[$node->id()])) {
+            // Uma classe sem quem a instancie não é algo que se executa.
+            if (!isset($calledNodes[$node->id()]) && $node->type() !== Node::TYPE_CLASS) {
                 $filtered[] = $node;
             }
         }

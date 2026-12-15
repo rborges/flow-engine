@@ -28,6 +28,12 @@ final class Node
     /** Arquivo com código executável de topo (script procedural). */
     public const TYPE_FILE = 'file';
 
+    /** Classe sem construtor no projeto (Python): o alvo de quem a instancia. */
+    public const TYPE_CLASS = 'class';
+
+    /** Membro sintético do id de um nó TYPE_CLASS. */
+    public const CLASS_MEMBER = '__class';
+
     private ?NodeVisibility $visibility = null;
 
     /**
@@ -112,6 +118,7 @@ final class Node
      * - method:   Class::method            (PHP) / lang:Class::method (demais)
      * - function: func:Namespace\nome      (classe vazia = função global)
      * - file:     file:caminho/relativo.php
+     * - class:    lang:Class::__class
      *
      * IMPORTANTE: Este ID deve ser único dentro de um Flow.
      * Duplicatas indicam problema no scan ou na estrutura do projeto.
@@ -140,7 +147,7 @@ final class Node
     }
 
     /**
-     * Tipo do nó: method, function ou file.
+     * Tipo do nó: method, function, file ou class.
      *
      * @api
      */

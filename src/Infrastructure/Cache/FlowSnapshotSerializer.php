@@ -186,7 +186,7 @@ final class FlowSnapshotSerializer implements FlowSnapshotExporterPort
                 || (isset($node['metadata']) && !is_array($node['metadata']))
                 || !in_array($node['visibility'], [NodeVisibility::PUBLIC, NodeVisibility::HIDDEN], true)
                 || $node['isPublic'] !== ($node['visibility'] === NodeVisibility::PUBLIC)
-                || (isset($node['type']) && !in_array($node['type'], [Node::TYPE_METHOD, Node::TYPE_FUNCTION, Node::TYPE_FILE], true))
+                || (isset($node['type']) && !in_array($node['type'], [Node::TYPE_METHOD, Node::TYPE_FUNCTION, Node::TYPE_FILE, Node::TYPE_CLASS], true))
                 || (isset($node['qualifier']) && !is_string($node['qualifier']))
                 || $node['id'] !== $this->expectedNodeId($node)
                 || isset($nodeIds[$node['id']])

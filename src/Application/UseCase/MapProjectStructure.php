@@ -6,6 +6,7 @@ use FlowEngine\Application\UseCase\DTO\ProjectMapDTO;
 use FlowEngine\Domain\Analysis\CycleDetector;
 use FlowEngine\Domain\Analysis\MetricsAnalyzer;
 use FlowEngine\Domain\Contracts\FlowRepository;
+use FlowEngine\Domain\Flow\Node;
 
 final class MapProjectStructure
 {
@@ -77,7 +78,7 @@ final class MapProjectStructure
         $entrypoints = [];
         foreach ($nodes as $node) {
             $fanIn = $fanInMap[$node->id()] ?? 0;
-            if ($fanIn === 0) {
+            if ($fanIn === 0 && $node->type() !== Node::TYPE_CLASS) {
                 $entrypoints[] = $node->id();
             }
         }

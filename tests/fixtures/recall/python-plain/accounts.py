@@ -1,3 +1,6 @@
+from dataclasses import dataclass
+
+
 class Account:
     def close(self):
         return 1
@@ -9,3 +12,8 @@ class Accounts:
 
     def search(self, key):
         return None
+
+
+@dataclass
+class Receipt:
+    total: int

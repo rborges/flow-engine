@@ -208,6 +208,9 @@ final class ProjectMapBuilder
         if ($node->type() === Node::TYPE_FILE) {
             return ScriptEntrypointClassifier::typeFor($node);
         }
+        if ($node->type() === Node::TYPE_CLASS) {
+            return 'custom';
+        }
 
         $meta = $node->metadata() ?? [];
         $entrypointType = $meta['entrypoint_type'] ?? null;
