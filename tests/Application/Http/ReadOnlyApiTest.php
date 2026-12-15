@@ -30,6 +30,22 @@ final class ReadOnlyApiTest extends TestCase
         $this->assertSame('ok', $response['body']['status']);
     }
 
+    public function test_a_project_without_configuration_is_analyzed_and_the_answer_says_so(): void
+    {
+        $this->tmpDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'flow-engine-api-no-config-' . uniqid('', true);
+        mkdir($this->tmpDir . '/app', 0777, true);
+        file_put_contents($this->tmpDir . '/app/main.py', "def run():\n    return 1\n");
+        $api = new ReadOnlyApi($this->tmpDir);
+
+        foreach (['nodes', 'flow', 'metrics', 'orphans', 'architecture', 'context', 'bugs'] as $endpoint) {
+            $body = $api->handle('GET', '/api/v1/' . $endpoint)['body'];
+            $this->assertStringContainsString('flow-engine.json not found: using', implode("\n", $body['warnings'] ?? []), $endpoint);
+        }
+        $this->assertSame(1, $api->handle('GET', '/api/v1/flow')['body']['nodeCount']);
+        $this->assertArrayNotHasKey('warnings', $api->handle('GET', '/health')['body']);
+        $this->assertArrayNotHasKey('warnings', (new ReadOnlyApi($this->exampleProjectPath()))->handle('GET', '/api/v1/nodes')['body']);
+    }
+
     public function test_metrics_endpoint_returns_report(): void
     {
         $api = new ReadOnlyApi($this->exampleProjectPath());

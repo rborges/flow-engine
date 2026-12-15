@@ -22,6 +22,7 @@ use Throwable;
 final class ReadOnlyApi
 {
     private ?Container $container = null;
+    private bool $isProjectAnswer = false;
 
     public function __construct(
         private string $projectPath
@@ -856,6 +857,13 @@ final class ReadOnlyApi
      */
     private function ok(array $data): array
     {
+        // O projeto analisado sem `flow-engine.json` avisa, como na CLI.
+        $warnings = $this->isProjectAnswer ? $this->container()->configResolution()->warnings : [];
+        $this->isProjectAnswer = false;
+        if ($warnings !== []) {
+            $data['warnings'] = [...$warnings, ...(is_array($data['warnings'] ?? null) ? $data['warnings'] : [])];
+        }
+
         return [
             'status' => 200,
             'body' => $data,
@@ -891,6 +899,7 @@ final class ReadOnlyApi
     private function analyze(): void
     {
         $this->container()->analyzeProject()->execute();
+        $this->isProjectAnswer = true;
     }
 
     private function container(): Container

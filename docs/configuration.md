@@ -2,6 +2,8 @@
 
 Flow Engine reads `flow-engine.json` from the project being analyzed. This file tells the engine what to scan, how to resolve symbols, and how your code maps to architectural layers.
 
+Without the file, the CLI and the HTTP API analyze the project with the configuration `init` would create, kept in memory, and warn about it. The MCP server has its own inference (see [MCP](mcp.md)). Create the file to choose the folders and to set layers, entrypoints and the other options.
+
 Create one on Windows PowerShell:
 
 ```powershell

@@ -128,6 +128,8 @@ final class Container
     private ProjectConfig $config;
     private ProjectContext $context;
     private ConfigResolution $configResolution;
+    /** @var string[] */
+    private array $configWarnings;
     private AstFlowRepository $flowRepository;
     private string $analysisContext;
     private ?FlowCache $flowCache = null;
@@ -166,6 +168,8 @@ final class Container
         $this->config = $bootstrap->config;
         $this->context = $bootstrap->context;
         $this->configResolution = $bootstrap->configResolution;
+        // Com inferência, quem chama (MCP) publica os avisos da resolução.
+        $this->configWarnings = $allowReadOnlyInference ? [] : $bootstrap->configResolution->warnings;
 
         /* 3. Framework detection */
         $frameworkDetector = new DefaultFrameworkDetector();
@@ -184,6 +188,10 @@ final class Container
         $this->analysisContext = $framework->value();
         if ($pythonScriptEntries !== []) {
             $this->analysisContext .= '|python-scripts:' . DockerScriptEntrypoints::fingerprint($pythonScriptEntries, $pythonScriptStarters);
+        }
+        // Sem arquivo, a configuração gerada muda com o projeto, e o fingerprint do `flow-engine.json` não vê isso.
+        if ($this->configWarnings !== []) {
+            $this->analysisContext .= '|generated-config:' . hash('sha256', implode("\n", $this->configWarnings));
         }
         // Go imports resolve against the module path of go.mod, which is not a scanned source.
         if (in_array('go', array_map('strtolower', $this->context->extensions()), true)) {
@@ -355,6 +363,7 @@ final class Container
     public function analysisWarnings(): array
     {
         $warnings = array_merge(
+            $this->configWarnings,
             $this->flowRepository->scanWarnings(),
             $this->flowRepository->cacheWarnings(),
             $this->flowRepository->analysisWarnings(),

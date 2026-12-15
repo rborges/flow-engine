@@ -19,6 +19,7 @@ final class AnalysisWarningsCliTest extends TestCase
         $this->project = $this->tmp . '/project';
         $this->state = $this->tmp . '/state';
         mkdir($this->project . '/src', 0777, true);
+        file_put_contents($this->project . '/flow-engine.json', '{"version": "1.0", "context": {"type": "composer"}, "scan": {"include": ["src"], "extensions": ["php"]}}');
         file_put_contents(
             $this->project . '/src/A.php',
             "<?php\nnamespace App;\nclass A { public function a(): void {} }\n"

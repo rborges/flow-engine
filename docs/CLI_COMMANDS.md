@@ -147,11 +147,14 @@ markdown output keeps stdout untouched and writes one `WARNING: ...` line per wa
 A scan that finds no source file in the configured scope but sees code elsewhere in the project
 says so, instead of returning an empty graph:
 `0 nodes from 1 source files (found outside the scan scope: 1 .py); check context.type/scan.include.`
-The usual cause is a project without `flow-engine.json` (`init` creates one) or with the wrong
-`context.type`, `scan.include` or `scan.extensions`.
+The usual cause is a `flow-engine.json` with the wrong `context.type`, `scan.include` or
+`scan.extensions`.
 
-An empty graph always carries one warning that names the cause. Without `flow-engine.json` the
-scan falls back to `scan.include: ["src"]`; when no `scan.include` entry exists and nothing was
+A project without `flow-engine.json` is analyzed with the configuration `init` would create, kept in
+memory, and a warning says which folders and extensions were used:
+``flow-engine.json not found: using the configuration `init` would create (scan.include: app; scan.extensions: py). Run `init` to save and adjust it.``
+
+An empty graph always carries one warning that names the cause. When no `scan.include` entry exists and nothing was
 scanned, the warning says
 ``scan.include path not found: 'src' (under /path/to/project); nothing was scanned. Fix scan.include in flow-engine.json, or run `init` to create one.``
 When the entries exist but hold no source file of `scan.extensions`, it says

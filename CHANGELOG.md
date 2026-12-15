@@ -2,6 +2,7 @@
 
 ## Unreleased - Reliability hardening
 
+- CLI, HTTP API and `appmap`: a project without `flow-engine.json` is analyzed with the configuration `init` would create, in memory, with a warning that names the folders and extensions used. Before, only PHP files under `src` were read and most projects got an empty graph. A project with the file does not change.
 - `impact`: the output adds `fanInIsLowerBound`, `inferredCallers`, `possibleCallers` and `possibleCallersTotal`, as `impact-report` and `change-risk` already did; a method reached only by unresolved calls used to show an empty `upstream` with no warning.
 - `appmap`: calls of an axios client (`const api = axios.create({ baseURL })`, then `api.post("orders/")`, in the same file or imported) are `http` integration edges, with the method, the path and the client; before, only a full URL in the code was. With the base URL in an environment variable, the host comes from the `.env` examples; without it, `toService` is inferred from the routes that the calls of the client have in common and marked `metadata.toServiceBy: routes`. See `docs/appmap.md`.
 - `init`: a project without any manifest takes its language from the source files (the most common one is the `context.type`, the extensions of the others are kept) instead of always getting the PHP template, which left Python and JavaScript folders with zero nodes. A project with its own `.php` files and an empty folder keep the PHP configuration.
