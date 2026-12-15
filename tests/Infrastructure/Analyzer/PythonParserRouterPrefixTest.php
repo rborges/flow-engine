@@ -52,6 +52,18 @@ final class PythonParserRouterPrefixTest extends TestCase
             'same local name in two factories' => [['main.py' => "from api.users import router as users\n\ndef one():\n    api = APIRouter(prefix='/one')\n    api.include_router(users)\n\ndef two():\n    api = APIRouter(prefix='/two')\n    return api\n"], '/users/{id}'],
             'parent router built by a function' => [['main.py' => "from api.users import router as users\n\napi = build_router()\napi.include_router(users, prefix='/v1')\n"], '/users/{id}'],
             'parent router from outside the project' => [['main.py' => "from shared.http import api_router\nfrom api.users import router as users\n\napi_router.include_router(users, prefix='/v1')\n"], '/users/{id}'],
+            'parent router as annotated parameter' => [['main.py' => "from api.users import router as users\n\ndef register(api: APIRouter):\n    api.include_router(users, prefix='/v1')\n"], '/users/{id}'],
+            'annotated parent router' => [['main.py' => "from api.users import router as users\n\napi: APIRouter = build()\napi.include_router(users, prefix='/v1')\n"], '/users/{id}'],
+            'parent router built in another file' => [[
+                'base.py' => "base = build_router()\n",
+                'main.py' => "from base import base\nfrom api.users import router as users\n\nbase.include_router(users, prefix='/v1')\n",
+            ], '/users/{id}'],
+            'application of another file' => [[
+                'base.py' => "from fastapi import FastAPI\n\napp = FastAPI()\n",
+                'main.py' => "from base import app\nfrom api.users import router as users\n\napp.include_router(users, prefix='/v1')\n",
+            ], '/v1/users/{id}'],
+            'same name in the module and in a function' => [['main.py' => "from api.users import router as users\n\napi = APIRouter(prefix='/one')\n\ndef create():\n    api = APIRouter(prefix='/two')\n    api.include_router(users)\n"], '/users/{id}'],
+            'application and router with the same name' => [['main.py' => "from api.users import router as users\n\napi = FastAPI()\napi.include_router(users)\n\ndef create():\n    api = APIRouter(prefix='/x')\n    return api\n"], '/users/{id}'],
             'application built by a function' => [['main.py' => "from api.users import router as users\n\napp = create_app()\napp.include_router(users, prefix='/api')\n"], '/api/users/{id}'],
             'application as parameter' => [['main.py' => "from api.users import router as users\n\ndef register(app):\n    app.include_router(users, prefix='/api')\n"], '/api/users/{id}'],
             'module attribute' => [['main.py' => "from api import users\n\napp.include_router(users.router, prefix='/api')\n"], '/api/users/{id}'],

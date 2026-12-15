@@ -39,7 +39,7 @@ use FlowEngine\Domain\Flow\UnresolvedCall;
  *   moduleVars: array<string, ?string>,
  *   routers: array<string, ?string>,
  *   routes: array<int, array{router: string, prefix: ?string, path: string}>,
- *   routerMounts: array<int, array{parent: string, parentIsRouter: bool, child: string, prefix: ?string}>,
+ *   routerMounts: array<int, array{parent: string, child: string, prefix: ?string}>,
  *   mainId: ?string,
  *   scriptEntry: bool,
  *   diagnostics: array<int, array{line: int, text: string}>
@@ -461,7 +461,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             'paramTypes' => $paramTypes,
             'paramNames' => $paramNames,
             'moduleVars' => $moduleVars,
-            'routers' => $routerPrefixes + $this->localRouters($lines),
+            'routers' => $this->localRouters($lines, $moduleVars, $routerPrefixes) + $routerPrefixes,
             'routes' => $routes,
             'routerMounts' => $this->mountStatements($lines),
             'mainId' => $mainId,
@@ -1722,8 +1722,8 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 $this->routerMounts[$child['key']][] = [
                     'prefix' => $mount['prefix'],
                     'parent' => $parent['key'] ?? null,
-                    // Not a known router: the application, unless the name says it is a router that cannot be read.
-                    'parentPrefix' => $parent !== null ? $parent['prefix'] : ($mount['parentIsRouter'] ? null : ''),
+                    // Not a known router: the application, unless the code says it is a router that cannot be read.
+                    'parentPrefix' => $parent !== null ? $parent['prefix'] : ($this->mayBeRouter($mount['parent'], $context) ? null : ''),
                 ];
             }
         }
@@ -1765,6 +1765,42 @@ final class PythonParser implements FileParser, ProjectScopeAware
         return $module !== null ? $this->routerNamed($import['name'], $module, $depth + 1) : null;
     }
 
+    /**
+     * Whether a name that is not a known `APIRouter` still is a router: by its name, its annotation
+     * or the function that builds it, here or in the file it is imported from.
+     *
+     * @param PyContext $context
+     */
+    private function mayBeRouter(string $name, array $context, int $depth = 0): bool
+    {
+        if (stripos($name, 'router') !== false) {
+            return true;
+        }
+
+        $dot = strrpos($name, '.');
+        if ($dot !== false) {
+            $module = $this->resolveImport(substr($name, 0, $dot), $context);
+
+            return $module !== null && $depth < self::MAX_RESOLUTION_DEPTH
+                && $this->mayBeRouter(substr($name, $dot + 1), $module['context'], $depth + 1);
+        }
+
+        $isRouter = '/(?<![\w.])' . $name . '\s*(?::\s*["\']?(?:\w+\.)*APIRouter\b|(?::[^=]+)?=(?!=)\s*[\w.]*router\w*\s*\()/i';
+        foreach ($this->readLines($context['file']) ?? [] as $line) {
+            if (preg_match($isRouter, $this->stripComment((string) $line)) === 1) {
+                return true;
+            }
+        }
+
+        $import = $context['index']['imports'][$name] ?? null;
+        $file = $import !== null && $import['name'] !== null && $depth < self::MAX_RESOLUTION_DEPTH
+            ? $this->resolveModuleFile($import['module'], $context['file'], $context['index']['mainId'] !== null)
+            : null;
+        $module = $file !== null ? $this->contextFor($file) : null;
+
+        return $module !== null && $this->mayBeRouter($import['name'], $module, $depth + 1);
+    }
+
     /** @param PyContext $context */
     private function routerKey(array $context, string $name): string
     {
@@ -1782,7 +1818,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
      * `parent.include_router(child, prefix="/x")` statements of a file, at any indentation.
      *
      * @param string[] $lines
-     * @return array<int, array{parent: string, parentIsRouter: bool, child: string, prefix: ?string}>
+     * @return array<int, array{parent: string, child: string, prefix: ?string}>
      */
     private function mountStatements(array $lines): array
     {
@@ -1799,8 +1835,7 @@ final class PythonParser implements FileParser, ProjectScopeAware
             $arguments = $this->callArguments($this->readBracketedStatement($lines, $idx)['text'], 'include_router');
             $child = $arguments['router'] ?? $arguments[0] ?? '';
             if (preg_match('/^[\w.]+$/', $child)) {
-                $builtBy = preg_grep('/^\s*' . preg_quote($m[1], '/') . '\s*=(?!=)\s*[\w.]*router\w*\s*\(/i', $lines) ?: [];
-                $mounts[] = ['parent' => $m[1], 'parentIsRouter' => $builtBy !== [] || stripos($m[1], 'router') !== false, 'child' => $child, 'prefix' => $this->literalPrefix($arguments)];
+                $mounts[] = ['parent' => $m[1], 'child' => $child, 'prefix' => $this->literalPrefix($arguments)];
             }
         }
 
@@ -1809,12 +1844,14 @@ final class PythonParser implements FileParser, ProjectScopeAware
 
     /**
      * Routers created inside a function (an application factory), by name. Two functions that give
-     * the name different prefixes leave it unknown.
+     * the name different prefixes, or a module that binds it to something else, leave it unknown.
      *
      * @param string[] $lines
+     * @param array<string, ?string> $moduleVars
+     * @param array<string, ?string> $moduleRouters
      * @return array<string, ?string>
      */
-    private function localRouters(array $lines): array
+    private function localRouters(array $lines, array $moduleVars, array $moduleRouters): array
     {
         $routers = [];
         $insideString = null;
@@ -1827,7 +1864,9 @@ final class PythonParser implements FileParser, ProjectScopeAware
                 continue;
             }
             $prefix = $this->literalPrefix($this->callArguments($this->readBracketedStatement($lines, $idx)['text'], 'APIRouter'));
-            $routers[$m[1]] = array_key_exists($m[1], $routers) && $routers[$m[1]] !== $prefix ? null : $prefix;
+            $isAmbiguous = (array_key_exists($m[1], $routers) && $routers[$m[1]] !== $prefix)
+                || (array_key_exists($m[1], $moduleVars) && ($moduleRouters[$m[1]] ?? null) !== $prefix);
+            $routers[$m[1]] = $isAmbiguous ? null : $prefix;
         }
 
         return $routers;
