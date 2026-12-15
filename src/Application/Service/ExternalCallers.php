@@ -52,7 +52,7 @@ final class ExternalCallers
     /**
      * Chamadas do appmap que chegam a um nó deste serviço (`toService` = serviço cuja `root` é o projeto).
      *
-     * @return array<int, array{target: string, source: string, caller: ?string, callerNode: ?string}>
+     * @return array<int, array{target: string, source: string, caller: ?string, callerNode: ?string, inferred?: true}>
      */
     public static function fromAppMapFile(string $path, string $projectRoot): array
     {
@@ -67,7 +67,7 @@ final class ExternalCallers
 
     /**
      * @param array<string, mixed> $data payload do `appmap` (com ou sem o envelope `appmap`)
-     * @return array<int, array{target: string, source: string, caller: ?string, callerNode: ?string}>
+     * @return array<int, array{target: string, source: string, caller: ?string, callerNode: ?string, inferred?: true}>
      */
     public static function fromAppMap(array $data, string $projectRoot): array
     {
@@ -92,7 +92,7 @@ final class ExternalCallers
                 'source' => self::SOURCE_APPMAP,
                 'caller' => is_string($edge['fromService'] ?? null) ? $edge['fromService'] : null,
                 'callerNode' => is_string($edge['fromNode'] ?? null) ? $edge['fromNode'] : null,
-            ];
+            ] + (isset($edge['metadata']['toServiceBy']) || isset($edge['metadata']['toNodeBy']) ? ['inferred' => true] : []);
         }
 
         return $callers;

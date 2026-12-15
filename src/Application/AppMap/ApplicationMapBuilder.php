@@ -8,13 +8,12 @@ final class ApplicationMapBuilder
 {
     public const SCHEMA_VERSION = '2.0';
 
-    private const TRAILING_PARAM = '{/}';
-
     private IntegrationDetector $detector;
     private LaravelRouteCollector $laravelRoutes;
     private DjangoRouteCollector $djangoRoutes;
     private ExpressRouteCollector $expressRoutes;
     private GitRevisionReader $revisions;
+    private ClientServiceMatcher $clientServices;
     /** @var array<string, array<string, string>> */
     private array $fileNodes = [];
 
@@ -28,6 +27,7 @@ final class ApplicationMapBuilder
         $this->djangoRoutes = new DjangoRouteCollector();
         $this->expressRoutes = new ExpressRouteCollector();
         $this->revisions = $revisions ?? new GitRevisionReader();
+        $this->clientServices = new ClientServiceMatcher();
     }
 
     /**
@@ -65,6 +65,7 @@ final class ApplicationMapBuilder
 
         foreach ($services as $service) {
             $calls = $this->detector->detect($service->flow, $service->root, $service->files);
+            $clientServices = $this->servicesOfClients($calls, $endpoints, $hostnameToService);
 
             foreach ($calls as $call) {
                 $toService = null;
@@ -122,13 +123,31 @@ final class ApplicationMapBuilder
                     }
                 }
 
-                $toNode = null;
-                if ($call->type === 'http' && $toService !== null && isset($serviceByName[$toService])) {
-                    $toNode = $this->matchEndpoint($call->metadata, $endpoints[$toService])
-                        ?? $this->matchLegacyFile($call->metadata, $serviceByName[$toService]);
+                $edge = $call->toArray();
+                $route = $call->metadata;
+                // Caminho que começa com variável pode ser URL completa de outro servidor.
+                $hasBase = isset($call->metadata['client']) && !str_starts_with($call->target, '{*}');
+                $byRoutes = $hasBase ? $clientServices[$call->metadata['client']] ?? null : null;
+                if ($byRoutes !== null) {
+                    $route['path'] = $byRoutes['prefix'] . $route['path'];
+                    if ($toService === null) {
+                        $toService = $byRoutes['service'];
+                        $edge['metadata']['toServiceBy'] = 'routes';
+                    }
+                } elseif (($call->metadata['baseUrl'] ?? '') === 'env') {
+                    $route['path'] = ''; // O caminho da base não é conhecido: não dá para escolher a rota.
                 }
 
-                $edges[] = array_merge($call->toArray(), [
+                $toNode = null;
+                if ($call->type === 'http' && $toService !== null && isset($serviceByName[$toService])) {
+                    $toNode = $this->matchEndpoint($route, $endpoints[$toService])
+                        ?? $this->matchLegacyFile($call->metadata, $serviceByName[$toService]);
+                    if ($toNode !== null && $byRoutes !== null) {
+                        $edge['metadata']['toNodeBy'] = 'routes';
+                    }
+                }
+
+                $edges[] = array_merge($edge, [
                     'fromService' => $service->name,
                     'toService' => $toService,
                     'toNode' => $toNode,
@@ -156,10 +175,16 @@ final class ApplicationMapBuilder
                 'to' => $e['toService'],
                 'type' => $e['type'],
                 'count' => 0,
+                'inferred' => true,
             ];
 
             $serviceEdges[$key]['count']++;
+            if (!isset($e['metadata']['toServiceBy'])) {
+                $serviceEdges[$key]['inferred'] = false;
+            }
         }
+        // `inferred` só aparece quando nenhuma chamada tem destino conhecido.
+        $serviceEdges = array_map(static fn (array $e): array => $e['inferred'] ? $e : array_diff_key($e, ['inferred' => true]), $serviceEdges);
         usort($serviceEdges, static fn (array $a, array $b): int =>
             [$a['from'], $a['to'], $a['type']] <=> [$b['from'], $b['to'], $b['type']]);
 
@@ -193,6 +218,45 @@ final class ApplicationMapBuilder
             'inconsistencies'  => $inconsistencies,
             'warnings'         => $this->serviceWarnings($services),
         ];
+    }
+
+    /**
+     * Destino de cada cliente http cuja URL base não está inteira no código: com host conhecido, só o prefixo das
+     * rotas dele; sem host, também o serviço.
+     *
+     * @param IntegrationCall[] $calls
+     * @param array<string, array<int, array{method: string, path: string, handler: string}>> $endpoints
+     * @param array<string, string> $hostnameToService
+     * @return array<string, array{service: string, prefix: string}>
+     */
+    private function servicesOfClients(array $calls, array $endpoints, array $hostnameToService): array
+    {
+        $byClient = [];
+        foreach ($calls as $call) {
+            if (isset($call->metadata['client']) && $call->metadata['baseUrl'] !== 'literal' && !str_starts_with($call->target, '{*}')) {
+                $byClient[$call->metadata['client']][] = $call->metadata;
+            }
+        }
+
+        $services = [];
+        foreach ($byClient as $client => $clientCalls) {
+            $candidates = $endpoints;
+            $host = strtolower($clientCalls[0]['host']);
+            if ($host !== '') {
+                $service = $hostnameToService[$host . ':' . $clientCalls[0]['port']] ?? $hostnameToService[$host] ?? null;
+                $candidates = $service !== null ? [$service => $endpoints[$service]] : [];
+            }
+            $match = $this->clientServices->match(
+                array_map(static fn (array $m): array => ['method' => $m['httpMethod'], 'path' => $m['path']], $clientCalls),
+                $candidates,
+                $host !== ''
+            );
+            if ($match !== null) {
+                $services[$client] = $match;
+            }
+        }
+
+        return $services;
     }
 
     /**
@@ -324,7 +388,7 @@ final class ApplicationMapBuilder
     private function matchEndpoint(array $metadata, array $endpoints): ?string
     {
         $path = (string) ($metadata['path'] ?? '');
-        $call = self::segments($path);
+        $call = RoutePath::segments($path);
         if ($call === []) {
             return null;
         }
@@ -332,7 +396,7 @@ final class ApplicationMapBuilder
 
         // `/propostas/` costuma ser `'/propostas/' . $id`: com barra final, tenta primeiro um parâmetro a mais.
         if (str_ends_with($path, '/')) {
-            $handler = $this->bestEndpoint([...$call, self::TRAILING_PARAM], $method, $endpoints);
+            $handler = $this->bestEndpoint([...$call, RoutePath::TRAILING_PARAM], $method, $endpoints);
             if ($handler !== null) {
                 return $handler;
             }
@@ -354,7 +418,7 @@ final class ApplicationMapBuilder
             if ($method !== null && $epMethod !== $method && $epMethod !== 'ANY') {
                 continue;
             }
-            $score = self::pathScore($call, self::segments($ep['path']));
+            $score = RoutePath::score($call, RoutePath::segments($ep['path']));
             if ($score !== null && $score > $bestScore) {
                 $best = $ep['handler'];
                 $bestScore = $score;
@@ -362,48 +426,6 @@ final class ApplicationMapBuilder
         }
 
         return $best;
-    }
-
-    /**
-     * Literal igual a literal (sem distinguir maiúsculas) vale 2; segmento montado em tempo de execução
-     * (`${x}`, `{x}`) contra `{p}` vale 1 e contra literal, 0; literal contra `{p}`, 0. `{p?}` pode faltar no fim.
-     * O parâmetro da barra final só casa com `{p}`: assim uma URL base `/api/` não cai numa rota literal.
-     *
-     * @param string[] $call
-     * @param string[] $route
-     */
-    private static function pathScore(array $call, array $route): ?int
-    {
-        if (count($call) > count($route)) {
-            return null;
-        }
-        $score = 0;
-        foreach ($route as $i => $segment) {
-            $isParam = str_starts_with($segment, '{') && str_ends_with($segment, '}');
-            if (!isset($call[$i])) {
-                if (!str_ends_with($segment, '?}')) {
-                    return null;
-                }
-                continue;
-            }
-            $runtime = str_contains($call[$i], '{');
-            if ($call[$i] === self::TRAILING_PARAM && !$isParam) {
-                return null;
-            }
-            if ($runtime) {
-                $score += $isParam ? 1 : 0;
-                continue;
-            }
-            if ($isParam) {
-                continue;
-            }
-            if (strcasecmp($segment, $call[$i]) !== 0) {
-                return null;
-            }
-            $score += 2;
-        }
-
-        return $score;
     }
 
     /**
@@ -444,14 +466,6 @@ final class ApplicationMapBuilder
         }
 
         return $index;
-    }
-
-    /**
-     * @return string[]
-     */
-    private static function segments(string $path): array
-    {
-        return array_values(array_filter(explode('/', $path), static fn (string $s): bool => $s !== ''));
     }
 
     // -------------------------------------------------------------------------

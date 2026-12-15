@@ -83,14 +83,14 @@ skipped. The handler is the last argument when it names a function (`fn`, `modul
 
 | Field | Notes |
 |---|---|
-| `type` | `http` (URL literal) or `script` (PHP `exec`/`shell_exec`/`system`/`passthru`/`proc_open` running a `.py` file) |
-| `fromService`, `toService` | `toService` is resolved by hostname (http) or script path (script); `null` when external or unknown |
+| `type` | `http` (URL literal, or a call of an [axios client](#calls-of-an-axios-client)) or `script` (PHP `exec`/`shell_exec`/`system`/`passthru`/`proc_open` running a `.py` file) |
+| `fromService`, `toService` | `toService` is resolved by hostname (http; by routes for an axios client with no known host) or script path (script); `null` when external or unknown |
 | `fromNode` | id of the node containing the call, see below |
 | `toNode` | id of the handler in `toService`, see below; `null` when unresolved and for `script` |
 | `fromFile`, `fromLine` | absolute path and 1-based line |
 | `target` | the raw URL or script path; there is no `metadata.url` |
 | `resolvedPath` | absolute script path when it exists; `null` for http |
-| `metadata` | http: `scheme`, `host`, `port` (`0` when absent), `path`, `query`, `kind`, plus `httpMethod` when the call names it (Dart). script: `command` |
+| `metadata` | http: `scheme`, `host`, `port` (`0` when absent), `path`, `query`, `kind`, plus `httpMethod` when the call names it (Dart, axios). script: `command` |
 
 The field is `fromNode`, not `fromNodeId` (the PHP property name).
 
@@ -111,6 +111,34 @@ the target whose path ends with it (legacy PHP without router). A URL with no pa
 and for well-known CDNs, and `http` otherwise. Asset edges stay in `integrationEdges` but never count in
 `serviceEdges`. URLs inside comments, docblocks and Python docstrings are ignored. URLs are detected in
 PHP, Dart, Python, TypeScript/JavaScript and Go.
+
+### Calls of an axios client
+
+In TypeScript/JavaScript, `api.post("orders/")` is an `http` edge when `api` is a client made with
+`axios.create(...)`, in the same file or imported (relative path, `@/` or `~/`, default export and
+re-exports included), or is `axios` itself. A full URL in the call is recorded by the URL rule, not here.
+`target` is the path as written, after a literal `baseURL`; a part built at runtime is `{*}` and the query
+is dropped. These edges have:
+
+- `metadata.client`: where the client is made, `src/lib/api.ts#api` (`axios` for the library itself);
+- `metadata.baseUrl`: `literal` (has a host), `relative` (`/api`), `env` (environment variables) or `unknown`;
+- `metadata.baseUrlKeys`: the names of the variables, for `env`. When the `.env` examples give them one
+  single address, counting a full URL written next to the variable (except `localhost`), it fills `scheme`, `host` and
+  `port`; otherwise these stay empty;
+- `metadata.toServiceBy`: `routes` when no host is known and `toService` was **inferred** from the routes.
+  All calls of one client are compared with the endpoints of each service, under any common prefix. The
+  service and prefix need at least two distinct calls, half of all of them, and more than any other
+  pair; a tie, even between two prefixes of one service, gives `null`;
+- `metadata.toNodeBy`: `routes` when `toNode` depends on a prefix deduced that way, because the path of
+  the base URL is never read from a variable.
+
+A `serviceEdges` item whose calls are all inferred has `inferred: true`. A path that starts with a variable
+(`${BASE}/orders`) gets no host and no service: it may be a full URL of another server.
+
+Left out: `api.request(...)`, `api({ url })`, a path that comes from a function or from a name declared more
+than once in the file, `require` of a project file, a client kept in a property (`this.api`), received as a
+parameter or whose name the file declares again, and `axios.defaults.baseURL`. The edges exist only in the appmap, not in the graph
+of the project.
 
 ### URLs in configuration files
 
