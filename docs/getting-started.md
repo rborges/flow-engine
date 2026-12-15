@@ -1,6 +1,6 @@
 # Getting Started
 
-This guide assumes you clone Flow Engine once, then point it at the project you want to analyze.
+Install Flow Engine once, then point it at the project you want to analyze.
 
 In examples, replace:
 
@@ -11,10 +11,39 @@ In examples, replace:
 
 Choose one path:
 
+- Docker (recommended): Docker Desktop on Windows/macOS or Docker Engine on Linux. No PHP and no clone.
 - Local PHP: Git, PHP 8.3+, and Composer.
-- Docker: Docker Desktop on Windows/macOS or Docker Engine on Linux.
 
 No API key is required for the core CLI, context export, MCP server, or local API.
+
+## Docker
+
+Build the image from GitHub, at a fixed commit:
+
+```bash
+docker build -t flow-engine "https://github.com/rborges/flow-engine.git#1cdb96d4632ecc8bab3484bcce770a6f53d4592b"
+```
+
+Analyze a Windows project from PowerShell:
+
+```powershell
+docker run --rm -v "C:\dev\my-app:/workspace:ro" flow-engine analyze /workspace
+docker run --rm -v "C:\dev\my-app:/workspace:ro" flow-engine context /workspace --minimal
+```
+
+Analyze a Linux/macOS project:
+
+```bash
+docker run --rm -v "/home/me/my-app:/workspace:ro" flow-engine analyze /workspace
+docker run --rm -v "/home/me/my-app:/workspace:ro" flow-engine context /workspace --minimal
+```
+
+The commands in the next sections use `php bin/engine.php <command> <project>`. With Docker, run the same
+command as below; the volume keeps the analysis cache and the saved baselines (use one per project):
+
+```bash
+docker run --rm -v "${PWD}:/workspace:ro" -v flow-engine-my-app:/state flow-engine <command> /workspace
+```
 
 ## Windows PowerShell
 
@@ -54,28 +83,6 @@ php bin/engine.php init /home/me/my-app
 php bin/engine.php analyze /home/me/my-app
 php bin/engine.php metrics /home/me/my-app
 php bin/engine.php context /home/me/my-app --minimal
-```
-
-## Docker
-
-Build the image from the Flow Engine repository:
-
-```bash
-docker build -t flow-engine .
-```
-
-Analyze a Windows project from PowerShell:
-
-```powershell
-docker run --rm -v "C:\dev\my-app:/workspace:ro" flow-engine analyze /workspace
-docker run --rm -v "C:\dev\my-app:/workspace:ro" flow-engine context /workspace --minimal
-```
-
-Analyze a Linux/macOS project:
-
-```bash
-docker run --rm -v "/home/me/my-app:/workspace:ro" flow-engine analyze /workspace
-docker run --rm -v "/home/me/my-app:/workspace:ro" flow-engine context /workspace --minimal
 ```
 
 ## Inspect Findings

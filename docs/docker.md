@@ -4,11 +4,13 @@ Use Docker when you want to run Flow Engine without installing PHP and Composer 
 
 The image runtime tracks the project requirement in `composer.json`: PHP 8.3+.
 
-Build the image from the Flow Engine repository:
+Build the image from GitHub, at a fixed commit, without cloning the repository:
 
 ```bash
-docker build -t flow-engine .
+docker build -t flow-engine "https://github.com/rborges/flow-engine.git#1cdb96d4632ecc8bab3484bcce770a6f53d4592b"
 ```
+
+To update, build again with a newer commit. From a clone of the repository, use `docker build -t flow-engine .`.
 
 ## Windows PowerShell
 
@@ -79,28 +81,29 @@ Both directories are local runtime data and are ignored by Git.
 
 ## MCP server and the analysis cache
 
-A throwaway container (`--rm`) as root writes its cache to `/root/.cache/flow-engine` and loses it on
-exit, so every MCP session repeats the cold analysis. Run as your user and mount the state:
+The image keeps its state in `/state`. A throwaway container (`--rm`) loses it on exit, so every run repeats
+the cold analysis. Mount a volume to keep it:
 
 ```bash
-docker run --rm -i --user "$(id -u):$(id -g)" -e HOME="$HOME" \
-  -v "$HOME/.cache/flow-engine:$HOME/.cache/flow-engine" \
-  -v "$PWD:/workspace:ro" flow-engine mcp
+docker run --rm -i -v flow-engine-my-app:/state -v "${PWD}:/workspace:ro" flow-engine mcp
 ```
 
-or use `-e FLOW_ENGINE_STATE_DIR=<dir> -v <dir>:<dir>` with a directory writable by the container user.
-Details: [mcp.md](mcp.md#run-in-a-container-without-losing-the-cache).
+The same volume works for the CLI commands. Use one volume per project: the state is kept by path, and two
+projects mounted as `/workspace` would share their snapshots. In Git Bash on Windows, `$PWD` is not a path that
+Docker can mount: use PowerShell. To configure an MCP client or run as your user, see
+[mcp.md](mcp.md#run-with-docker).
 
 ## Notes
 
-- Mount analyzed projects read-only unless a command needs to create `flow-engine.json` or write local snapshots.
-- Use a normal writable mount if you run `init`, `snapshot`, `cleanup`, or other commands that write files.
+- Mount analyzed projects read-only. Only `init` needs a writable mount, to create `flow-engine.json`.
+- `snapshot` and `cleanup` work on `/state`: mount the volume above, or the snapshot is lost with the container.
 - The Compose service includes a healthcheck and bounded JSON-file logs for local API testing.
 
 ## Published image
 
-Each release publishes `ghcr.io/rborges/flow-engine:<version>` and `:latest`, built from this `Dockerfile` (see [releasing](maintainers/releasing.md)):
+No release has been published yet, so there is no image to pull: build it as shown above. Each release will
+publish `ghcr.io/rborges/flow-engine:<version>` and `:latest`, built from this `Dockerfile` (see [releasing](maintainers/releasing.md)):
 
 ```bash
-docker run --rm -v "$PWD:/workspace:ro" ghcr.io/rborges/flow-engine:latest analyze /workspace
+docker run --rm -v "${PWD}:/workspace:ro" ghcr.io/rborges/flow-engine:<version> analyze /workspace
 ```

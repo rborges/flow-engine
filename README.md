@@ -53,73 +53,60 @@ Use Flow Engine to:
 | Change tracking | Snapshots, compare, drift, cleanup, architecture gate |
 | Privacy | No required remote service, API key, telemetry, or account system |
 
-## Install From Source
-
-Windows PowerShell:
-
-```powershell
-git clone https://github.com/rborges/flow-engine.git
-cd flow-engine
-composer install
-php .\bin\engine.php help
-```
-
-Linux/macOS:
-
-```bash
-git clone https://github.com/rborges/flow-engine.git
-cd flow-engine
-composer install
-php bin/engine.php help
-```
-
-Composer package install will be documented once the package is published.
-
 ## Quick Start
 
-Run commands from the Flow Engine directory and replace `<project>` with the project you want to analyze.
+You need Docker, and nothing else: no PHP, no clone, no configuration file. The commands are the same in
+Linux, macOS and Windows PowerShell (not Git Bash).
+
+Build the image once, at a fixed commit:
 
 ```bash
-php bin/engine.php analyze <project>
-php bin/engine.php metrics <project>
-php bin/engine.php cycles <project>
-php bin/engine.php architecture <project>
-php bin/engine.php orphans <project> --audit
-php bin/engine.php context <project> --minimal
+docker build -t flow-engine "https://github.com/rborges/flow-engine.git#1cdb96d4632ecc8bab3484bcce770a6f53d4592b"
 ```
 
-On Windows PowerShell, use `php .\bin\engine.php`.
-
-If you are already inside the project you want to analyze, use `.` as the project path.
-
-## Docker Quick Start
+Run it from the folder of the project you want to analyze. The project is mounted read-only:
 
 ```bash
-docker build -t flow-engine .
-docker run --rm -v "$PWD:/workspace:ro" flow-engine analyze /workspace
-docker run --rm -v "$PWD:/workspace:ro" flow-engine context /workspace --minimal
+docker run --rm -v "${PWD}:/workspace:ro" flow-engine metrics /workspace
+docker run --rm -v "${PWD}:/workspace:ro" flow-engine cycles /workspace
+docker run --rm -v "${PWD}:/workspace:ro" flow-engine context /workspace --minimal
 ```
 
-On Windows PowerShell, use a Windows mount path:
-
-```powershell
-docker run --rm -v "C:\dev\my-app:/workspace:ro" flow-engine analyze /workspace
-```
-
-See [docs/docker.md](docs/docker.md) for Docker Compose and local API examples.
+See [docs/docker.md](docs/docker.md) for updates, the analysis cache, Docker Compose and the local API.
 
 ## MCP Server
 
-Flow Engine can run as a local MCP server so compatible AI clients can inspect the codebase through tools instead of pasted reports.
+Flow Engine can run as a local MCP server so compatible AI clients can inspect the codebase through tools instead of pasted reports. With the image above, add this to the MCP configuration of the client, with the path of your project:
 
-```bash
-export FLOW_ENGINE_BIN="$PWD/bin/engine.php"
-php bin/engine.php mcp
+```json
+{
+  "mcpServers": {
+    "flow-engine": {
+      "type": "stdio",
+      "command": "docker",
+      "args": ["run", "--rm", "-i", "-v", "/home/me/my-app:/workspace:ro", "-v", "flow-engine-my-app:/state", "flow-engine", "mcp"]
+    }
+  }
+}
 ```
 
-The committed `.mcp.json` uses `FLOW_ENGINE_BIN`, so it does not contain machine-specific paths.
+Inside the container the project is `/workspace`: that is the `project` the assistant passes to the tools. The `flow-engine-my-app` volume keeps the analysis cache; use one volume per project.
 
 See [docs/mcp.md](docs/mcp.md) for setup, available tools, and the recommended AI workflow.
+
+## Run From Source
+
+With PHP 8.3+ and Composer:
+
+```bash
+git clone https://github.com/rborges/flow-engine.git
+cd flow-engine
+composer install
+php bin/engine.php analyze <project>
+php bin/engine.php orphans <project> --audit
+```
+
+Run the commands from the Flow Engine directory and replace `<project>` with the project you want to analyze. On Windows PowerShell, use `php .\bin\engine.php`. The committed `.mcp.json` starts the MCP server from source and reads the path of `bin/engine.php` from `FLOW_ENGINE_BIN`.
 
 ## Documentation Map
 
