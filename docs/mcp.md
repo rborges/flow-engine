@@ -70,6 +70,9 @@ silently not reused. See [docker.md](docker.md).
 - The server exits on STDIN EOF (read only between requests, not in the middle of a call), when its parent process goes away, and on SIGTERM/SIGINT, including in the
   middle of an analysis (needs `ext-pcntl`, which the official `composer` image does not ship; there,
   stop the container with `docker kill`).
+- If the engine's `src/` changed on disk after the server started (update, branch switch), each `tools/call`
+  answer gets a second text block asking to restart the server. The first block is unchanged, and the
+  notice is outside `max_chars`.
 - `flow_lookup` with `targetType: node` takes a method id (`Class::method`). A class id (what `flow_find`
   returns for `type: class`) is rejected with an error that lists the class's methods.
 
