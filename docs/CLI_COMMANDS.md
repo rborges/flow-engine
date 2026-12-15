@@ -48,7 +48,7 @@ a local baseline, or integration with AI tooling.
 - `nodes <path>`: list graph nodes. `--portable` gives file paths relative to the project root, with `snippet` null; the flag may come before or after the path.
 - `flow <path>`: export nodes and edges.
 - `inputs <path> <node>`: show inputs and return type.
-- `impact <path> <node>`: change impact.
+- `impact <path> <node>`: change impact: proven callers in `upstream`, and the [possible ones](concepts.md#metrics) in `possibleCallers`.
 - `impact-report <path> --node=<node>`: detailed impact report.
 - `change-risk <path> --node=<node>`: deterministic risk score.
 - `trace <path> --node=<node>`: upstream and downstream dependencies.

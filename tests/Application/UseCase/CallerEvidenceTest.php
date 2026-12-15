@@ -90,6 +90,26 @@ class Svc {
         $this->assertSame(3, $byId['App\Mailer::send']->toArray()['possibleCallersTotal']);
     }
 
+    public function test_impact_lists_possible_callers_next_to_the_proven_ones(): void
+    {
+        $parsed = $this->parsedFlow();
+        $flow = new Flow($parsed->nodes(), [...$parsed->edges(), new Edge('App\Svc::run', 'App\Mailer::send', 'send', 'method_call')], null, $parsed->unresolvedCalls());
+        $result = (new AnalyzeImpact($this->repository($flow)))->execute('App\Mailer::send');
+
+        $this->assertSame(['node', 'impact', 'fanInIsLowerBound', 'inferredCallers', 'possibleCallers', 'possibleCallersTotal'], array_keys($result));
+        $this->assertSame(['upstream' => ['App\Svc::run'], 'downstream' => []], $result['impact']);
+        $this->assertTrue($result['fanInIsLowerBound']);
+        $this->assertSame(['App\Job::handle', 'App\Job::notify', 'App\Svc::run'], array_column($result['possibleCallers'], 'fromNodeId'));
+        $this->assertSame(3, $result['possibleCallersTotal']);
+    }
+
+    public function test_impact_without_caller_evidence_has_empty_lists(): void
+    {
+        $result = (new AnalyzeImpact($this->repository($this->parsedFlow())))->execute('App\Svc::run');
+
+        $this->assertSame([false, [], [], 0], [$result['fanInIsLowerBound'], $result['inferredCallers'], $result['possibleCallers'], $result['possibleCallersTotal']]);
+    }
+
     public function test_orphan_without_evidence_keeps_its_confidence(): void
     {
         $flow = new Flow([
