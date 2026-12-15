@@ -72,7 +72,8 @@ silently not reused. See [docker.md](docker.md).
   stop the container with `docker kill`).
 - If the engine's `src/` changed on disk after the server started (update, branch switch), each `tools/call`
   answer gets a second text block asking to restart the server. The first block is unchanged, and the
-  notice is outside `max_chars`.
+  notice is outside `max_chars`. From then on the server keeps its analyses out of the shared cache, so a
+  restarted server does not reuse them.
 - `flow_lookup` with `targetType: node` takes a method id (`Class::method`). A class id (what `flow_find`
   returns for `type: class`) is rejected with an error that lists the class's methods.
 

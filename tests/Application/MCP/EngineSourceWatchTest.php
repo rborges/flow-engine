@@ -4,9 +4,16 @@ namespace Tests\Application\MCP;
 
 use FlowEngine\Application\MCP\EngineSourceWatch;
 use FlowEngine\Application\MCP\McpServer;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
-/** A long-lived server whose source changed on disk mixes loaded and new classes: the answer says so. */
+/**
+ * A long-lived server whose source changed on disk mixes loaded and new classes: the answer says so.
+ * Separate processes: the change also isolates the (static) analysis signature.
+ */
+#[RunTestsInSeparateProcesses]
+#[PreserveGlobalState(false)]
 final class EngineSourceWatchTest extends TestCase
 {
     private string $src;
@@ -60,7 +67,7 @@ final class EngineSourceWatchTest extends TestCase
         $server = new McpServer(new EngineSourceWatch($this->src));
         unlink($this->src . '/A.php');
 
-        $result = $this->call($server, ['project' => $this->src . '/missing']);
+        $result = $this->call($server);
 
         self::assertTrue($result['isError']);
         self::assertStringContainsString('Restart the MCP server', $result['content'][1]['text']);
@@ -83,16 +90,17 @@ final class EngineSourceWatchTest extends TestCase
     }
 
     /**
-     * @param array<string, mixed> $arguments
+     * An unknown tool: an error result that writes nothing to STDERR, which fails a separate process.
+     *
      * @return array<string, mixed>
      */
-    private function call(McpServer $server, array $arguments = []): array
+    private function call(McpServer $server): array
     {
         return $server->dispatch([
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/call',
-            'params' => ['name' => $arguments === [] ? 'unknown_tool' : 'flow_map', 'arguments' => $arguments],
+            'params' => ['name' => 'unknown_tool', 'arguments' => []],
         ])['result'];
     }
 }

@@ -395,6 +395,21 @@ final class Container
         return $this->configResolution;
     }
 
+    /**
+     * Takes the engine signature now, for a long-lived process: later, the source on disk may no
+     * longer be the code it loaded. Also loads what isolateAnalysisCache() needs.
+     */
+    public static function pinAnalysisSignature(): void
+    {
+        AnalysisSignature::compute();
+    }
+
+    /** Keeps the analyses of a process whose engine source changed on disk out of the shared cache. */
+    public static function isolateAnalysisCache(): void
+    {
+        AnalysisSignature::isolate();
+    }
+
     public function projectRoot(): string
     {
         return $this->config->rootPath();

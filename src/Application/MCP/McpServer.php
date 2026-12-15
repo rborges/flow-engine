@@ -5,6 +5,7 @@ namespace FlowEngine\Application\MCP;
 use FlowEngine\Application\EngineVersion;
 use FlowEngine\Application\MCP\Tool\McpToolUnit;
 use FlowEngine\Application\MCP\Tool\McpTools;
+use FlowEngine\Bootstrap\Container;
 
 final class McpServer
 {
@@ -30,6 +31,7 @@ final class McpServer
     public function __construct(?EngineSourceWatch $source = null)
     {
         $this->source = $source ?? EngineSourceWatch::ofEngine();
+        Container::pinAnalysisSignature();
         $this->tools = $this->buildTools();
     }
 
@@ -174,7 +176,7 @@ final class McpServer
             'notifications/cancelled'  => null,
             'ping'                     => $this->respond($id, (object) []),
             'tools/list'               => $this->handleToolsList($id),
-            'tools/call'               => $this->withStaleSourceNotice($this->handleToolCall($id, $params)),
+            'tools/call'               => $this->callTool($id, $params),
             default                    => $id === null
                 ? null
                 : $this->errorResponse($id, -32601, "Method not found: {$method}"),
@@ -273,14 +275,21 @@ final class McpServer
     }
 
     /**
-     * PHP loads classes on demand, so after an update on disk this process mixes old and new code.
-     * The notice goes in its own block: the tool's text stays as it is.
+     * PHP loads classes on demand, so after an update on disk this process mixes old and new code:
+     * its analyses stay out of the shared cache and the answer gets a notice, in its own block so
+     * that the tool's text stays as it is.
      *
-     * @param array<string, mixed> $response
+     * @param array<string, mixed> $params
      * @return array<string, mixed>
      */
-    private function withStaleSourceNotice(array $response): array
+    private function callTool(mixed $id, array $params): array
     {
+        if ($this->source->changed()) {
+            Container::isolateAnalysisCache();
+        }
+
+        $response = $this->handleToolCall($id, $params);
+
         if ($this->source->changed()) {
             $response['result']['content'][] = [
                 'type' => 'text',
