@@ -111,11 +111,11 @@
         },
         "fromFile": { "type": "string", "description": "Absolute path; relative to the service root with `--portable`." },
         "fromLine": { "type": "integer", "minimum": 1 },
-        "target": { "type": "string", "description": "Raw URL (http) or script path (script)." },
+        "target": { "type": "string", "description": "Raw URL (http), path of an axios client call, or script path (script)." },
         "resolvedPath": { "type": ["string", "null"], "description": "Absolute script path when it exists; null for http. With `--portable`, relative to the root of the target service, or `<external>/<file>` outside every root." },
         "metadata": { "type": "object" },
         "fromService": { "type": "string" },
-        "toService": { "type": ["string", "null"], "description": "Target service resolved by hostname or script path; null when external or unknown." },
+        "toService": { "type": ["string", "null"], "description": "Target service resolved by hostname or script path, or inferred from the routes (metadata.toServiceBy); null when external or unknown." },
         "toNode": { "type": ["string", "null"], "description": "Handler of the call in toService: the endpoint whose path matches, or the `file:` node of a legacy PHP file; null when the URL has no path or nothing matches. Always null for script." }
       },
       "if": { "properties": { "type": { "const": "http" } } },
@@ -131,7 +131,12 @@
               "path": { "type": "string" },
               "query": { "type": "string" },
               "kind": { "enum": ["http", "asset"], "description": "asset: static file or well-known CDN; never counted in serviceEdges." },
-              "httpMethod": { "type": "string", "description": "Only when the call site names it (Dart)." },
+              "httpMethod": { "type": "string", "description": "Only when the call site names it (Dart, axios)." },
+              "client": { "type": "string", "description": "Axios client of the call: `<file>#<name>`, or `axios`." },
+              "baseUrl": { "enum": ["literal", "relative", "env", "unknown"], "description": "Where the base URL of the axios client comes from." },
+              "baseUrlKeys": { "type": "array", "items": { "type": "string" }, "description": "Environment variables of the base URL." },
+              "toServiceBy": { "const": "routes", "description": "toService was inferred: the routes that the calls of the client have in common." },
+              "toNodeBy": { "const": "routes", "description": "toNode was inferred: the path of the base URL was deduced from the routes." },
               "source": { "const": "config", "description": "Present when the URL was read from a configuration file; path and query are then empty." },
               "configKey": { "type": "string", "description": "Variable or key of the configuration line." },
               "commented": { "const": true, "description": "Commented line of an .env example; never counted in serviceEdges." }
@@ -157,7 +162,8 @@
         "from": { "type": "string" },
         "to": { "type": "string" },
         "type": { "enum": ["http", "script"] },
-        "count": { "type": "integer", "minimum": 1 }
+        "count": { "type": "integer", "minimum": 1 },
+        "inferred": { "const": true, "description": "Present when toService was inferred in every call." }
       }
     },
     "inconsistency": {

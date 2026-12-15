@@ -11,6 +11,7 @@ final class IntegrationDetector
     private CommentStripper $commentStripper;
     private UrlClassifier $urlClassifier;
     private ConfigUrlDetector $configUrls;
+    private AxiosCallDetector $axiosCalls;
 
     /** @var string[] */
     private array $sourceExtensions = [];
@@ -21,6 +22,7 @@ final class IntegrationDetector
         $this->commentStripper = new CommentStripper();
         $this->urlClassifier = new UrlClassifier();
         $this->configUrls = new ConfigUrlDetector();
+        $this->axiosCalls = new AxiosCallDetector($this->locator, $this->urlClassifier);
 
         foreach (($languageCatalog ?? new LanguageSupportCatalog())->entries() as $entry) {
             array_push($this->sourceExtensions, ...$entry['extensions']);
@@ -37,6 +39,7 @@ final class IntegrationDetector
     {
         $calls = [];
         $read = [];
+        $scripts = [];
 
         foreach ($files as $file) {
             $extension = strtolower((string) pathinfo($file, PATHINFO_EXTENSION));
@@ -51,6 +54,9 @@ final class IntegrationDetector
             }
 
             $content = $this->commentStripper->strip($content, $extension);
+            if (in_array($extension, AxiosClientIndex::EXTENSIONS, true)) {
+                $scripts[$file] = $content;
+            }
 
             $lines = preg_split("/\r\n|\n|\r/", $content);
             if (!is_array($lines)) {
@@ -138,7 +144,8 @@ final class IntegrationDetector
             }
         }
 
-        array_push($calls, ...$this->configUrls->detect($projectRoot, $read));
+        $configCalls = $this->configUrls->detect($projectRoot, $read);
+        array_push($calls, ...$this->axiosCalls->detect($flow, $projectRoot, $scripts, $configCalls), ...$configCalls);
 
         return $calls;
     }
