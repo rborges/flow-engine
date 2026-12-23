@@ -4,10 +4,12 @@ namespace Tests\Infrastructure\Infra;
 
 use FlowEngine\Infrastructure\Infra\ScriptTopologyAnalyzer;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
+use Tests\Support\DeletesDirectories;
 
 final class ScriptTopologyAnalyzerTest extends TestCase
 {
+    use DeletesDirectories;
+
     private ?string $tmpDir = null;
 
     protected function tearDown(): void
@@ -105,38 +107,5 @@ CRON);
             'source' => $crontab['path'],
             'schedule' => '*/15 2-4 * * 1-5',
         ], $result['edges']);
-    }
-
-    private function deleteDirectory(string $path): void
-    {
-        $items = scandir($path);
-        if ($items === false) {
-            return;
-        }
-
-        foreach ($items as $item) {
-            if ($item === '.' || $item === '..') {
-                continue;
-            }
-
-            $current = $path . DIRECTORY_SEPARATOR . $item;
-            if (is_link($current) || is_file($current)) {
-                if (!unlink($current)) {
-                    throw new RuntimeException("Cannot delete file: {$current}");
-                }
-                continue;
-            }
-
-            if (is_dir($current)) {
-                $this->deleteDirectory($current);
-                continue;
-            }
-
-            if (file_exists($current) && !unlink($current)) {
-                throw new RuntimeException("Cannot delete file: {$current}");
-            }
-        }
-
-        @rmdir($path);
     }
 }
