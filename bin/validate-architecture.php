@@ -1,7 +1,7 @@
 #!/usr/bin/env php
 <?php
 
-require_once __DIR__ . '/../vendor/autoload.php';
+require __DIR__ . '/autoload.php';
 
 use FlowEngine\Bootstrap\Container;
 use FlowEngine\Domain\Analysis\ArchitectureValidator;
