@@ -8,7 +8,7 @@ declare(strict_types=1);
  * Exit 1 when a fixture is below its baseline (same rule as CallerRecallTest).
  */
 
-require __DIR__ . '/../vendor/autoload.php';
+require __DIR__ . '/autoload.php';
 
 use Tests\Recall\CallerRecallBenchmark;
 

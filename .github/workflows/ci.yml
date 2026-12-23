@@ -82,6 +82,35 @@ jobs:
       - name: Tests
         run: composer test
 
+  composer-package:
+    name: Composer package installs and runs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      # From `git archive`, as Packagist delivers it, in the vendor/ of an empty project.
+      - name: Install in an empty project and run
+        run: |
+          package="$RUNNER_TEMP/package"
+          project="$RUNNER_TEMP/project"
+          mkdir -p "$package" "$project/src"
+          git archive HEAD | tar -x -C "$package"
+          test ! -e "$package/tests"
+          cd "$project"
+          composer init --no-interaction --name=ci/empty
+          composer config repositories.engine "{\"type\":\"path\",\"url\":\"$package\",\"options\":{\"symlink\":false}}"
+          composer require --no-interaction --no-progress --dev "rodrigoborges/flow-engine:*@dev"
+          printf '<?php\nnamespace App;\nfinal class Service { public function run(): void {} }\n' > src/Service.php
+          printf '<?php\nnamespace App;\nfinal class Caller { public function go(Service $s): void { $s->run(); } }\n' > src/Caller.php
+          vendor/bin/engine.php impact . 'App\Service::run' > impact.json
+          grep -F 'App\\Caller::go' impact.json
+
   docker-build:
     name: Docker image builds and runs
     runs-on: ubuntu-latest
@@ -104,7 +133,7 @@ jobs:
 
   track-main:
     name: Track main failures in an issue
-    needs: [ quality-gate, windows-tests, docker-build ]
+    needs: [ quality-gate, windows-tests, composer-package, docker-build ]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
@@ -115,6 +144,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           QUALITY: ${{ needs.quality-gate.result }}
           WINDOWS: ${{ needs.windows-tests.result }}
+          PACKAGE: ${{ needs.composer-package.result }}
           DOCKER: ${{ needs.docker-build.result }}
         run: |
           repo="$GITHUB_REPOSITORY"
@@ -131,7 +161,7 @@ jobs:
           issue=$(gh issue list --repo "$repo" --label "$label" --state open \
             --json number --jq '.[0].number // empty')
 
-          if [ "$QUALITY" = "success" ] && [ "$WINDOWS" = "success" ] && [ "$DOCKER" = "success" ]; then
+          if [ "$QUALITY" = "success" ] && [ "$WINDOWS" = "success" ] && [ "$PACKAGE" = "success" ] && [ "$DOCKER" = "success" ]; then
             if [ -n "$issue" ]; then
               gh issue comment "$issue" --repo "$repo" \
                 --body "CI is green again on main at $GITHUB_SHA ($run_url)."
@@ -144,6 +174,7 @@ jobs:
 
           - Tests, gates and recall benchmark: $QUALITY
           - Tests on Windows: $WINDOWS
+          - Composer package: $PACKAGE
           - Docker image build: $DOCKER
 
           Run: $run_url"

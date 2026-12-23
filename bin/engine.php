@@ -1,7 +1,7 @@
 #!/usr/bin/env php
 <?php
 
-require __DIR__ . '/../vendor/autoload.php';
+require __DIR__ . '/autoload.php';
 
 // Sem isto, um projeto grande demais para o memory_limit morre com um fatal error
 // cru do PHP, apontando para dentro do php-parser — sem dizer o que aconteceu nem
