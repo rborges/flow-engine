@@ -1,5 +1,5 @@
 {
-    "name": "rodri/flow-engine",
+    "name": "rodrigoborges/flow-engine",
     "description": "Local-first dependency graph and architecture analysis engine for AI-assisted software work.",
     "type": "project",
     "license": "MIT",
