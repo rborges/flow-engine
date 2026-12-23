@@ -6,10 +6,11 @@ The server is local and read-only. It lets an AI client ask for graph facts, con
 
 ## Run With Docker
 
-Build the image once, at a fixed commit (no PHP and no clone needed):
+Get the image once, at a fixed version (no PHP and no clone needed; to build it on ARM, see [Docker](docker.md)):
 
 ```bash
-docker build -t flow-engine "https://github.com/rborges/flow-engine.git#1cdb96d4632ecc8bab3484bcce770a6f53d4592b"
+docker pull ghcr.io/rborges/flow-engine:4.49.0
+docker tag ghcr.io/rborges/flow-engine:4.49.0 flow-engine
 ```
 
 Then configure the MCP client, with the path of your project in place of `/home/me/my-app`

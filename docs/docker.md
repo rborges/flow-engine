@@ -4,13 +4,21 @@ Use Docker when you want to run Flow Engine without installing PHP and Composer 
 
 The image runtime tracks the project requirement in `composer.json`: PHP 8.3+.
 
-Build the image from GitHub, at a fixed commit, without cloning the repository:
+Get the image of a release:
 
 ```bash
-docker build -t flow-engine "https://github.com/rborges/flow-engine.git#1cdb96d4632ecc8bab3484bcce770a6f53d4592b"
+docker pull ghcr.io/rborges/flow-engine:4.49.0
+docker tag ghcr.io/rborges/flow-engine:4.49.0 flow-engine
 ```
 
-To update, build again with a newer commit. From a clone of the repository, use `docker build -t flow-engine .`.
+To update, repeat with a newer [release](https://github.com/rborges/flow-engine/releases). The image is for x86-64.
+On ARM, build it from GitHub, without a clone:
+
+```bash
+docker build -t flow-engine "https://github.com/rborges/flow-engine.git#v4.49.0"
+```
+
+From a clone of the repository, use `docker build -t flow-engine .`.
 
 ## Windows PowerShell
 
@@ -101,8 +109,7 @@ Docker can mount: use PowerShell. To configure an MCP client or run as your user
 
 ## Published image
 
-No release has been published yet, so there is no image to pull: build it as shown above. Each release will
-publish `ghcr.io/rborges/flow-engine:<version>` and `:latest`, built from this `Dockerfile` (see [releasing](maintainers/releasing.md)):
+Each release publishes `ghcr.io/rborges/flow-engine:<version>` and `:latest`, built from this `Dockerfile` (see [releasing](maintainers/releasing.md)):
 
 ```bash
 docker run --rm -v "${PWD}:/workspace:ro" ghcr.io/rborges/flow-engine:<version> analyze /workspace
