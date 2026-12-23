@@ -12,16 +12,18 @@ In examples, replace:
 Choose one path:
 
 - Docker (recommended): Docker Desktop on Windows/macOS or Docker Engine on Linux. No PHP and no clone.
-- Local PHP: Git, PHP 8.3+, and Composer.
+- Composer: a project with PHP 8.3+.
+- From source: Git, PHP 8.3+, and Composer.
 
 No API key is required for the core CLI, context export, MCP server, or local API.
 
 ## Docker
 
-Build the image from GitHub, at a fixed commit:
+Get the image, at a fixed version (x86-64; to build it on ARM, see [Docker](docker.md)):
 
 ```bash
-docker build -t flow-engine "https://github.com/rborges/flow-engine.git#1cdb96d4632ecc8bab3484bcce770a6f53d4592b"
+docker pull ghcr.io/rborges/flow-engine:4.49.0
+docker tag ghcr.io/rborges/flow-engine:4.49.0 flow-engine
 ```
 
 Analyze a Windows project from PowerShell:
@@ -44,6 +46,18 @@ command as below; the volume keeps the analysis cache and the saved baselines (u
 ```bash
 docker run --rm -v "${PWD}:/workspace:ro" -v flow-engine-my-app:/state flow-engine <command> /workspace
 ```
+
+## Composer
+
+In the project you want to analyze:
+
+```bash
+composer require --dev rodrigoborges/flow-engine
+vendor/bin/engine.php analyze .
+vendor/bin/engine.php orphans . --audit
+```
+
+Where the next sections use `php bin/engine.php`, run `vendor/bin/engine.php`.
 
 ## Windows PowerShell
 

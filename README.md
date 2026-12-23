@@ -58,10 +58,11 @@ Use Flow Engine to:
 You need Docker, and nothing else: no PHP, no clone, no configuration file. The commands are the same in
 Linux, macOS and Windows PowerShell (not Git Bash).
 
-Build the image once, at a fixed commit:
+Get the image once, at a fixed version:
 
 ```bash
-docker build -t flow-engine "https://github.com/rborges/flow-engine.git#1cdb96d4632ecc8bab3484bcce770a6f53d4592b"
+docker pull ghcr.io/rborges/flow-engine:4.49.0
+docker tag ghcr.io/rborges/flow-engine:4.49.0 flow-engine
 ```
 
 Run it from the folder of the project you want to analyze. The project is mounted read-only:
@@ -72,7 +73,7 @@ docker run --rm -v "${PWD}:/workspace:ro" flow-engine cycles /workspace
 docker run --rm -v "${PWD}:/workspace:ro" flow-engine context /workspace --minimal
 ```
 
-See [docs/docker.md](docs/docker.md) for updates, the analysis cache, Docker Compose and the local API.
+The image is for x86-64; see [docs/docker.md](docs/docker.md) to build it on ARM, and for updates, the analysis cache, Docker Compose and the local API.
 
 ## MCP Server
 
@@ -93,6 +94,18 @@ Flow Engine can run as a local MCP server so compatible AI clients can inspect t
 Inside the container the project is `/workspace`: that is the `project` the assistant passes to the tools. The `flow-engine-my-app` volume keeps the analysis cache; use one volume per project.
 
 See [docs/mcp.md](docs/mcp.md) for setup, available tools, and the recommended AI workflow.
+
+## Install With Composer
+
+In a project with PHP 8.3+, as a development dependency:
+
+```bash
+composer require --dev rodrigoborges/flow-engine
+vendor/bin/engine.php analyze .
+vendor/bin/engine.php orphans . --audit
+```
+
+The package is [`rodrigoborges/flow-engine`](https://packagist.org/packages/rodrigoborges/flow-engine).
 
 ## Run From Source
 
