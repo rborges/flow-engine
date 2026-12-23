@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased - Reliability hardening
+## 4.49.0 - Reliability hardening
 
 - Composer: the package is `rodrigoborges/flow-engine` and runs from the `vendor/` of another project (`vendor/bin/engine.php`); before, it only found its dependencies in its own clone. Tests and CI files are not in the package.
 - Documentation: the README, getting started and the MCP guide start with Docker, with an image built from GitHub at a fixed commit, without PHP or a clone. The MCP recipe with `--user` and `$HOME/.cache` failed with `Failed to create state directory`, since the image keeps its state in `/state`; it now uses a volume.
