@@ -4,10 +4,12 @@ namespace Tests\Infrastructure\Infra;
 
 use FlowEngine\Infrastructure\Infra\CaddyTopologyAnalyzer;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
+use Tests\Support\DeletesDirectories;
 
 final class CaddyTopologyAnalyzerTest extends TestCase
 {
+    use DeletesDirectories;
+
     private ?string $tmpDir = null;
 
     protected function tearDown(): void
@@ -45,33 +47,5 @@ NGINX);
         $this->assertSame(['one.test', 'two.test', 'three.test'], $result['generic'][0]['hosts']);
         $this->assertSame(['http://app:80', 'http://worker:8080'], $result['generic'][0]['upstreams']);
         $this->assertStringNotContainsString('loop', implode("\n", $result['files']));
-    }
-
-    private function deleteDirectory(string $path): void
-    {
-        $items = scandir($path);
-        if ($items === false) {
-            return;
-        }
-
-        foreach ($items as $item) {
-            if ($item === '.' || $item === '..') {
-                continue;
-            }
-
-            $current = $path . DIRECTORY_SEPARATOR . $item;
-            if (is_link($current) || is_file($current)) {
-                if (!unlink($current)) {
-                    throw new RuntimeException("Cannot delete file: {$current}");
-                }
-                continue;
-            }
-
-            if (is_dir($current)) {
-                $this->deleteDirectory($current);
-            }
-        }
-
-        @rmdir($path);
     }
 }

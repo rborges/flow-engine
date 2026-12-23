@@ -4,10 +4,12 @@ namespace Tests\Infrastructure\Infra;
 
 use FlowEngine\Infrastructure\Infra\WebCrawlRulesAnalyzer;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
+use Tests\Support\DeletesDirectories;
 
 final class WebCrawlRulesAnalyzerTest extends TestCase
 {
+    use DeletesDirectories;
+
     private ?string $tmpDir = null;
 
     protected function tearDown(): void
@@ -47,33 +49,5 @@ HTML);
         $this->assertSame(['index,follow', 'noarchive'], array_column($result['metaRobots'], 'content'));
         $this->assertSame(['https://example.test/', 'https://example.test/home'], array_column($result['canonicals'], 'href'));
         $this->assertStringNotContainsString('loop', implode("\n", array_column($result['metaRobots'], 'relativePath')));
-    }
-
-    private function deleteDirectory(string $path): void
-    {
-        $items = scandir($path);
-        if ($items === false) {
-            return;
-        }
-
-        foreach ($items as $item) {
-            if ($item === '.' || $item === '..') {
-                continue;
-            }
-
-            $current = $path . DIRECTORY_SEPARATOR . $item;
-            if (is_link($current) || is_file($current)) {
-                if (!unlink($current)) {
-                    throw new RuntimeException("Cannot delete file: {$current}");
-                }
-                continue;
-            }
-
-            if (is_dir($current)) {
-                $this->deleteDirectory($current);
-            }
-        }
-
-        @rmdir($path);
     }
 }
